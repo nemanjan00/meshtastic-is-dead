@@ -136,6 +136,8 @@ header-includes:
 
  * Small packet size limit
 
+     * Influences some design choices
+
  * Built-in error detection and correction
 
  * Chirp spread spectrum modulation
