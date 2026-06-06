@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,20 +16,62 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build docker image
-        run: docker build -t pres .
+      - name: Cache apt
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-${{ runner.os }}-v2
+
+      - name: Install pandoc + TeX Live (minimal)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pandoc \
+            texlive-xetex \
+            texlive-latex-extra \
+            texlive-fonts-extra \
+            texlive-pictures \
+            fontconfig curl unzip ca-certificates
+
+      - name: Cache Hack Nerd Font
+        id: cache-font
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts
+          key: hack-nerd-font-v1
+
+      - name: Install Hack Nerd Font
+        if: steps.cache-font.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/share/fonts
+          curl -fsSL -o /tmp/hack.zip \
+            https://github.com/ryanoasis/nerd-fonts/releases/latest/download/Hack.zip
+          unzip -q /tmp/hack.zip -d ~/.local/share/fonts/
+
+      - name: Refresh font cache
+        run: fc-cache -f
 
       - name: Render PDF
         run: |
-          docker run --rm -v "$PWD":/data pres \
+          pandoc \
             -t beamer \
             --pdf-engine=xelatex \
             -H header.tex \
             --highlight-style=breezedark \
             README.md -o pres.pdf
 
-      - name: Upload PDF
+      - name: Publish to rolling 'latest' release
+        if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: true
+          files: pres.pdf
+
+      - name: Upload artifact (PR / branch builds)
+        if: github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: pres
+          name: pres-${{ github.sha }}
           path: pres.pdf
