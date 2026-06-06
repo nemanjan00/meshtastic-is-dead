@@ -1,8 +1,17 @@
 \usepackage{tikz}
-\usetikzlibrary{calc}
+\usetikzlibrary{calc,positioning,arrows.meta,shapes.geometric}
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{etoolbox}
+\usepackage{adjustbox}
+
+% Fit a figure within the slide's body (both width and height), centered.
+% Usage: \fitfig{figures/foo.tex}
+\newcommand{\fitfig}[1]{%
+  \begin{center}%
+    \adjustbox{max width=0.97\textwidth, max totalheight=0.74\textheight}{\input{#1}}%
+  \end{center}%
+}
 
 % Beamer stretches TOC sections apart with \vfill; drop it so the tree packs
 % tight (lines touch). Leading is tuned per entry below.
