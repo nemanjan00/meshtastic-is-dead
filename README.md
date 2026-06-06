@@ -36,6 +36,8 @@ header-includes:
 
      * Bottom up so you always have full context for the layer above
 
+ * Most attacks are conceptual: you will be able to reproduce them and fully understand them
+
  * Live demos will be performed
 
      * Not all attacks shown for time's sake; PoC for all of them posted in the repo
