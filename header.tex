@@ -17,11 +17,13 @@
 \definecolor{draculaRed}{HTML}{FF5555}
 \definecolor{draculaYellow}{HTML}{F1FA8C}
 
-% Powerline glyphs (Hack Nerd Font, private use area)
-\newcommand{\plsep}{\char"E0B0}    % left-pointing solid arrow (right separator)
-\newcommand{\plsepr}{\char"E0B2}   % right-pointing solid arrow (left separator)
-\newcommand{\plprompt}{\char"276F} % ❯
-\newcommand{\plpromptd}{\char"276E}% ❮
+% Powerline glyphs (literal UTF-8 from Hack Nerd Font)
+\newcommand{\plsep}{}    % U+E0B0 right-pointing wedge
+\newcommand{\plsepr}{}   % U+E0B2 left-pointing wedge
+\newcommand{\plprompt}{❯}
+\newcommand{\plpromptd}{❮}
+\newcommand{\plgterm}{}  % U+F120 terminal icon
+\newcommand{\plgbranch}{} % U+E702 git branch
 
 % Powerline segment: \plseg{bg}{fg}{nextbg}{content}
 % Prints a colored box with content, then a chevron transitioning to nextbg.
@@ -142,9 +144,9 @@
     \vfill
     \hspace{0.5em}%
     {\ttfamily\small%
-      \plseg{draculaGreen}{draculaBackground}{draculaPurple}{\char"f120\ tty1}%
+      \plseg{draculaGreen}{draculaBackground}{draculaPurple}{\plgterm\ tty1}%
       \plseg{draculaPurple}{draculaBackground}{draculaCurrentLine}{nemanjan00@balccon}%
-      \plseg{draculaCurrentLine}{draculaCyan}{draculaBackground}{\char"e702\ master}%
+      \plseg{draculaCurrentLine}{draculaCyan}{draculaBackground}{\plgbranch\ master}%
     }\par\vskip1.5em
     \hspace{1em}{\ttfamily\large\textcolor{draculaGreen}{\textbf{\plprompt}}\,\textcolor{draculaComment}{\$ cat title.txt}}\par\vskip1.5em
     \hspace{2em}{\ttfamily\LARGE\textcolor{draculaPink}{\textbf{\inserttitle}}}\par\vskip0.8em
