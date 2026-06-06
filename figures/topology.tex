@@ -1,22 +1,18 @@
-% Meshtastic topology: LoRa mesh of nodes, a phone over BLE, an MQTT gateway.
+% Meshtastic topology: a flat LoRa mesh (no special gateway). ANY node can
+% reach the MQTT broker — via the paired phone's mobile data, or its own WiFi.
 % Usage: \fitfig{figures/topology.tex}
 \begin{tikzpicture}[
-    node distance=2.2cm,
-    nd/.style={                       % a mesh node
+    nd/.style={                       % every node is equal — no gateway role
       draw=draculaCyan, fill=draculaCurrentLine, text=draculaForeground,
       rounded corners=3pt, minimum width=1.5cm, minimum height=0.8cm,
       font=\ttfamily\small, inner sep=3pt, align=center},
-    gw/.style={                       % gateway node (bridges to MQTT)
-      draw=draculaPink, very thick, fill=draculaCurrentLine, text=draculaPink,
-      rounded corners=3pt, minimum width=1.5cm, minimum height=0.8cm,
-      font=\ttfamily\small\bfseries, inner sep=3pt, align=center},
     cloud/.style={
       draw=draculaPurple, very thick, fill=draculaBackground, text=draculaPurple,
       rounded corners=8pt, minimum width=2.6cm, minimum height=1.0cm,
       font=\ttfamily\small\bfseries, align=center},
     phone/.style={
       draw=draculaGreen, fill=draculaCurrentLine, text=draculaGreen,
-      rounded corners=3pt, minimum width=1.2cm, minimum height=1.3cm,
+      rounded corners=3pt, minimum width=1.3cm, minimum height=1.0cm,
       font=\ttfamily\small, align=center},
     lora/.style={draw=draculaGreen, dashed, line width=1pt},
     blelink/.style={draw=draculaCyan, dotted, line width=1.2pt},
@@ -25,34 +21,36 @@
                 inner sep=1pt},
   ]
 
-  % --- mesh nodes ---
-  \node[nd] (a) at (0,0)        {node\,A};
-  \node[nd] (b) at (2.6,1.1)    {node\,B};
-  \node[nd] (c) at (5.0,0.2)    {node\,C};
-  \node[nd] (d) at (2.4,-1.6)   {node\,D};
-  \node[gw] (g) at (6.8,1.8)    {gateway};
+  % --- MQTT broker on the internet ---
+  \node[cloud] (mqtt) at (2.4,4.0) {MQTT\\broker};
 
-  % --- LoRa mesh links (radio, multi-hop, no infrastructure) ---
+  % --- flat LoRa mesh: all nodes equal ---
+  \node[nd] (a) at (0,0)        {node\,A};
+  \node[nd] (b) at (2.4,1.0)    {node\,B};
+  \node[nd] (c) at (4.9,0.1)    {node\,C};
+  \node[nd] (d) at (2.3,-1.6)   {node\,D};
+
   \draw[lora] (a) -- (b) node[lbl, midway] {LoRa};
   \draw[lora] (b) -- (c) node[lbl, midway] {LoRa};
   \draw[lora] (a) -- (d) node[lbl, midway] {LoRa};
   \draw[lora] (d) -- (c) node[lbl, midway] {LoRa};
   \draw[lora] (b) -- (d);
-  \draw[lora] (c) -- (g) node[lbl, midway] {LoRa};
 
-  % --- phone over BLE to node A ---
-  \node[phone] (p) at (-2.6,-0.6) {\Large\\[1pt]\small phone};
+  % --- bridge 1: node A <-BLE-> phone, phone relays over its mobile network ---
+  \node[phone] (p) at (-2.7,-0.3) {\Large\\[1pt]\footnotesize phone};
   \draw[blelink] (p) -- (a) node[lbl, midway] {BLE};
+  \draw[netlink] (p) to[out=90,in=200] (mqtt.west)
+        node[lbl, pos=0.55] {phone data};
 
-  % --- gateway bridges to MQTT broker over the internet ---
-  \node[cloud] (mqtt) at (6.8,3.7) {MQTT\\broker};
-  \draw[netlink] (g) -- (mqtt) node[lbl, midway] {internet};
+  % --- bridge 2: node C joins WiFi and talks MQTT itself ---
+  \draw[netlink] (c) to[out=70,in=315] (mqtt.east)
+        node[lbl, pos=0.5] {WiFi};
 
   % --- legend ---
-  \begin{scope}[shift={(-2.9,-2.6)}]
-    \draw[lora]   (0,0)   -- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,0)  {LoRa mesh (RF)};
-    \draw[blelink](0,-0.5)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,-0.5){BLE / serial / WiFi};
-    \draw[netlink](0,-1.0)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,-1.0){MQTT over internet};
+  \begin{scope}[shift={(-2.9,-2.7)}]
+    \draw[lora]   (0,0)   -- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,0)   {LoRa mesh (RF, all nodes equal)};
+    \draw[blelink](0,-0.5)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,-0.5){BLE / serial to a phone};
+    \draw[netlink](0,-1.0)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,-1.0){to MQTT via phone data or WiFi};
   \end{scope}
 
 \end{tikzpicture}

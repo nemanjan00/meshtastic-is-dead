@@ -1,6 +1,6 @@
 all: pres.pdf
 
-pres.pdf: README.md header.tex
+pres.pdf: README.md header.tex $(wildcard figures/*.tex)
 	pandoc \
 		-t beamer \
 		--pdf-engine=xelatex \
