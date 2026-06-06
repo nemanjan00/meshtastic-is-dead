@@ -181,7 +181,7 @@
     \begin{beamercolorbox}[wd=\paperwidth,ht=3ex,dp=1.2ex,leftskip=1em,rightskip=0.6em]{footline}%
       \ttfamily\scriptsize\textcolor{draculaComment}{\insertshorttitle}\hfill
       \plbar{%
-        \plseg{draculaCurrentLine}{draculaComment}{\insertsection}%
+        \flsectionseg
         \plseg{draculaPurple}{draculaBackground}{\insertframenumber/\inserttotalframenumber}%
       }%
     \end{beamercolorbox}%
@@ -191,6 +191,10 @@
 % Third powerline segment: section name, or the deck title before any section
 \makeatletter
 \newcommand{\plsectionlabel}{\ifx\insertsection\@empty\inserttitle\else\insertsection\fi}
+% Footline section segment — omitted entirely before any section (the deck
+% title already shows on the footline's left, so no need to repeat it).
+\newcommand{\flsectionseg}{\ifx\insertsection\@empty\else
+  \plseg{draculaCurrentLine}{draculaComment}{\insertsection}\fi}
 \makeatother
 
 % Frame title — powerline prompt + title
@@ -223,20 +227,26 @@
 
 % Section divider — powerline header + per-section TOC (current highlighted).
 % Overrides pandoc's \AtBeginSection{\frame{\sectionpage}} since this header
-% is injected after pandoc's definition.
+% is injected after pandoc's definition. ONLY emitted for sections that have
+% subsections; a section whose content lives directly on it (e.g. Attack
+% surface) skips the divider — the content frame stands on its own.
+\makeatletter
 \AtBeginSection[]{%
-  \begin{frame}[plain]
-    \vskip1.4em\hspace{1em}%
-    \plbar{%
-      \plseg{draculaPink}{draculaBackground}{nemanjan00}%
-      \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
-      \plseg{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
-    }\par
-    \vskip1.6em\hspace{1.2em}%
-    {\ttfamily\Large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsectionhead}}\par
-    \sectionsubtree
-  \end{frame}
+  \ifcsname toc@submax@\the\value{section}\endcsname
+    \begin{frame}[plain]
+      \vskip1.4em\hspace{1em}%
+      \plbar{%
+        \plseg{draculaPink}{draculaBackground}{nemanjan00}%
+        \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
+        \plseg{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
+      }\par
+      \vskip1.6em\hspace{1.2em}%
+      {\ttfamily\Large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsectionhead}}\par
+      \sectionsubtree
+    \end{frame}%
+  \fi
 }
+\makeatother
 
 % Inline mono accent
 \renewcommand{\texttt}[1]{{\color{draculaCyan}\ttfamily #1}}
