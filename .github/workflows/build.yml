@@ -29,6 +29,7 @@ jobs:
             pandoc \
             texlive-xetex \
             texlive-latex-extra \
+            texlive-fonts-recommended \
             texlive-fonts-extra \
             texlive-pictures \
             fontconfig curl unzip ca-certificates
