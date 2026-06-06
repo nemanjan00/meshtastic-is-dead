@@ -24,30 +24,30 @@
 % ----------------------------------------------------------------------------
 \def\plprevbg{draculaBackground}
 \def\plchev{0.18cm}
-\def\pltop{0.42}
-\def\plbot{-0.16}
-\def\plmid{0.13}
+\def\pltop{0.36}
+\def\plbot{-0.12}
+\def\plmid{0.12}
 \newif\ifplfirst
 
 \newcommand{\plseg}[3]{%
   \ifplfirst
     % first segment: flat left edge, no leading chevron
     \node[anchor=base west, inner xsep=6pt, inner ysep=0pt, text=#2,
-          font=\ttfamily\small\bfseries] (plnode) at (plcur) {\strut #3};%
-    \fill[#1] ($(plcur)+(0,\plbot)$) rectangle ($(plnode.east)+(0,\pltop)$);%
+          font=\ttfamily\footnotesize\bfseries] (plnode) at (plcur) {\strut #3};%
+    \fill[#1] ($(plcur)+(0,\plbot)$) rectangle ($(plnode.base east)+(0,\pltop)$);%
     \node[anchor=base west, inner xsep=6pt, inner ysep=0pt, text=#2,
-          font=\ttfamily\small\bfseries] at (plcur) {\strut #3};%
+          font=\ttfamily\footnotesize\bfseries] at (plcur) {\strut #3};%
     \plfirstfalse
   \else
     \node[anchor=base west, inner xsep=6pt, inner ysep=0pt, text=#2,
-          font=\ttfamily\small\bfseries] (plnode) at ([xshift=\plchev]plcur) {\strut #3};%
-    \fill[#1] ($(plcur)+(0,\plbot)$) rectangle ($(plnode.east)+(0,\pltop)$);%
+          font=\ttfamily\footnotesize\bfseries] (plnode) at ([xshift=\plchev]plcur) {\strut #3};%
+    \fill[#1] ($(plcur)+(0,\plbot)$) rectangle ($(plnode.base east)+(0,\pltop)$);%
     \fill[\plprevbg] ($(plcur)+(0,\plbot)$) -- ($(plcur)+(0,\pltop)$)
          -- ($(plcur)+(\plchev,\plmid)$) -- cycle;%
     \node[anchor=base west, inner xsep=6pt, inner ysep=0pt, text=#2,
-          font=\ttfamily\small\bfseries] at ([xshift=\plchev]plcur) {\strut #3};%
+          font=\ttfamily\footnotesize\bfseries] at ([xshift=\plchev]plcur) {\strut #3};%
   \fi
-  \coordinate (plcur) at (plnode.east);%
+  \coordinate (plcur) at (plnode.base east);%
   \xdef\plprevbg{#1}%
 }
 
@@ -113,15 +113,15 @@
 
 % Frame title — powerline prompt + title
 \setbeamertemplate{frametitle}{%
-  \vskip0.6em\hspace{0.5em}%
+  \vskip0.25em\hspace{0.5em}%
   \plbar{%
     \plseg{draculaPink}{draculaBackground}{nemanjan00}%
     \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
     \plseg{draculaCurrentLine}{draculaCyan}{\insertsection}%
   }\par
-  \vskip0.2em\hspace{0.8em}%
-  {\ttfamily\large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertframetitle}}\par
-  \vskip0.3em
+  \vskip0.15em\hspace{0.8em}%
+  {\ttfamily\normalsize\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertframetitle}}\par
+  \vskip0.2em
 }
 
 % Section page — big powerline divider
