@@ -3,7 +3,7 @@
 \usepackage{xcolor}
 \usepackage{listings}
 
-% Dracula palette (inlined; mirrors draculatheme.com/latex names)
+% Dracula palette
 \definecolor{draculaBackground}{HTML}{282A36}
 \definecolor{draculaForeground}{HTML}{F8F8F2}
 \definecolor{draculaCurrentLine}{HTML}{44475A}
@@ -17,25 +17,50 @@
 \definecolor{draculaRed}{HTML}{FF5555}
 \definecolor{draculaYellow}{HTML}{F1FA8C}
 
-% Powerline glyphs (literal UTF-8 from Hack Nerd Font)
-\newcommand{\plsep}{}
+% Powerline using TikZ — robust against grouping issues.
+% \plstart{bg}{fg}{label}        — first segment, no leading chevron
+% \plmid{prevbg}{bg}{fg}{label}  — middle/next segment, incoming chevron from prev
+% \plend{bg}                     — trailing chevron flowing into canvas
+% All segments are inline tikzpictures that flush together.
+
 \newcommand{\plprompt}{❯}
-\newcommand{\pldiv}{\textcolor{draculaComment}{\,│\,}}
+
+\newcommand{\plstart}[3]{%
+  \begin{tikzpicture}[baseline=(a.base), inner sep=0pt, outer sep=0pt]
+    \node[fill=#1, text=#2, font=\ttfamily\small\bfseries,
+          inner xsep=6pt, inner ysep=3pt, anchor=base west] (a) at (0,0) {\strut #3};
+  \end{tikzpicture}%
+}
+
+\newcommand{\plmid}[4]{%
+  \begin{tikzpicture}[baseline=(a.base), inner sep=0pt, outer sep=0pt]
+    \node[fill=#2, text=#3, font=\ttfamily\small\bfseries,
+          inner xsep=6pt, inner ysep=3pt, anchor=base west] (a) at (0.45em,0) {\strut #4};
+    \fill[#1] (a.south west) -- ++(-0.45em, 0.36em) -- ($(a.north west)$) -- cycle;
+    \fill[#2] (a.south west) rectangle ++(0.001em, 0.72em); % seal seam
+  \end{tikzpicture}%
+}
+
+\newcommand{\plend}[1]{%
+  \begin{tikzpicture}[baseline=0pt, inner sep=0pt, outer sep=0pt]
+    \fill[#1] (0, -0.06em) -- ++(0.45em, 0.36em) -- ++(-0.45em, 0.36em) -- cycle;
+  \end{tikzpicture}%
+}
 
 % Strip default beamer chrome
 \setbeamertemplate{navigation symbols}{}
 
-% Footline: lean status line, section + frame number
+% Footline: trailing powerline segment with section + frame number
 \setbeamertemplate{footline}{%
   \leavevmode%
   \hbox{%
-    \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em,rightskip=1em]{footline}%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em,rightskip=0.6em]{footline}%
       \ttfamily\scriptsize%
       \textcolor{draculaComment}{\insertshorttitle}%
       \hfill
-      \textcolor{draculaComment}{\insertsectionhead}%
-      \pldiv
-      \textcolor{draculaPurple}{\textbf{\insertframenumber\,/\,\inserttotalframenumber}}%
+      \plstart{draculaCurrentLine}{draculaComment}{\insertsectionhead}%
+      \plmid{draculaCurrentLine}{draculaPurple}{draculaBackground}{\insertframenumber\,/\,\inserttotalframenumber}%
+      \plend{draculaPurple}%
     \end{beamercolorbox}%
   }%
 }
@@ -61,17 +86,15 @@
 \setbeamercolor{footline}{fg=draculaComment,bg=draculaBackground}
 \setbeamercolor{caption name}{fg=draculaComment}
 
-% Frame title — lean p10k-style prompt (two rows, colored segments, divider chars)
+% Frame title — full powerline prompt + frame title
 \setbeamertemplate{frametitle}{%
   \nointerlineskip%
-  \vskip0.7em\hspace{0.7em}%
-  {\ttfamily\small%
-    \textcolor{draculaPink}{\textbf{nemanjan00}}%
-    \pldiv
-    \textcolor{draculaPurple}{\textbf{meshtastic-is-dead}}%
-    \pldiv
-    \textcolor{draculaCyan}{\insertsectionhead}%
-  }\par
+  \vskip0.7em\hspace{0.6em}%
+  \plstart{draculaPink}{draculaBackground}{nemanjan00}%
+  \plmid{draculaPink}{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
+  \plmid{draculaPurple}{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
+  \plend{draculaCurrentLine}%
+  \par
   \vskip0.3em\hspace{0.9em}%
   {\ttfamily\large%
     \textcolor{draculaPink}{\textbf{\plprompt}}\,%
@@ -113,17 +136,16 @@
 }
 \lstset{style=dracula}
 
-% Section page: lean prompt + big section name
+% Section page
 \setbeamercolor{section title}{fg=draculaPink,bg=draculaBackground}
 \setbeamercolor{part title}{fg=draculaPink,bg=draculaBackground}
 \setbeamertemplate{section page}{%
   \vfill
   \hspace{1em}%
-  {\ttfamily\small%
-    \textcolor{draculaPink}{\textbf{nemanjan00}}%
-    \pldiv
-    \textcolor{draculaComment}{section}%
-  }\par
+  \plstart{draculaPink}{draculaBackground}{nemanjan00}%
+  \plmid{draculaPink}{draculaCurrentLine}{draculaComment}{section}%
+  \plend{draculaCurrentLine}%
+  \par
   \vskip2em\hspace{1.5em}%
   {\ttfamily\Huge%
     \textcolor{draculaPink}{\textbf{\plprompt}}\,%
@@ -132,18 +154,16 @@
   \vfill
 }
 
-% Title page — terminal prompt style
+% Title page
 \setbeamertemplate{title page}{%
   \vbox to \textheight{%
     \vfill
     \hspace{1em}%
-    {\ttfamily\small%
-      \textcolor{draculaGreen}{\textbf{nemanjan00@balccon}}%
-      \pldiv
-      \textcolor{draculaPurple}{\textbf{\textasciitilde/talks/meshtastic-is-dead}}%
-      \pldiv
-      \textcolor{draculaCyan}{master}%
-    }\par
+    \plstart{draculaGreen}{draculaBackground}{nemanjan00@balccon}%
+    \plmid{draculaGreen}{draculaPurple}{draculaBackground}{\textasciitilde/talks/meshtastic-is-dead}%
+    \plmid{draculaPurple}{draculaCurrentLine}{draculaCyan}{master}%
+    \plend{draculaCurrentLine}%
+    \par
     \vskip1.5em\hspace{1.5em}%
     {\ttfamily\large%
       \textcolor{draculaGreen}{\textbf{\plprompt}}\,%
