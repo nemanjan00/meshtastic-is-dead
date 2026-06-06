@@ -76,6 +76,14 @@ header-includes:
 
  * Emergency communication
 
+     * Power outage
+
+     * Cyber attack
+
+     * Large scale events like concerts or protests
+
+     * Remote area communication
+
 ## Topology
 
 \fitfig{figures/topology.tex}
