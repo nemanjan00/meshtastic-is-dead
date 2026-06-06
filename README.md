@@ -40,13 +40,15 @@ header-includes:
 
  * Having nodes powered on is recommended for full experience
 
+ * Questions will be answered at the end
+
+## Disclaimers
+
  * "Destructive" (needing full erase) attacks will not be performed on audience nodes
 
  * Expect message history and node list to be poisoned
 
  * If you prefer for them to stay clean, power off your node
-
- * Questions will be answered at the end
 
  * Do not be a dick: only mess with your own nodes and networks
 
