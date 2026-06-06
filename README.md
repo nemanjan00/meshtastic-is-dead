@@ -32,7 +32,7 @@ header-includes:
 
 ## Table of contents
 
-\tableofcontents
+\tableofcontents[subsectionstyle=hide]
 
 # Meshtastic
 

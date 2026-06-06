@@ -7,8 +7,13 @@
 % Beamer stretches TOC sections apart with \vfill; replace with a fixed skip
 % so the tree stays tight at the top instead of filling the frame.
 \makeatletter
-\patchcmd{\beamer@sectionintoc}{\vfill}{\vskip0.35em}{}{}
+\patchcmd{\beamer@sectionintoc}{\vfill}{\vskip-0.15em}{}{}
 \makeatother
+
+% slide-level 3: each ## slide is also a \subsection. Suppress the auto
+% subsection-divider slide pandoc would insert (we show subsections in the
+% per-section TOC instead).
+\AtBeginSubsection{}
 
 % Dracula palette
 \definecolor{draculaBackground}{HTML}{282A36}
@@ -99,19 +104,35 @@
 \setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{❯}}}
 
 % Table of contents — file-tree style (connectors, no numbers/arrows)
+% Normal entry: bright. Shaded entry (non-current in a [currentsection] TOC): dim.
 \setbeamertemplate{section in toc}{%
-  \leavevmode%
+  \vspace{-0.45em}\leavevmode%
   {\ttfamily\normalsize%
-    \textcolor{draculaComment}{├─}\ %
+    \textcolor{draculaPink}{├─}\ %
     \textcolor{draculaForeground}{\inserttocsection}%
-  }\par\vskip0.15em%
+  }\par\vskip0.04em%
 }
+\setbeamertemplate{section in toc shaded}{%
+  \vspace{-0.45em}\leavevmode%
+  {\ttfamily\normalsize%
+    \textcolor{draculaCurrentLine}{├─}\ %
+    \textcolor{draculaComment}{\inserttocsection}%
+  }\par\vskip0.04em%
+}
+% Subsections (slide titles) — indented branch under the section
 \setbeamertemplate{subsection in toc}{%
-  \leavevmode%
+  \leavevmode\hspace{1.2em}%
   {\ttfamily\small%
-    \textcolor{draculaComment}{│\ \ ├─}\ %
-    \textcolor{draculaCyan}{\inserttocsubsection}%
-  }\par\vskip0.1em%
+    \textcolor{draculaCyan}{├─}\ %
+    \textcolor{draculaForeground}{\inserttocsubsection}%
+  }\par\vskip0.04em%
+}
+\setbeamertemplate{subsection in toc shaded}{%
+  \leavevmode\hspace{1.2em}%
+  {\ttfamily\small%
+    \textcolor{draculaCurrentLine}{├─}\ %
+    \textcolor{draculaComment}{\inserttocsubsection}%
+  }\par\vskip0.04em%
 }
 
 % Links
@@ -148,17 +169,24 @@
   \vskip0.2em
 }
 
-% Section page — big powerline divider
-\setbeamercolor{section title}{fg=draculaPink,bg=draculaBackground}
-\setbeamercolor{part title}{fg=draculaPink,bg=draculaBackground}
-\setbeamertemplate{section page}{%
-  \vskip2em\hspace{1em}%
-  \plbar{%
-    \plseg{draculaPink}{draculaBackground}{nemanjan00}%
-    \plseg{draculaCurrentLine}{draculaComment}{section}%
-  }\par
-  \vskip2.5em\hspace{1.5em}%
-  {\ttfamily\Large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsection}}\par
+% Section divider — powerline header + per-section TOC (current highlighted).
+% Overrides pandoc's \AtBeginSection{\frame{\sectionpage}} since this header
+% is injected after pandoc's definition.
+\AtBeginSection[]{%
+  \begin{frame}[plain]
+    \vskip1.4em\hspace{1em}%
+    \plbar{%
+      \plseg{draculaPink}{draculaBackground}{nemanjan00}%
+      \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
+      \plseg{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
+    }\par
+    \vskip1.6em\hspace{1.2em}%
+    {\ttfamily\Large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsectionhead}}\par
+    \vskip1.4em\hspace{1.2em}%
+    \begin{minipage}{0.9\textwidth}%
+      \tableofcontents[currentsection,sectionstyle=show/hide,subsectionstyle=show/show/hide]%
+    \end{minipage}
+  \end{frame}
 }
 
 % Inline mono accent
