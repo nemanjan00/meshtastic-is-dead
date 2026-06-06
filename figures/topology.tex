@@ -18,17 +18,19 @@
     blelink/.style={draw=draculaCyan, dotted, line width=1.2pt},
     netlink/.style={draw=draculaPurple, line width=1.2pt},
     lbl/.style={font=\ttfamily\tiny, text=draculaComment, fill=draculaBackground,
-                inner sep=1pt},
+                inner sep=1.5pt},
+    netlbl/.style={font=\ttfamily\tiny, text=draculaPurple, fill=draculaBackground,
+                inner sep=1.5pt},
   ]
 
-  % --- MQTT broker on the internet ---
-  \node[cloud] (mqtt) at (2.4,4.0) {MQTT\\broker};
+  % --- MQTT broker on the internet (top, spanning the mesh) ---
+  \node[cloud] (mqtt) at (1.6,4.2) {MQTT broker};
 
   % --- flat LoRa mesh: all nodes equal ---
   \node[nd] (a) at (0,0)        {node\,A};
-  \node[nd] (b) at (2.4,1.0)    {node\,B};
-  \node[nd] (c) at (4.9,0.1)    {node\,C};
-  \node[nd] (d) at (2.3,-1.6)   {node\,D};
+  \node[nd] (b) at (2.3,0.9)    {node\,B};
+  \node[nd] (c) at (4.6,0)      {node\,C};
+  \node[nd] (d) at (2.3,-1.5)   {node\,D};
 
   \draw[lora] (a) -- (b) node[lbl, midway] {LoRa};
   \draw[lora] (b) -- (c) node[lbl, midway] {LoRa};
@@ -37,20 +39,22 @@
   \draw[lora] (b) -- (d);
 
   % --- bridge 1: node A <-BLE-> phone, phone relays over its mobile network ---
-  \node[phone] (p) at (-2.7,-0.3) {\Large\\[1pt]\footnotesize phone};
-  \draw[blelink] (p) -- (a) node[lbl, midway] {BLE};
-  \draw[netlink] (p) to[out=90,in=200] (mqtt.west)
-        node[lbl, pos=0.55] {phone data};
+  \node[phone] (p) at (-3.0,0.4) {\Large\\[1pt]\footnotesize phone};
+  \draw[blelink] (p) -- (a) node[lbl, midway, yshift=1pt] {BLE};
+  % uplink bows up the LEFT, clear of the nodes
+  \draw[netlink] (p.north) to[out=90,in=180]
+        node[netlbl, pos=0.5] {phone data} (mqtt.west);
 
   % --- bridge 2: node C joins WiFi and talks MQTT itself ---
-  \draw[netlink] (c) to[out=70,in=315] (mqtt.east)
-        node[lbl, pos=0.5] {WiFi};
+  % uplink bows up the RIGHT, clear of the nodes
+  \draw[netlink] (c.north) to[out=90,in=0]
+        node[netlbl, pos=0.5] {WiFi} (mqtt.east);
 
   % --- legend ---
-  \begin{scope}[shift={(-2.9,-2.7)}]
-    \draw[lora]   (0,0)   -- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,0)   {LoRa mesh (RF, all nodes equal)};
-    \draw[blelink](0,-0.5)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,-0.5){BLE / serial to a phone};
-    \draw[netlink](0,-1.0)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.8,-1.0){to MQTT via phone data or WiFi};
+  \begin{scope}[shift={(-3.0,-2.7)}]
+    \draw[lora]   (0,0)   -- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.85,0)   {LoRa mesh (RF) — all nodes equal};
+    \draw[blelink](0,-0.5)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.85,-0.5){BLE / serial to a phone};
+    \draw[netlink](0,-1.0)-- ++(0.7,0); \node[font=\ttfamily\tiny, text=draculaComment, anchor=west] at (0.85,-1.0){any node \(\to\) MQTT (phone data or WiFi)};
   \end{scope}
 
 \end{tikzpicture}
