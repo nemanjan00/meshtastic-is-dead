@@ -6,6 +6,28 @@
 \usepackage{adjustbox}
 \usepackage{colortbl}
 \usepackage{booktabs}
+\usepackage{xstring}
+
+% Attack sections (name contains "ttack" -> attack/Attack) get a red accent
+% instead of pink/cyan, so "how it breaks" reads differently from "how it
+% works". \setattackflag is called by templates before they choose colors.
+\makeatletter
+\newif\ifattacksec
+% Attack-ness is recorded per section number at \section time. \secname is the
+% RAW section title (plain text, set early in \beamer@section) — unlike
+% \insertsection/\insertsectionhead which are \hyperlink-wrapped and opaque to
+% \IfSubStr. Templates look it up by current/entry section number.
+% \attacksec@<n> defined => attack section. Aux write uses an @-free helper.
+\newcommand{\setattacksecnum}[1]{\global\@namedef{attacksec@#1}{1}}
+\newcommand{\recordattacksec}{%
+  \IfSubStr{\secname}{ttack}{%
+    \setattacksecnum{\the\value{section}}%
+    \immediate\write\@auxout{\string\setattacksecnum{\the\value{section}}}%
+  }{}}
+\newcommand{\setattackflag}{%
+  \ifcsname attacksec@\the\value{section}\endcsname
+    \attacksectrue\else\attacksecfalse\fi}
+\makeatother
 
 % Fit a figure within the slide's body (both width and height), centered.
 % Usage: \fitfig{figures/foo.tex}
@@ -145,7 +167,9 @@
 % in ├ │ └ butt against each other and form a continuous trunk.
 \setbeamertemplate{section in toc}{%
   \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
-    \textcolor{draculaPink}{\sectoctchar─}\ %
+    \ifcsname attacksec@\inserttocsectionnumber\endcsname
+      \textcolor{draculaRed}{\sectoctchar─}%
+    \else\textcolor{draculaPink}{\sectoctchar─}\fi\ %
     \textcolor{draculaForeground}{\inserttocsection}%
   }\par%
 }
@@ -158,7 +182,8 @@
 % Subsections (slide titles) — indented branch under the section
 \setbeamertemplate{subsection in toc}{%
   \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
-    \textcolor{draculaCyan}{\ \ \subtoctchar─}\ %
+    \ifattacksec\textcolor{draculaRed}{\ \ \subtoctchar─}%
+    \else\textcolor{draculaCyan}{\ \ \subtoctchar─}\fi\ %
     \textcolor{draculaForeground}{\inserttocsubsection}%
   }\par%
 }
@@ -195,20 +220,33 @@
 \newcommand{\plsectionlabel}{\ifx\insertsection\@empty\inserttitle\else\insertsection\fi}
 % Footline section segment — omitted entirely before any section (the deck
 % title already shows on the footline's left, so no need to repeat it).
+% Red-tinted text on attack sections.
 \newcommand{\flsectionseg}{\ifx\insertsection\@empty\else
-  \plseg{draculaCurrentLine}{draculaComment}{\insertsection}\fi}
+  \setattackflag
+  \ifattacksec
+    \plseg{draculaCurrentLine}{draculaRed}{\insertsection}%
+  \else
+    \plseg{draculaCurrentLine}{draculaComment}{\insertsection}%
+  \fi\fi}
 \makeatother
 
-% Frame title — powerline prompt + title
+% Frame title — powerline prompt + title (red section segment on attack slides)
 \setbeamertemplate{frametitle}{%
+  \setattackflag
   \vskip0.25em\hspace{0.5em}%
   \plbar{%
     \plseg{draculaPink}{draculaBackground}{nemanjan00}%
     \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
-    \plseg{draculaCurrentLine}{draculaCyan}{\plsectionlabel}%
+    \ifattacksec
+      \plseg{draculaRed}{draculaBackground}{\plsectionlabel}%
+    \else
+      \plseg{draculaCurrentLine}{draculaCyan}{\plsectionlabel}%
+    \fi
   }\par
   \vskip0.15em\hspace{0.8em}%
-  {\ttfamily\normalsize\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertframetitle}}\par
+  {\ttfamily\normalsize
+    \ifattacksec\textcolor{draculaRed}{❯}\else\textcolor{draculaPink}{❯}\fi\ %
+    \textcolor{draculaForeground}{\insertframetitle}}\par
   \vskip0.2em
 }
 
@@ -234,16 +272,24 @@
 % surface) skips the divider — the content frame stands on its own.
 \makeatletter
 \AtBeginSection[]{%
+  \recordattacksec
+  \setattackflag
   \ifcsname toc@submax@\the\value{section}\endcsname
     \begin{frame}[plain]
       \vskip1.4em\hspace{1em}%
       \plbar{%
         \plseg{draculaPink}{draculaBackground}{nemanjan00}%
         \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
-        \plseg{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
+        \ifattacksec
+          \plseg{draculaRed}{draculaBackground}{\insertsectionhead}%
+        \else
+          \plseg{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
+        \fi
       }\par
       \vskip1.6em\hspace{1.2em}%
-      {\ttfamily\Large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsectionhead}}\par
+      {\ttfamily\Large
+        \ifattacksec\textcolor{draculaRed}{❯}\else\textcolor{draculaPink}{❯}\fi\ %
+        \textcolor{draculaForeground}{\insertsectionhead}}\par
       \sectionsubtree
     \end{frame}%
   \fi
