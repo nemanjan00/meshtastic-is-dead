@@ -64,7 +64,13 @@ header-includes:
 
 # Meshtastic
 
-## Meshtastic
+## What is Meshtastic
+
+## Use cases
+
+## Topology
+
+\fitfig{figures/topology.tex}
 
 # Ingress
 
