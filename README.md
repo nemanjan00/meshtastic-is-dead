@@ -32,6 +32,8 @@ header-includes:
 
  * Intended for all skill levels
 
+ * Stack is dissected from the bottom up, each layer showing its attacks
+
  * Live demos will be performed
 
  * Having nodes powered on is recommended for full experience
