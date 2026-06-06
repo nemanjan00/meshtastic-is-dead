@@ -76,7 +76,17 @@ header-includes:
 
      * Under ISM, no license needed
 
+ * Open source
+
+ * Cheap hardware
+
+ * Low power, off-grid (battery / solar)
+
  * Kind of private
+
+     * Broadcast or direct messages
+
+     * Encrypted or not encrypted
 
 ## Use cases
 
