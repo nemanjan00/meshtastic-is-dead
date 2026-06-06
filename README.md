@@ -30,6 +30,18 @@ header-includes:
 
 ## About this presentation
 
+ * Intended for all skill levels
+
+ * Live demos will be performed
+
+ * Having nodes powered on is recommended for full experience
+
+ * "Destructive" (needing full erase) attacks will not be performed on audience nodes
+
+ * Expect message history and node list to be poisoned
+
+ * If you prefer for them to stay clean, power off your node
+
 ## Table of contents
 
 \tableofcontents[subsectionstyle=hide]
