@@ -60,27 +60,40 @@
     \end{tikzpicture}
   };
 
-  % --- MeshPacket expansion: header + oneof { encrypted | decoded } ---
-  \node[head, text=draculaYellow] at (10.3, -1.85) {MeshPacket};
+  % --- MeshPacket expansion: the actual protobuf struct (meshtastic/mesh.proto) ---
+  \node[head, text=draculaYellow] at (10.6, -1.7)
+    {MeshPacket \textcolor{draculaComment}{(protobuf)}};
 
-  \node[env, draw=draculaYellow] (mpbox) at (10.3, -3.55) {%
-    \begin{tikzpicture}
-      \node[field, text=draculaForeground] (mh) at (0, 0.9)
-        {header (16 B)\quad\textcolor{draculaYellow}{\(\equiv\) RF packet}};
-      \node[text=draculaComment, font=\ttfamily\tiny] (oo) at (0, 0.28)
-        {oneof payload\_variant \textnormal{— exactly one}};
-      % encrypted branch
-      \node[field, draw=draculaRed, text=draculaRed] (enc) at (0, -0.4)
-        {encrypted : bytes};
-      \node[text=draculaComment, font=\ttfamily\tiny] at (0, -0.92)
-        {opaque \textcolor{draculaRed}{encrypted data} (needs key)};
-      % or
-      \node[text=draculaComment, font=\ttfamily\tiny\bfseries] (orlbl) at (0, -1.35) {— or —};
-      % decoded branch
-      \node[field, draw=draculaGreen, text=draculaGreen] (dec) at (0, -1.85)
-        {decoded : Data};
-      \node[text=draculaComment, font=\ttfamily\tiny] at (0, -2.37)
-        {already \textcolor{draculaGreen}{plaintext} (gateway decoded)};
+  \node[env, draw=draculaYellow, inner sep=10pt] (mpbox) at (10.6, -3.7) {%
+    \begin{tikzpicture}[
+        row/.style={anchor=base west, font=\ttfamily\scriptsize,
+                    text=draculaForeground},
+        num/.style={text=draculaComment, font=\ttfamily\tiny},
+        x=1cm, y=0.52cm]
+      \node[row] at (0, 2.4) {from : fixed32\hfill};
+      \node[num] at (4.1, 2.4) {= 1};
+      \node[row] at (0, 1.9) {to : fixed32};
+      \node[num] at (4.1, 1.9) {= 2};
+      \node[row] at (0, 1.4) {channel : uint32};
+      \node[num] at (4.1, 1.4) {= 3};
+      % oneof
+      \node[text=draculaPink, font=\ttfamily\tiny\bfseries, anchor=base west]
+        at (0, 0.85) {oneof payload\_variant \textcolor{draculaComment}{\textnormal{(one of:)}}};
+      \node[draw=draculaGreen, text=draculaGreen, rounded corners=2pt,
+            inner xsep=4pt, inner ysep=2pt, anchor=base west,
+            font=\ttfamily\scriptsize] at (0.4, 0.25) {decoded : Data = 4};
+      \node[num, anchor=base west] at (4.2, 0.25) {\textcolor{draculaGreen}{plaintext}};
+      \node[draw=draculaRed, text=draculaRed, rounded corners=2pt,
+            inner xsep=4pt, inner ysep=2pt, anchor=base west,
+            font=\ttfamily\scriptsize] at (0.4, -0.4) {encrypted : bytes = 5};
+      \node[num, anchor=base west] at (4.2, -0.4) {\textcolor{draculaRed}{encrypted data}};
+      % remaining fields
+      \node[row] at (0, -1.0) {id : fixed32};
+      \node[num] at (4.1, -1.0) {= 6};
+      \node[text=draculaComment, font=\ttfamily\scriptsize, anchor=base west]
+        at (0, -1.5) {rx\_time, hop\_limit, want\_ack,};
+      \node[text=draculaComment, font=\ttfamily\scriptsize, anchor=base west]
+        at (0, -2.0) {via\_mqtt, hop\_start, next\_hop, \ldots};
     \end{tikzpicture}
   };
 
