@@ -4,16 +4,35 @@
 \usepackage{listings}
 \usepackage{etoolbox}
 
-% Beamer stretches TOC sections apart with \vfill; replace with a fixed skip
-% so the tree stays tight at the top instead of filling the frame.
+% Beamer stretches TOC sections apart with \vfill; drop it so the tree packs
+% tight (lines touch). Leading is tuned per entry below.
 \makeatletter
-\patchcmd{\beamer@sectionintoc}{\vfill}{\vskip-0.15em}{}{}
-\makeatother
+% Two spacing branches exist: \vskip1.5em (when subsections hidden, e.g. the
+% main TOC) and \vfill (when subsections shown, e.g. per-section dividers).
+% Flatten both so entries pack tight.
+\patchcmd{\beamer@sectionintoc}{\vskip1.5em}{\vskip0pt}{}{}
+\patchcmd{\beamer@sectionintoc}{\vfill}{}{}{}
+\patchcmd{\beamer@subsectionintoc}{\vskip1.5em}{\vskip0pt}{}{}
+\patchcmd{\beamer@subsectionintoc}{\vfill}{}{}{}
 
-% slide-level 3: each ## slide is also a \subsection. Suppress the auto
-% subsection-divider slide pandoc would insert (we show subsections in the
-% per-section TOC instead).
-\AtBeginSubsection{}
+% --- "is last child" detection, so the last entry can use └ instead of ├ ---
+% Totals are written to the .aux and read on the next pass (pandoc multipasses).
+\providecommand\toctotalsec{0}
+\AtEndDocument{\immediate\write\@auxout{\string\gdef\string\toctotalsec{\the\value{section}}}}
+\providecommand\settocsubmax[2]{\expandafter\gdef\csname toc@submax@#1\endcsname{#2}}
+% slide-level 3: each ## is a \subsection. Suppress the auto divider slide,
+% but use the hook to record the max subsection number per section.
+\AtBeginSubsection{\immediate\write\@auxout{%
+  \string\settocsubmax{\the\value{section}}{\the\value{subsection}}}}
+% └ if section number == total sections, else ├
+\newcommand{\sectoctchar}{%
+  \ifnum\inserttocsectionnumber=\toctotalsec\relax └\else ├\fi}
+% └ if subsection is the last in its section, else ├
+\newcommand{\subtoctchar}{%
+  \edef\@cursubmax{\ifcsname toc@submax@\inserttocsectionnumber\endcsname
+      \csname toc@submax@\inserttocsectionnumber\endcsname\else0\fi}%
+  \ifnum\inserttocsubsectionnumber=\@cursubmax\relax └\else ├\fi}
+\makeatother
 
 % Dracula palette
 \definecolor{draculaBackground}{HTML}{282A36}
@@ -105,34 +124,32 @@
 
 % Table of contents — file-tree style (connectors, no numbers/arrows)
 % Normal entry: bright. Shaded entry (non-current in a [currentsection] TOC): dim.
+% \normalsize lines with baselineskip == size so the box-drawing verticals
+% in ├ │ └ butt against each other and form a continuous trunk.
 \setbeamertemplate{section in toc}{%
-  \vspace{-0.45em}\leavevmode%
-  {\ttfamily\normalsize%
-    \textcolor{draculaPink}{├─}\ %
+  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+    \textcolor{draculaPink}{\sectoctchar─}\ %
     \textcolor{draculaForeground}{\inserttocsection}%
-  }\par\vskip0.04em%
+  }\par%
 }
 \setbeamertemplate{section in toc shaded}{%
-  \vspace{-0.45em}\leavevmode%
-  {\ttfamily\normalsize%
-    \textcolor{draculaCurrentLine}{├─}\ %
+  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+    \textcolor{draculaCurrentLine}{\sectoctchar─}\ %
     \textcolor{draculaComment}{\inserttocsection}%
-  }\par\vskip0.04em%
+  }\par%
 }
 % Subsections (slide titles) — indented branch under the section
 \setbeamertemplate{subsection in toc}{%
-  \leavevmode\hspace{1.2em}%
-  {\ttfamily\small%
-    \textcolor{draculaCyan}{├─}\ %
+  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+    \textcolor{draculaCyan}{\ \ \subtoctchar─}\ %
     \textcolor{draculaForeground}{\inserttocsubsection}%
-  }\par\vskip0.04em%
+  }\par%
 }
 \setbeamertemplate{subsection in toc shaded}{%
-  \leavevmode\hspace{1.2em}%
-  {\ttfamily\small%
-    \textcolor{draculaCurrentLine}{├─}\ %
+  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+    \textcolor{draculaCurrentLine}{\ \ \subtoctchar─}\ %
     \textcolor{draculaComment}{\inserttocsubsection}%
-  }\par\vskip0.04em%
+  }\par%
 }
 
 % Links

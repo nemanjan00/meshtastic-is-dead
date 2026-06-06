@@ -22,7 +22,7 @@ header-includes:
 
  * Sometimes put them back together
 
- * Reverse Engineering, RND and DevOps @ Constellation
+ * Reverse Engineering, RND and DevOps @ The Dead Internet Company (ex Constellation)
 
  * I do not fucking curse
 
