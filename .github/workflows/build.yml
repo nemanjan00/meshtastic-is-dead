@@ -50,6 +50,9 @@ jobs:
       - name: Refresh font cache
         run: fc-cache -f
 
+      - name: Regenerate TeX format files
+        run: sudo fmtutil-sys --all
+
       - name: Render PDF
         run: |
           pandoc \
