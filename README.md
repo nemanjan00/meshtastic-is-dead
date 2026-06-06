@@ -72,6 +72,10 @@ header-includes:
 
  * Long-range
 
+ * Operates under ISM or ham bands
+
+     * Under ISM, no license needed
+
  * Kind of private
 
 ## Use cases
