@@ -24,6 +24,7 @@
 % ----------------------------------------------------------------------------
 \def\plprevbg{draculaBackground}
 \def\plchev{0.18cm}
+\def\plover{0.04cm}% chevron overlaps previous segment to kill antialias seam
 \def\pltop{0.36}
 \def\plbot{-0.12}
 \def\plmid{0.12}
@@ -42,7 +43,7 @@
     \node[anchor=base west, inner xsep=6pt, inner ysep=0pt, text=#2,
           font=\ttfamily\footnotesize\bfseries] (plnode) at ([xshift=\plchev]plcur) {\strut #3};%
     \fill[#1] ($(plcur)+(0,\plbot)$) rectangle ($(plnode.base east)+(0,\pltop)$);%
-    \fill[\plprevbg] ($(plcur)+(0,\plbot)$) -- ($(plcur)+(0,\pltop)$)
+    \fill[\plprevbg] ($(plcur)+(-\plover,\plbot)$) -- ($(plcur)+(-\plover,\pltop)$)
          -- ($(plcur)+(\plchev,\plmid)$) -- cycle;%
     \node[anchor=base west, inner xsep=6pt, inner ysep=0pt, text=#2,
           font=\ttfamily\footnotesize\bfseries] at ([xshift=\plchev]plcur) {\strut #3};%
@@ -52,7 +53,7 @@
 }
 
 \newcommand{\plend}{%
-  \fill[\plprevbg] ($(plcur)+(0,\plbot)$) -- ($(plcur)+(0,\pltop)$)
+  \fill[\plprevbg] ($(plcur)+(-\plover,\plbot)$) -- ($(plcur)+(-\plover,\pltop)$)
        -- ($(plcur)+(\plchev,\plmid)$) -- cycle;%
 }
 
