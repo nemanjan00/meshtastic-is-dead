@@ -201,6 +201,21 @@
   \vskip0.2em
 }
 
+% Per-section subsection tree, but only if this section HAS subsections
+% (toc@submax@<n> is written by \AtBeginSubsection). Wrapped in a macro so the
+% conditional doesn't trip beamer's frame-body scanner. Sectionless dividers
+% (e.g. Attack surface) stay clean — just the powerline + title.
+\makeatletter
+\newcommand{\sectionsubtree}{%
+  \ifcsname toc@submax@\the\value{section}\endcsname
+    \vskip1.4em\hspace{1.2em}%
+    \begin{minipage}{0.9\textwidth}%
+      \tableofcontents[currentsection,sectionstyle=show/hide,subsectionstyle=show/show/hide]%
+    \end{minipage}%
+  \fi
+}
+\makeatother
+
 % Section divider — powerline header + per-section TOC (current highlighted).
 % Overrides pandoc's \AtBeginSection{\frame{\sectionpage}} since this header
 % is injected after pandoc's definition.
@@ -214,10 +229,7 @@
     }\par
     \vskip1.6em\hspace{1.2em}%
     {\ttfamily\Large\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsectionhead}}\par
-    \vskip1.4em\hspace{1.2em}%
-    \begin{minipage}{0.9\textwidth}%
-      \tableofcontents[currentsection,sectionstyle=show/hide,subsectionstyle=show/show/hide]%
-    \end{minipage}
+    \sectionsubtree
   \end{frame}
 }
 

@@ -110,8 +110,6 @@ header-includes:
 
 # Attack surface
 
-## Attack surface
-
  * Remote
 
      * RF
