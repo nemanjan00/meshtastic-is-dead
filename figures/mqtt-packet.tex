@@ -60,10 +60,32 @@
     \end{tikzpicture}
   };
 
-  \node[text=draculaYellow, font=\ttfamily\tiny\bfseries]
-    at (envbox.east) [xshift=2.4cm]
-    {\(\equiv\) RF-level packet};
+  % --- MeshPacket expansion: header + oneof { encrypted | decoded } ---
+  \node[head, text=draculaYellow] at (10.3, -1.85) {MeshPacket};
+
+  \node[env, draw=draculaYellow] (mpbox) at (10.3, -3.55) {%
+    \begin{tikzpicture}
+      \node[field, text=draculaForeground] (mh) at (0, 0.9)
+        {header (16 B)\quad\textcolor{draculaYellow}{\(\equiv\) RF packet}};
+      \node[text=draculaComment, font=\ttfamily\tiny] (oo) at (0, 0.28)
+        {oneof payload\_variant \textnormal{— exactly one}};
+      % encrypted branch
+      \node[field, draw=draculaRed, text=draculaRed] (enc) at (0, -0.4)
+        {encrypted : bytes};
+      \node[text=draculaComment, font=\ttfamily\tiny] at (0, -0.92)
+        {opaque \textcolor{draculaRed}{encrypted data} (needs key)};
+      % or
+      \node[text=draculaComment, font=\ttfamily\tiny\bfseries] (orlbl) at (0, -1.35) {— or —};
+      % decoded branch
+      \node[field, draw=draculaGreen, text=draculaGreen] (dec) at (0, -1.85)
+        {decoded : Data};
+      \node[text=draculaComment, font=\ttfamily\tiny] at (0, -2.37)
+        {already \textcolor{draculaGreen}{plaintext} (gateway decoded)};
+    \end{tikzpicture}
+  };
+
+  % arrow from packet field into the MeshPacket box
   \draw[draculaYellow, thick, -{Stealth[length=2mm]}]
-    ($(envbox.east)+(0,0.45)$) -- ++(2.0,0);
+    ([yshift=0.95cm]envbox.east) -- ([yshift=1.05cm]mpbox.west);
 
 \end{tikzpicture}
