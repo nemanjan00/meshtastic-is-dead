@@ -112,15 +112,19 @@ header-includes:
 
 ## Attack surface
 
- * RF
+ * Remote
 
- * MQTT
+     * RF
 
- * USB
+     * MQTT
 
- * Serial
+ * Local
 
- * Bluetooth
+     * Bluetooth — mostly protected with PIN
+
+     * Serial — completely unprotected
+
+     * WiFi (if enabled, from LAN) — completely unprotected
 
 # RF
 
