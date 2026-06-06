@@ -17,53 +17,11 @@
 \definecolor{draculaRed}{HTML}{FF5555}
 \definecolor{draculaYellow}{HTML}{F1FA8C}
 
-% Powerline using TikZ — robust against grouping issues.
-% \plstart{bg}{fg}{label}        — first segment, no leading chevron
-% \plmid{prevbg}{bg}{fg}{label}  — middle/next segment, incoming chevron from prev
-% \plend{bg}                     — trailing chevron flowing into canvas
-% All segments are inline tikzpictures that flush together.
-
 \newcommand{\plprompt}{❯}
-
-\newcommand{\plstart}[3]{%
-  \begin{tikzpicture}[baseline=(a.base), inner sep=0pt, outer sep=0pt]
-    \node[fill=#1, text=#2, font=\ttfamily\small\bfseries,
-          inner xsep=6pt, inner ysep=3pt, anchor=base west] (a) at (0,0) {\strut #3};
-  \end{tikzpicture}%
-}
-
-\newcommand{\plmid}[4]{%
-  \begin{tikzpicture}[baseline=(a.base), inner sep=0pt, outer sep=0pt]
-    \node[fill=#2, text=#3, font=\ttfamily\small\bfseries,
-          inner xsep=6pt, inner ysep=3pt, anchor=base west] (a) at (0.45em,0) {\strut #4};
-    \fill[#1] (a.south west) -- ++(-0.45em, 0.36em) -- ($(a.north west)$) -- cycle;
-    \fill[#2] (a.south west) rectangle ++(0.001em, 0.72em); % seal seam
-  \end{tikzpicture}%
-}
-
-\newcommand{\plend}[1]{%
-  \begin{tikzpicture}[baseline=0pt, inner sep=0pt, outer sep=0pt]
-    \fill[#1] (0, -0.06em) -- ++(0.45em, 0.36em) -- ++(-0.45em, 0.36em) -- cycle;
-  \end{tikzpicture}%
-}
+\newcommand{\pldiv}{\textcolor{draculaComment}{ │ }}
 
 % Strip default beamer chrome
 \setbeamertemplate{navigation symbols}{}
-
-% Footline: trailing powerline segment with section + frame number
-\setbeamertemplate{footline}{%
-  \leavevmode%
-  \hbox{%
-    \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em,rightskip=0.6em]{footline}%
-      \ttfamily\scriptsize%
-      \textcolor{draculaComment}{\insertshorttitle}%
-      \hfill
-      \plstart{draculaCurrentLine}{draculaComment}{\insertsectionhead}%
-      \plmid{draculaCurrentLine}{draculaPurple}{draculaBackground}{\insertframenumber\,/\,\inserttotalframenumber}%
-      \plend{draculaPurple}%
-    \end{beamercolorbox}%
-  }%
-}
 
 % Color overrides
 \setbeamercolor{background canvas}{bg=draculaBackground}
@@ -86,21 +44,29 @@
 \setbeamercolor{footline}{fg=draculaComment,bg=draculaBackground}
 \setbeamercolor{caption name}{fg=draculaComment}
 
-% Frame title — full powerline prompt + frame title
+% Frame title — flat colored prompt
 \setbeamertemplate{frametitle}{%
-  \nointerlineskip%
-  \vskip0.7em\hspace{0.6em}%
-  \plstart{draculaPink}{draculaBackground}{nemanjan00}%
-  \plmid{draculaPink}{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
-  \plmid{draculaPurple}{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
-  \plend{draculaCurrentLine}%
-  \par
-  \vskip0.3em\hspace{0.9em}%
-  {\ttfamily\large%
-    \textcolor{draculaPink}{\textbf{\plprompt}}\,%
-    \textcolor{draculaForeground}{\textbf{\insertframetitle}}%
-  }\par
-  \vskip0.4em%
+  \vskip0.7em\hspace{0.7em}%
+  \ttfamily\small\bfseries
+  \textcolor{draculaPink}{nemanjan00}\pldiv
+  \textcolor{draculaPurple}{meshtastic-is-dead}\pldiv
+  \textcolor{draculaCyan}{\insertsection}\par
+  \vskip0.25em\hspace{0.9em}%
+  \ttfamily\large
+  \textcolor{draculaPink}{\plprompt}\ \textcolor{draculaForeground}{\insertframetitle}\par
+  \vskip0.4em
+}
+
+% Footline — flat status line
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox{%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em,rightskip=1em]{footline}%
+      \ttfamily\scriptsize
+      \textcolor{draculaComment}{\insertshorttitle}\hfill
+      \textcolor{draculaComment}{\insertsection}\pldiv
+      \textcolor{draculaPurple}{\insertframenumber\,/\,\inserttotalframenumber}%
+    \end{beamercolorbox}%
+  }%
 }
 
 % Bullets — ❯ chevrons
@@ -119,7 +85,7 @@
 % Inline mono accent
 \renewcommand{\texttt}[1]{{\color{draculaCyan}\ttfamily #1}}
 
-% Listings: dracula-flavoured
+% Listings: dracula
 \lstdefinestyle{dracula}{
   basicstyle=\ttfamily\small\color{draculaForeground},
   backgroundcolor=\color{draculaCurrentLine},
@@ -142,15 +108,12 @@
 \setbeamertemplate{section page}{%
   \vfill
   \hspace{1em}%
-  \plstart{draculaPink}{draculaBackground}{nemanjan00}%
-  \plmid{draculaPink}{draculaCurrentLine}{draculaComment}{section}%
-  \plend{draculaCurrentLine}%
-  \par
+  \ttfamily\small\bfseries
+  \textcolor{draculaPink}{nemanjan00}\pldiv
+  \textcolor{draculaComment}{section}\par
   \vskip2em\hspace{1.5em}%
-  {\ttfamily\Huge%
-    \textcolor{draculaPink}{\textbf{\plprompt}}\,%
-    \textcolor{draculaForeground}{\textbf{\insertsection}}%
-  }
+  \ttfamily\Huge
+  \textcolor{draculaPink}{\plprompt}\ \textcolor{draculaForeground}{\insertsection}
   \vfill
 }
 
@@ -159,27 +122,21 @@
   \vbox to \textheight{%
     \vfill
     \hspace{1em}%
-    \plstart{draculaGreen}{draculaBackground}{nemanjan00@balccon}%
-    \plmid{draculaGreen}{draculaPurple}{draculaBackground}{\textasciitilde/talks/meshtastic-is-dead}%
-    \plmid{draculaPurple}{draculaCurrentLine}{draculaCyan}{master}%
-    \plend{draculaCurrentLine}%
-    \par
-    \vskip1.5em\hspace{1.5em}%
-    {\ttfamily\large%
-      \textcolor{draculaGreen}{\textbf{\plprompt}}\,%
-      \textcolor{draculaComment}{cat title.txt}%
-    }\par
-    \vskip1.5em\hspace{2em}%
-    {\ttfamily\LARGE\textcolor{draculaPink}{\textbf{\inserttitle}}}\par
-    \vskip0.8em\hspace{2em}%
-    {\ttfamily\large\textcolor{draculaCyan}{\insertauthor}}\par
-    \vskip0.3em\hspace{2em}%
-    {\ttfamily\normalsize\textcolor{draculaComment}{\insertdate}}\par
-    \vskip1.5em\hspace{1.5em}%
-    {\ttfamily\large%
-      \textcolor{draculaGreen}{\textbf{\plprompt}}\,%
-      \textcolor{draculaForeground}{\_}%
-    }
+    \ttfamily\small\bfseries
+    \textcolor{draculaGreen}{nemanjan00@balccon}\pldiv
+    \textcolor{draculaPurple}{\textasciitilde/talks/meshtastic-is-dead}\pldiv
+    \textcolor{draculaCyan}{master}\par
+    \vskip1.2em\hspace{1.5em}
+    \ttfamily\large
+    \textcolor{draculaGreen}{\plprompt}\ \textcolor{draculaComment}{cat title.txt}\par
+    \vskip1em\hspace{2em}
+    \ttfamily\LARGE\textcolor{draculaPink}{\inserttitle}\par
+    \vskip0.6em\hspace{2em}
+    \ttfamily\large\textcolor{draculaCyan}{\insertauthor}\par
+    \vskip0.2em\hspace{2em}
+    \ttfamily\normalsize\textcolor{draculaComment}{\insertdate}\par
+    \vskip1.2em\hspace{1.5em}
+    \ttfamily\large\textcolor{draculaGreen}{\plprompt}\ \textcolor{draculaForeground}{\_}
     \vfill
   }
 }
