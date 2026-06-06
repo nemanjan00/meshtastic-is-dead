@@ -2,6 +2,13 @@
 \usetikzlibrary{calc}
 \usepackage{xcolor}
 \usepackage{listings}
+\usepackage{etoolbox}
+
+% Beamer stretches TOC sections apart with \vfill; replace with a fixed skip
+% so the tree stays tight at the top instead of filling the frame.
+\makeatletter
+\patchcmd{\beamer@sectionintoc}{\vfill}{\vskip0.35em}{}{}
+\makeatother
 
 % Dracula palette
 \definecolor{draculaBackground}{HTML}{282A36}
@@ -91,21 +98,20 @@
 \setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{❯}}}
 \setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{❯}}}
 
-% Table of contents — terminal listing style
+% Table of contents — file-tree style (connectors, no numbers/arrows)
 \setbeamertemplate{section in toc}{%
-  \leavevmode\vskip0.6em%
-  {\ttfamily\large%
-    \textcolor{draculaGreen}{\textbf{❯}}\ %
-    \textcolor{draculaComment}{\inserttocsectionnumber.}\ %
+  \leavevmode%
+  {\ttfamily\normalsize%
+    \textcolor{draculaComment}{├─}\ %
     \textcolor{draculaForeground}{\inserttocsection}%
-  }\par%
+  }\par\vskip0.15em%
 }
 \setbeamertemplate{subsection in toc}{%
-  \leavevmode\hspace{2em}%
+  \leavevmode%
   {\ttfamily\small%
-    \textcolor{draculaCyan}{❯}\ %
-    \textcolor{draculaComment}{\inserttocsubsection}%
-  }\par%
+    \textcolor{draculaComment}{│\ \ ├─}\ %
+    \textcolor{draculaCyan}{\inserttocsubsection}%
+  }\par\vskip0.1em%
 }
 
 % Links
