@@ -16,31 +16,43 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
+      - name: Install pandoc + TeX Live (cached)
+        uses: awalsh128/cache-apt-pkgs-action@latest
         with:
-          tool-cache: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          swap-storage: true
+          packages: >
+            pandoc
+            texlive-xetex
+            texlive-latex-recommended
+            texlive-latex-extra
+            texlive-fonts-recommended
+            texlive-fonts-extra
+            texlive-pictures
+            lmodern
+            fontconfig
+          version: v1
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build builder image (cached)
-        uses: docker/build-push-action@v6
+      - name: Cache Hack Nerd Font
+        id: cache-font
+        uses: actions/cache@v4
         with:
-          context: .
-          load: true
-          tags: pres-builder:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          path: ~/.local/share/fonts/HackNerdFont
+          key: hack-nerd-font-v2
+
+      - name: Install Hack Nerd Font
+        if: steps.cache-font.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/share/fonts/HackNerdFont
+          curl -fsSL -o /tmp/hack.zip \
+            https://github.com/ryanoasis/nerd-fonts/releases/latest/download/Hack.zip
+          unzip -q /tmp/hack.zip -d ~/.local/share/fonts/HackNerdFont/
+          rm /tmp/hack.zip
+
+      - name: Refresh font cache
+        run: fc-cache -f
 
       - name: Render PDF
         run: |
-          docker run --rm -v "$PWD":/data pres-builder:latest \
+          pandoc \
             -t beamer \
             --pdf-engine=xelatex \
             -H header.tex \
