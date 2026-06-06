@@ -192,6 +192,10 @@ header-includes:
 
 # Low level attacks
 
+ * Nothing on this layer is verified
+
+     * e.g. a message can be replayed with a different `from` / `to`
+
  * `from` is spoofable
 
  * `channel` is vulnerable to collision
