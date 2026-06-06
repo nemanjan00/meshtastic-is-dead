@@ -72,6 +72,15 @@
   \vskip0.4em
 }
 
-% Section page colors only (template kept default for now)
+% Section page
 \setbeamercolor{section title}{fg=draculaPink,bg=draculaBackground}
 \setbeamercolor{part title}{fg=draculaPink,bg=draculaBackground}
+\setbeamertemplate{section page}{%
+  \vskip0.7em\hspace{0.7em}%
+  \ttfamily\small\bfseries
+  \textcolor{draculaPink}{nemanjan00}\pldiv
+  \textcolor{draculaComment}{section}\par
+  \vskip2em\hspace{1.5em}%
+  \ttfamily\Large
+  \textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsection}\par
+}
