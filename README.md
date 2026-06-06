@@ -158,10 +158,6 @@ header-includes:
 {\color{draculaComment}\ttfamily\scriptsize EU\_868 = our region \quad·\quad some countries also have local region codes for regulation}
 \end{center}
 
-# MQTT
-
-## MQTT
-
 # Low level data
 
 ## Protobuf
