@@ -11,49 +11,35 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    container:
+      image: pandoc/extra:latest
+      options: --entrypoint=""
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install pandoc + TeX Live (cached)
-        uses: awalsh128/cache-apt-pkgs-action@latest
-        with:
-          packages: >
-            pandoc
-            texlive-xetex
-            texlive-latex-recommended
-            texlive-latex-extra
-            texlive-fonts-recommended
-            texlive-fonts-extra
-            texlive-pictures
-            lmodern
-            fontconfig
-          version: v1
+      - name: Install fontconfig + curl + unzip
+        run: apk add --no-cache fontconfig curl unzip
 
       - name: Cache Hack Nerd Font
         id: cache-font
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/fonts/HackNerdFont
-          key: hack-nerd-font-v2
+          path: /usr/share/fonts/HackNerdFont
+          key: hack-nerd-font-alpine-v1
 
       - name: Install Hack Nerd Font
         if: steps.cache-font.outputs.cache-hit != 'true'
         run: |
-          mkdir -p ~/.local/share/fonts/HackNerdFont
+          mkdir -p /usr/share/fonts/HackNerdFont
           curl -fsSL -o /tmp/hack.zip \
             https://github.com/ryanoasis/nerd-fonts/releases/latest/download/Hack.zip
-          unzip -q /tmp/hack.zip -d ~/.local/share/fonts/HackNerdFont/
+          unzip -q /tmp/hack.zip -d /usr/share/fonts/HackNerdFont/
           rm /tmp/hack.zip
 
       - name: Refresh font cache
         run: fc-cache -f
-
-      - name: Regenerate TeX format files
-        run: |
-          sudo update-fmtutil --sys || true
-          sudo fmtutil-sys --all
 
       - name: Render PDF
         run: |
