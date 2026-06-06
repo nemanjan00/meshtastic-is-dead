@@ -33,6 +33,7 @@ jobs:
             texlive-fonts-recommended \
             texlive-fonts-extra \
             texlive-pictures \
+            lmodern \
             fontconfig curl unzip ca-certificates
 
       - name: Cache Hack Nerd Font
