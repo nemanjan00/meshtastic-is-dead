@@ -38,7 +38,11 @@ header-includes:
 
  * Live demos will be performed
 
+     * Not all attacks shown for time's sake; PoC for all of them posted in the repo
+
  * Having nodes powered on is recommended for full experience
+
+ * Most attacks I discovered independently, but a lot was already demonstrated elsewhere
 
  * Questions will be answered at the end
 
