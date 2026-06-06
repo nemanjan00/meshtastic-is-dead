@@ -108,9 +108,19 @@ header-includes:
 
 \fitfig{figures/topology.tex}
 
-# Ingress
+# Attack surface
 
-## Ingress methods
+## Attack surface
+
+ * RF
+
+ * MQTT
+
+ * USB
+
+ * Serial
+
+ * Bluetooth
 
 # RF
 
