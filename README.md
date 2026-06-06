@@ -76,6 +76,8 @@ header-includes:
 
      * Under ISM, no license needed
 
+     * Under ham, no encryption allowed
+
  * Open source
 
  * Cheap hardware
