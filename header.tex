@@ -17,13 +17,38 @@
 \definecolor{draculaRed}{HTML}{FF5555}
 \definecolor{draculaYellow}{HTML}{F1FA8C}
 
+% Powerline glyphs (Hack Nerd Font, private use area)
+\newcommand{\plsep}{\char"E0B0}    % left-pointing solid arrow (right separator)
+\newcommand{\plsepr}{\char"E0B2}   % right-pointing solid arrow (left separator)
+\newcommand{\plprompt}{\char"276F} % ❯
+\newcommand{\plpromptd}{\char"276E}% ❮
+
+% Powerline segment: \plseg{bg}{fg}{nextbg}{content}
+% Prints a colored box with content, then a chevron transitioning to nextbg.
+% Use `draculaBackground` as nextbg for the final segment (chevron blends to canvas).
+\newcommand{\plseg}[4]{%
+  {\setlength{\fboxsep}{0pt}%
+    \colorbox{#1}{\strut\,\textcolor{#2}{\textbf{#4}}\,}%
+    \textcolor{#1}{\colorbox{#3}{\strut\plsep}}%
+  }%
+}
+
 % Strip default beamer chrome
 \setbeamertemplate{navigation symbols}{}
+
+% Footline: thin powerline-style right segment with frame number
 \setbeamertemplate{footline}{%
   \hbox{%
-    \begin{beamercolorbox}[wd=\paperwidth,ht=2.4ex,dp=1ex,leftskip=1ex,rightskip=1ex]{footline}%
-      \textcolor{draculaComment}{\insertshorttitle}\hfill
-      \textcolor{draculaComment}{\insertframenumber\,/\,\inserttotalframenumber}%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em,rightskip=0pt]{footline}%
+      \textcolor{draculaComment}{\ttfamily\scriptsize\insertshorttitle}%
+      \hfill
+      {\ttfamily\scriptsize%
+        \setlength{\fboxsep}{0pt}%
+        \textcolor{draculaCurrentLine}{\plsepr}%
+        \colorbox{draculaCurrentLine}{\strut\,\textcolor{draculaComment}{\insertsectionhead}\,}%
+        \textcolor{draculaPurple}{\colorbox{draculaCurrentLine}{\strut\plsepr}}%
+        \colorbox{draculaPurple}{\strut\,\textcolor{draculaBackground}{\textbf{\insertframenumber\,/\,\inserttotalframenumber}}\,}%
+      }%
     \end{beamercolorbox}%
   }%
 }
@@ -49,18 +74,25 @@
 \setbeamercolor{footline}{fg=draculaComment,bg=draculaBackground}
 \setbeamercolor{caption name}{fg=draculaComment}
 
-% Frame title: hackery prompt
+% Frame title — p10k-style powerline prompt
 \setbeamertemplate{frametitle}{%
   \nointerlineskip%
-  \begin{beamercolorbox}[wd=\paperwidth,ht=3.2ex,dp=1.2ex,leftskip=1ex]{frametitle}%
-    \textcolor{draculaGreen}{\textbf{\$}}\,\textcolor{draculaPink}{\textbf{\insertframetitle}}%
-  \end{beamercolorbox}%
+  \vskip0.6em%
+  \hspace{0.5em}%
+  {\ttfamily\small%
+    \plseg{draculaPink}{draculaBackground}{draculaPurple}{nemanjan00}%
+    \plseg{draculaPurple}{draculaBackground}{draculaCurrentLine}{meshtastic-is-dead}%
+    \plseg{draculaCurrentLine}{draculaCyan}{draculaBackground}{\insertsectionhead}%
+  }%
+  \par\vskip0.4em\hspace{0.8em}%
+  {\ttfamily\large\textcolor{draculaPink}{\textbf{\plprompt}}\,\textcolor{draculaForeground}{\textbf{\insertframetitle}}}%
+  \par\vskip0.5em%
 }
 
-% Bullets
-\setbeamertemplate{itemize item}{\textcolor{draculaGreen}{\textbf{>}}}
-\setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{»}}}
-\setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{·}}}
+% Bullets — ❯ chevrons
+\setbeamertemplate{itemize item}{\textcolor{draculaGreen}{\textbf{\plprompt}}}
+\setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{\plprompt}}}
+\setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{\plprompt}}}
 
 % Links
 \hypersetup{
@@ -90,16 +122,35 @@
 }
 \lstset{style=dracula}
 
-% Title page — terminal-y
+% Section pages: powerline header + big section name + prompt
+\setbeamercolor{section title}{fg=draculaPink,bg=draculaBackground}
+\setbeamercolor{part title}{fg=draculaPink,bg=draculaBackground}
+\setbeamertemplate{section page}{%
+  \vfill
+  \hspace{0.5em}%
+  {\ttfamily\small%
+    \plseg{draculaPink}{draculaBackground}{draculaPurple}{nemanjan00}%
+    \plseg{draculaPurple}{draculaBackground}{draculaBackground}{section}%
+  }\par\vskip2em
+  \hspace{1em}{\ttfamily\Huge\textcolor{draculaPink}{\textbf{\plprompt}}\,\textcolor{draculaForeground}{\textbf{\insertsection}}}
+  \vfill
+}
+
+% Title page — full p10k-style prompt
 \setbeamertemplate{title page}{%
   \vbox to \textheight{%
     \vfill
-    {\color{draculaComment}\ttfamily \rule{0.4\textwidth}{0.4pt}}\\[0.5em]
-    {\color{draculaGreen}\ttfamily\large \$ whoami}\\[0.3em]
-    {\color{draculaForeground}\ttfamily\Large \inserttitle}\\[0.8em]
-    {\color{draculaCyan}\ttfamily \insertauthor}\\
-    {\color{draculaComment}\ttfamily \insertdate}\\[0.5em]
-    {\color{draculaComment}\ttfamily \rule{0.4\textwidth}{0.4pt}}
+    \hspace{0.5em}%
+    {\ttfamily\small%
+      \plseg{draculaGreen}{draculaBackground}{draculaPurple}{\char"f120\ tty1}%
+      \plseg{draculaPurple}{draculaBackground}{draculaCurrentLine}{nemanjan00@balccon}%
+      \plseg{draculaCurrentLine}{draculaCyan}{draculaBackground}{\char"e702\ master}%
+    }\par\vskip1.5em
+    \hspace{1em}{\ttfamily\large\textcolor{draculaGreen}{\textbf{\plprompt}}\,\textcolor{draculaComment}{\$ cat title.txt}}\par\vskip1.5em
+    \hspace{2em}{\ttfamily\LARGE\textcolor{draculaPink}{\textbf{\inserttitle}}}\par\vskip0.8em
+    \hspace{2em}{\ttfamily\large\textcolor{draculaCyan}{\insertauthor}}\par\vskip0.3em
+    \hspace{2em}{\ttfamily\normalsize\textcolor{draculaComment}{\insertdate}}\par\vskip1.5em
+    \hspace{1em}{\ttfamily\large\textcolor{draculaGreen}{\textbf{\plprompt}}\,\textcolor{draculaForeground}{\_}}
     \vfill
   }
 }
