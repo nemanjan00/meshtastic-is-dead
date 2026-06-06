@@ -45,8 +45,21 @@
   citecolor=draculaGreen
 }
 
-% Frame title — flat colored prompt
 \newcommand{\pldiv}{\textcolor{draculaComment}{ │ }}
+
+% Footline — flat status line
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox{%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em,rightskip=1em]{footline}%
+      \ttfamily\scriptsize
+      \textcolor{draculaComment}{\insertshorttitle}\hfill
+      \textcolor{draculaComment}{\insertsection}\pldiv
+      \textcolor{draculaPurple}{\insertframenumber\,/\,\inserttotalframenumber}%
+    \end{beamercolorbox}%
+  }%
+}
+
+% Frame title — flat colored prompt
 \setbeamertemplate{frametitle}{%
   \vskip0.7em\hspace{0.7em}%
   \ttfamily\small\bfseries
