@@ -44,3 +44,17 @@
   linkcolor=draculaPurple,
   citecolor=draculaGreen
 }
+
+% Frame title — flat colored prompt
+\newcommand{\pldiv}{\textcolor{draculaComment}{ │ }}
+\setbeamertemplate{frametitle}{%
+  \vskip0.7em\hspace{0.7em}%
+  \ttfamily\small\bfseries
+  \textcolor{draculaPink}{nemanjan00}\pldiv
+  \textcolor{draculaPurple}{meshtastic-is-dead}\pldiv
+  \textcolor{draculaCyan}{\insertsection}\par
+  \vskip0.25em\hspace{0.9em}%
+  \ttfamily\large
+  \textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertframetitle}\par
+  \vskip0.4em
+}
