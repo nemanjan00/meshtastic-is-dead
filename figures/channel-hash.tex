@@ -1,0 +1,45 @@
+% Channel-hash collision. hash = XOR(name bytes) XOR XOR(key bytes) -> 1 byte.
+% "MediumFast" and "MeshSerbia" both reduce to 0x1D, so they collide.
+% Usage: \fitfig{figures/channel-hash.tex}
+\begin{tikzpicture}[
+    nm/.style={draw=draculaCyan, fill=draculaCurrentLine, text=draculaCyan,
+      rounded corners=3pt, font=\ttfamily\small\bfseries, inner sep=4pt,
+      anchor=west},
+    by/.style={text=draculaComment, font=\ttfamily\small, anchor=west},
+    res/.style={draw=draculaYellow, fill=draculaCurrentLine, text=draculaYellow,
+      rounded corners=3pt, font=\ttfamily\small\bfseries, inner sep=4pt,
+      anchor=west},
+    op/.style={text=draculaForeground, font=\ttfamily\small, anchor=west},
+  ]
+
+  % formula
+  \node[anchor=west, font=\ttfamily\small] at (0,3.3)
+    {\textcolor{draculaPink}{\textbf{channel\_hash}} \(=\)
+     XOR(\textcolor{draculaCyan}{name}) \(\oplus\) XOR(\textcolor{draculaGreen}{key})};
+  \node[anchor=west, text=draculaComment, font=\ttfamily\footnotesize] at (0,2.7)
+    {one byte \(\Rightarrow\) only 256 possible values};
+
+  % row 1
+  \node[nm]  (n1) at (0,1.5)   {"MediumFast"};
+  \node[by]  (b1) at (3.4,1.5) {4D 65 64 69 75 6D 46 61 73 74};
+  \node[op]  (a1) at (9.6,1.5) {\(\to\) XOR \(=\)};
+  \node[res] (r1) at (11.7,1.5){0x1D};
+
+  % row 2
+  \node[nm]  (n2) at (0,0.3)   {"MeshSerbia"};
+  \node[by]  (b2) at (3.4,0.3) {4D 65 73 68 53 65 72 62 69 61};
+  \node[op]  (a2) at (9.6,0.3) {\(\to\) XOR \(=\)};
+  \node[res] (r2) at (11.7,0.3){0x1D};
+
+  % collision bracket joining the two results
+  \draw[draculaRed, very thick]
+    (r1.east) -- (13.1,1.5) -- (13.1,0.3) -- (r2.east);
+  \node[text=draculaRed, font=\ttfamily\small\bfseries, anchor=west]
+    at (13.3,0.9) {same hash};
+
+  % conclusion
+  \node[anchor=west, text=draculaForeground, font=\ttfamily\footnotesize] at (0,-1.0)
+    {Different channels become indistinguishable at the hash level \(\Rightarrow\)
+     \textcolor{draculaRed}{collision}};
+
+\end{tikzpicture}

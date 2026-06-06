@@ -205,3 +205,7 @@ header-includes:
  * `hop_limit` can be manipulated so only nearby nodes hear the message
 
  * `hop_limit` to `hop_start` ratio can be faked (forge apparent hop distance)
+
+## Channel collision
+
+\fitfig{figures/channel-hash.tex}
