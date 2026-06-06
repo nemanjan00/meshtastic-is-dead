@@ -201,3 +201,7 @@ header-includes:
      * Not instant — enough messages or enough time must pass for the id to be forgotten
 
  * `relay_node` can be spoofed
+
+ * `hop_limit` can be manipulated so only nearby nodes hear the message
+
+ * `hop_limit` to `hop_start` ratio can be faked (forge apparent hop distance)
