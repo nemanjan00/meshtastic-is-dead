@@ -70,11 +70,11 @@ header-includes:
 
  * Long-range
 
- * Emergency communication
-
  * Kind of private
 
 ## Use cases
+
+ * Emergency communication
 
 ## Topology
 
