@@ -188,13 +188,18 @@
   }%
 }
 
+% Third powerline segment: section name, or the deck title before any section
+\makeatletter
+\newcommand{\plsectionlabel}{\ifx\insertsection\@empty\inserttitle\else\insertsection\fi}
+\makeatother
+
 % Frame title — powerline prompt + title
 \setbeamertemplate{frametitle}{%
   \vskip0.25em\hspace{0.5em}%
   \plbar{%
     \plseg{draculaPink}{draculaBackground}{nemanjan00}%
     \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
-    \plseg{draculaCurrentLine}{draculaCyan}{\insertsection}%
+    \plseg{draculaCurrentLine}{draculaCyan}{\plsectionlabel}%
   }\par
   \vskip0.15em\hspace{0.8em}%
   {\ttfamily\normalsize\textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertframetitle}}\par
