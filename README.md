@@ -132,6 +132,12 @@ header-includes:
 
 ## Modulation parameters
 
+\fitfig{figures/presets.tex}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize Long Fast = Meshtastic default}
+\end{center}
+
 ## Frequency
 
 # MQTT
