@@ -71,3 +71,18 @@
   \textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertframetitle}\par
   \vskip0.4em
 }
+
+% Section page
+\setbeamercolor{section title}{fg=draculaPink,bg=draculaBackground}
+\setbeamercolor{part title}{fg=draculaPink,bg=draculaBackground}
+\setbeamertemplate{section page}{%
+  \vfill
+  \hspace{1em}%
+  \ttfamily\small\bfseries
+  \textcolor{draculaPink}{nemanjan00}\pldiv
+  \textcolor{draculaComment}{section}\par
+  \vskip2em\hspace{1.5em}%
+  \ttfamily\Huge
+  \textcolor{draculaPink}{❯}\ \textcolor{draculaForeground}{\insertsection}
+  \vfill
+}
