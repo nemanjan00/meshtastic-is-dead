@@ -1,0 +1,25 @@
+% Meshtastic region / frequency table. EU_868 highlighted (the demo region).
+% Usage: \fitfig{figures/regions.tex}
+{\ttfamily\small
+\arrayrulecolor{draculaComment}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{llrrr}
+  \rowcolor{draculaPurple}
+  \textcolor{draculaBackground}{\textbf{Region}} &
+  \textcolor{draculaBackground}{\textbf{Description}} &
+  \textcolor{draculaBackground}{\textbf{Freq range (MHz)}} &
+  \textcolor{draculaBackground}{\textbf{Duty cycle}} &
+  \textcolor{draculaBackground}{\textbf{Power limit}} \\
+  \midrule
+  UNSET   & Unset                  & \textcolor{draculaComment}{N/A} & \textcolor{draculaComment}{N/A} & \textcolor{draculaComment}{N/A} \\
+  US      & United States          & 902.0 -- 928.0   & 100 \% & 30 dBm \\
+  EU\_433 & European Union 433 MHz & 433.0 -- 434.0   & 10 \%  & 12 dBm \\
+  \rowcolor{draculaCurrentLine}
+  \textcolor{draculaGreen}{\textbf{EU\_868}} &
+  \textcolor{draculaGreen}{\textbf{European Union 868 MHz}} &
+  \textcolor{draculaGreen}{\textbf{869.4 -- 869.65}} &
+  \textcolor{draculaGreen}{\textbf{10 \%}} &
+  \textcolor{draculaGreen}{\textbf{27 dBm}} \\
+  LORA\_24 & 2.4 GHz band worldwide & 2400.0 -- 2483.5 & 100 \% & 10 dBm \\
+  \bottomrule
+\end{tabular}}
