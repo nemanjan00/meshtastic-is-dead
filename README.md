@@ -42,6 +42,8 @@ header-includes:
 
  * If you prefer for them to stay clean, power off your node
 
+ * Questions will be answered at the end
+
 ## Table of contents
 
 \tableofcontents[subsectionstyle=hide]
