@@ -189,3 +189,15 @@ header-includes:
 \vspace{0.2em}
 
 \fitfig{figures/mqtt-packet.tex}
+
+# Low level attacks
+
+ * `from` is spoofable
+
+ * `channel` is vulnerable to collision
+
+ * `id` is vulnerable to replay
+
+     * Not instant — enough messages or enough time must pass for the id to be forgotten
+
+ * `relay_node` can be spoofed
