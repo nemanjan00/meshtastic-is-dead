@@ -46,6 +46,7 @@ jobs:
           pandoc \
             -t beamer \
             --pdf-engine=xelatex \
+            --slide-level=2 \
             -H header.tex \
             --highlight-style=breezedark \
             README.md -o pres.pdf

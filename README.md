@@ -14,7 +14,7 @@ header-includes:
   - \usepackage{fontspec}
 ---
 
-# About me
+## About me
 
  * nemanjan00
 
@@ -28,34 +28,34 @@ header-includes:
 
  * My employer does not care if my opinions reflect on him
 
-# About this presentation
+## About this presentation
 
-# Table of contents
+## Table of contents
 
 \tableofcontents
 
-\section{Meshtastic}
-
 # Meshtastic
 
-\section{Ingress}
+## Meshtastic
 
-# Ingress methods
+# Ingress
 
-\section{RF}
+## Ingress methods
 
-# LoRa
+# RF
 
-# Modulation parameters
+## LoRa
 
-# Frequency
+## Modulation parameters
 
-# MQTT
+## Frequency
 
-\section{Low level data}
+## MQTT
 
-# Protobuf
+# Low level data
 
-# RF level packet
+## Protobuf
 
-# MQTT level packet
+## RF level packet
+
+## MQTT level packet
