@@ -91,6 +91,23 @@
 \setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{❯}}}
 \setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{❯}}}
 
+% Table of contents — terminal listing style
+\setbeamertemplate{section in toc}{%
+  \leavevmode\vskip0.6em%
+  {\ttfamily\large%
+    \textcolor{draculaGreen}{\textbf{❯}}\ %
+    \textcolor{draculaComment}{\inserttocsectionnumber.}\ %
+    \textcolor{draculaForeground}{\inserttocsection}%
+  }\par%
+}
+\setbeamertemplate{subsection in toc}{%
+  \leavevmode\hspace{2em}%
+  {\ttfamily\small%
+    \textcolor{draculaCyan}{❯}\ %
+    \textcolor{draculaComment}{\inserttocsubsection}%
+  }\par%
+}
+
 % Links
 \hypersetup{
   colorlinks=true,
