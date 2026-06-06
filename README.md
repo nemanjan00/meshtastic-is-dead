@@ -24,6 +24,8 @@ header-includes:
 
  * Reverse Engineering, RND and DevOps @ Constellation
 
+ * I do not fucking curse
+
 # About this presentation
 
 # Table of contents
