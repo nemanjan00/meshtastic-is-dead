@@ -12,8 +12,35 @@
 \definecolor{draculaRed}{HTML}{FF5555}
 \definecolor{draculaYellow}{HTML}{F1FA8C}
 
+% Strip default beamer chrome
+\setbeamertemplate{navigation symbols}{}
+
 \setbeamercolor{background canvas}{bg=draculaBackground}
 \setbeamercolor{normal text}{fg=draculaForeground,bg=draculaBackground}
+\setbeamercolor{structure}{fg=draculaPurple}
 \setbeamercolor{frametitle}{fg=draculaPink,bg=draculaBackground}
 \setbeamercolor{title}{fg=draculaPurple,bg=draculaBackground}
-\setbeamercolor{structure}{fg=draculaPurple}
+\setbeamercolor{subtitle}{fg=draculaCyan,bg=draculaBackground}
+\setbeamercolor{author}{fg=draculaForeground,bg=draculaBackground}
+\setbeamercolor{date}{fg=draculaComment,bg=draculaBackground}
+\setbeamercolor{itemize item}{fg=draculaGreen}
+\setbeamercolor{itemize subitem}{fg=draculaCyan}
+\setbeamercolor{itemize subsubitem}{fg=draculaPink}
+\setbeamercolor{enumerate item}{fg=draculaGreen}
+\setbeamercolor{section in toc}{fg=draculaForeground}
+\setbeamercolor{alerted text}{fg=draculaRed}
+\setbeamercolor{example text}{fg=draculaGreen}
+\setbeamercolor{footline}{fg=draculaComment,bg=draculaBackground}
+
+% Bullets — ❯ chevrons
+\setbeamertemplate{itemize item}{\textcolor{draculaGreen}{\textbf{❯}}}
+\setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{❯}}}
+\setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{❯}}}
+
+% Links
+\hypersetup{
+  colorlinks=true,
+  urlcolor=draculaCyan,
+  linkcolor=draculaPurple,
+  citecolor=draculaGreen
+}
