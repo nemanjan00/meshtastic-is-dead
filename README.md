@@ -66,6 +66,8 @@ header-includes:
 
 ## What is Meshtastic
 
+ * Textual communication
+
  * Decentralized communication
 
  * Long-range
