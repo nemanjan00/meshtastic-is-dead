@@ -16,6 +16,14 @@ header-includes:
 
 # About me
 
+ * nemanjan00
+
+ * I like to take things apart
+
+ * Sometimes put them back together
+
+ * Reverse Engineering, RND and DevOps @ Constellation
+
 # About this presentation
 
 # Table of contents
