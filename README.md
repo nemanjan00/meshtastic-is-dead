@@ -2,7 +2,7 @@
 title: "Meshtastic is dead, long live meshtastic"
 author: "Nemanja Nedeljkovic"
 date: "BalCCon 2026"
-fontsize: 9pt
+fontsize: 10pt
 lang: en-US
 mainfont: "Hack Nerd Font"
 sansfont: "Hack Nerd Font"
