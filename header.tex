@@ -6,7 +6,6 @@
 \usepackage{adjustbox}
 \usepackage{colortbl}
 \usepackage{booktabs}
-\usepackage{xstring}
 
 % Attack sections (name contains "ttack" -> attack/Attack) get a red accent
 % instead of pink/cyan, so "how it breaks" reads differently from "how it
@@ -15,15 +14,18 @@
 \newif\ifattacksec
 % Attack-ness is recorded per section number at \section time. \secname is the
 % RAW section title (plain text, set early in \beamer@section) — unlike
-% \insertsection/\insertsectionhead which are \hyperlink-wrapped and opaque to
-% \IfSubStr. Templates look it up by current/entry section number.
+% \insertsection/\insertsectionhead which are \hyperlink-wrapped. Substring test
+% via the kernel's \in@ (no package needed): \edef expands the title into the
+% test so \in@ sees plain text. Templates look it up by section number.
 % \attacksec@<n> defined => attack section. Aux write uses an @-free helper.
 \newcommand{\setattacksecnum}[1]{\global\@namedef{attacksec@#1}{1}}
 \newcommand{\recordattacksec}{%
-  \IfSubStr{\secname}{ttack}{%
+  \edef\@asname{\secname}%
+  \edef\@astest{\noexpand\in@{ttack}{\@asname}}\@astest
+  \ifin@
     \setattacksecnum{\the\value{section}}%
     \immediate\write\@auxout{\string\setattacksecnum{\the\value{section}}}%
-  }{}}
+  \fi}
 \newcommand{\setattackflag}{%
   \ifcsname attacksec@\the\value{section}\endcsname
     \attacksectrue\else\attacksecfalse\fi}
