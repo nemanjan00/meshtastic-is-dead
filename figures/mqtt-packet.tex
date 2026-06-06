@@ -1,0 +1,69 @@
+% MQTT-level Meshtastic packet layout.
+% Topic + ServiceEnvelope { packet (MeshPacket), channel_id, gateway_id }
+% Usage: \begin{center}\input{figures/mqtt-packet.tex}\end{center}
+\begin{tikzpicture}[
+    every node/.style={font=\ttfamily\scriptsize},
+    seg/.style={
+      draw=draculaComment, fill=draculaCurrentLine, text=draculaForeground,
+      minimum height=0.75cm, inner xsep=6pt, inner ysep=0pt,
+      font=\ttfamily\small
+    },
+    slash/.style={text=draculaComment, font=\ttfamily\small},
+    seglabel/.style={text=draculaPurple, font=\ttfamily\tiny},
+    env/.style={
+      draw=draculaPink, very thick, fill=draculaBackground,
+      rounded corners=4pt, inner sep=8pt
+    },
+    field/.style={
+      draw=draculaComment, fill=draculaCurrentLine, text=draculaForeground,
+      minimum height=0.7cm, minimum width=3.2cm, inner sep=4pt,
+      font=\ttfamily\scriptsize
+    },
+    fieldhi/.style={
+      draw=draculaYellow, very thick, fill=draculaCurrentLine, text=draculaYellow,
+      minimum height=0.7cm, minimum width=3.2cm, inner sep=4pt,
+      font=\ttfamily\scriptsize\bfseries
+    },
+    head/.style={text=draculaPink, font=\ttfamily\scriptsize\bfseries},
+  ]
+
+  % --- topic row ---
+  \node[head] (topichead) at (0, 1.2) {MQTT topic};
+
+  \node[seg, text=draculaComment] (s0) at (0,    0.4) {msh};
+  \node[slash] (sl0) at ($(s0.east)+(0.12,0)$) {/};
+  \node[seg, text=draculaGreen]   (s1) at ($(sl0.east)+(0.9,0)$) {EU\_868};
+  \node[slash] (sl1) at ($(s1.east)+(0.12,0)$) {/};
+  \node[seg, text=draculaOrange]  (s2) at ($(sl1.east)+(0.25,0)$) {2};
+  \node[slash] (sl2) at ($(s2.east)+(0.12,0)$) {/};
+  \node[seg, text=draculaRed]     (s3) at ($(sl2.east)+(0.25,0)$) {e};
+  \node[slash] (sl3) at ($(s3.east)+(0.12,0)$) {/};
+  \node[seg, text=draculaCyan]    (s4) at ($(sl3.east)+(1.15,0)$) {MediumFast};
+  \node[slash] (sl4) at ($(s4.east)+(0.12,0)$) {/};
+  \node[seg, text=draculaPurple]  (s5) at ($(sl4.east)+(1.10,0)$) {!336ab919};
+
+  \node[seglabel] at (s0.south) [yshift=-0.35cm] {root};
+  \node[seglabel] at (s1.south) [yshift=-0.35cm] {region};
+  \node[seglabel] at (s2.south) [yshift=-0.35cm] {ver};
+  \node[seglabel] at (s3.south) [yshift=-0.35cm] {enc};
+  \node[seglabel] at (s4.south) [yshift=-0.35cm] {channel};
+  \node[seglabel] at (s5.south) [yshift=-0.35cm] {gateway};
+
+  % --- envelope (payload) ---
+  \node[head] at (3.5, -1.85) {payload  \textcolor{draculaComment}{(protobuf)}  \textcolor{draculaPink}{ServiceEnvelope}};
+
+  \node[env] (envbox) at (3.5, -3.45) {%
+    \begin{tikzpicture}
+      \node[fieldhi]            (f1) at (0,  0.45) {packet : MeshPacket};
+      \node[field, text=draculaCyan]   (f2) at (0, -0.40) {channel\_id : "MediumFast"};
+      \node[field, text=draculaPurple] (f3) at (0, -1.25) {gateway\_id : "!336ab919"};
+    \end{tikzpicture}
+  };
+
+  \node[text=draculaYellow, font=\ttfamily\tiny\bfseries]
+    at (envbox.east) [xshift=2.4cm]
+    {\(\equiv\) RF-level packet};
+  \draw[draculaYellow, thick, -{Stealth[length=2mm]}]
+    ($(envbox.east)+(0,0.45)$) -- ++(2.0,0);
+
+\end{tikzpicture}

@@ -1,0 +1,32 @@
+name: Build slides
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build docker image
+        run: docker build -t pres .
+
+      - name: Render PDF
+        run: |
+          docker run --rm -v "$PWD":/data pres \
+            -t beamer \
+            --pdf-engine=xelatex \
+            -H header.tex \
+            --highlight-style=breezedark \
+            README.md -o pres.pdf
+
+      - name: Upload PDF
+        uses: actions/upload-artifact@v4
+        with:
+          name: pres
+          path: pres.pdf

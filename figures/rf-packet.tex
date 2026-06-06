@@ -1,0 +1,112 @@
+% RF-level Meshtastic packet layout.
+% Usage in README.md:
+%   \begin{center}\input{figures/rf-packet.tex}\end{center}
+% Requires: tikz, dracula package, header.tex loaded.
+\begin{tikzpicture}[
+    every node/.style={font=\ttfamily\scriptsize},
+    byte/.style={
+      draw=draculaComment, fill=draculaCurrentLine, text=draculaForeground,
+      minimum width=0.85cm, minimum height=0.85cm, inner sep=0pt
+    },
+    field/.style={
+      draw=draculaPink, fill=draculaBackground, text=draculaPink,
+      minimum height=0.55cm, inner sep=2pt, font=\ttfamily\scriptsize\bfseries
+    },
+    idx/.style={text=draculaComment, font=\ttfamily\tiny},
+    bit/.style={
+      draw=draculaComment, fill=draculaCurrentLine, text=draculaForeground,
+      minimum width=0.72cm, minimum height=0.72cm, inner sep=0pt,
+      font=\ttfamily\scriptsize
+    },
+    bitlabel/.style={text=draculaComment, font=\ttfamily\tiny},
+    flagname/.style={text=draculaCyan, font=\ttfamily\tiny\bfseries},
+    payload/.style={
+      draw=draculaComment, fill=draculaCurrentLine, text=draculaForeground,
+      minimum width=4.25cm, minimum height=0.85cm, inner sep=0pt
+    },
+  ]
+
+  % --- byte row ---
+  \foreach \i/\hex in {0/FF,1/FF,2/FF,3/FF,
+                       4/6D,5/E3,6/CE,7/51,
+                       8/ED,9/CA,10/C8,11/AD,
+                       12/63,13/1F,14/00,15/6D}{
+    \node[byte] (b\i) at (\i*0.85, 0) {\hex};
+    \node[idx]  at (\i*0.85, -0.55) {\i};
+  }
+  \node[payload] (payload) at (16*0.85 + 2.125 - 0.425, 0)
+    {24 56 6D 2A 6F 94 A1 \ldots};
+  \node[idx] at (payload) [yshift=-0.55cm] {16 \ldots N};
+
+  % --- field labels (spanning groups) ---
+  \node[field, minimum width=4*0.85cm] (fto)
+    at (1.5*0.85, 0.85) {to (u32 LE)};
+  \node[field, minimum width=4*0.85cm] (ffrom)
+    at (5.5*0.85, 0.85) {from (u32 LE)};
+  \node[field, minimum width=4*0.85cm] (fid)
+    at (9.5*0.85, 0.85) {id (u32 LE)};
+  \node[field, minimum width=0.85cm,  text=draculaYellow, draw=draculaYellow] (fflag)
+    at (12*0.85, 0.85) {flags};
+  \node[field, minimum width=0.85cm] (fchan)
+    at (13*0.85, 0.85) {chan};
+  \node[field, minimum width=0.85cm] (fnext)
+    at (14*0.85, 0.85) {next};
+  \node[field, minimum width=0.85cm] (frel)
+    at (15*0.85, 0.85) {relay};
+  \node[field, minimum width=4.25cm,  text=draculaGreen, draw=draculaGreen] (fenc)
+    at (payload.north) [yshift=0.43cm]
+    {encrypted payload};
+
+  % --- semantic annotations under header ---
+  \node[text=draculaPurple, font=\ttfamily\tiny] at (1.5*0.85,  -1.05)
+    {0xFFFFFFFF = broadcast};
+  \node[text=draculaPurple, font=\ttfamily\tiny] at (5.5*0.85,  -1.05)
+    {sender node ID};
+  \node[text=draculaPurple, font=\ttfamily\tiny] at (9.5*0.85,  -1.05)
+    {packet ID};
+  \node[text=draculaPurple, font=\ttfamily\tiny] at (13.5*0.85, -1.05)
+    {routing};
+
+  % --- flags byte expansion ---
+  \begin{scope}[yshift=-3.2cm, xshift=2cm]
+    \node[bitlabel] at (-0.9, 0)   {bit};
+    \node[bitlabel] at (-0.9, -0.7) {val};
+
+    \foreach \i/\v in {7/0,6/1,5/1,4/0,3/0,2/0,1/1,0/1}{
+      \pgfmathsetmacro{\xpos}{(7-\i)*0.75}
+      \node[bit] at (\xpos, 0) {\v};
+      \node[bitlabel] at (\xpos, 0.55) {\i};
+    }
+
+    % bracket groupings + labels
+    % hopStart: bits 7..5 (positions 0..2)
+    \draw[draculaPink, thick] (-0.36, -0.42) -- (-0.36, -0.55)
+       -- ( 1.86, -0.55) -- ( 1.86, -0.42);
+    \node[flagname] at (0.75, -0.85) {hopStart = 3};
+
+    % viaMqtt: bit 4 (position 3)
+    \draw[draculaCyan, thick] ( 2.14, -0.42) -- ( 2.14, -0.55)
+       -- ( 2.86, -0.55) -- ( 2.86, -0.42);
+    \node[flagname] at (2.5, -0.85) {viaMqtt = 0};
+
+    % wantAck: bit 3 (position 4)
+    \draw[draculaGreen, thick] ( 2.89, -0.42) -- ( 2.89, -0.55)
+       -- ( 3.61, -0.55) -- ( 3.61, -0.42);
+    \node[flagname] at (3.25, -1.15) {wantAck = 0};
+
+    % hopLimit: bits 2..0 (positions 5..7)
+    \draw[draculaYellow, thick] ( 3.64, -0.42) -- ( 3.64, -0.55)
+       -- ( 5.86, -0.55) -- ( 5.86, -0.42);
+    \node[flagname] at (4.75, -0.85) {hopLimit = 3};
+
+    \node[text=draculaYellow, font=\ttfamily\tiny\bfseries]
+      at (-1.4, 0.55) {flags byte};
+    \node[text=draculaForeground, font=\ttfamily\scriptsize]
+      at (6.9, 0) {= 0x63};
+  \end{scope}
+
+  % connector from flags field to expansion
+  \draw[draculaYellow, dashed, thick] (fflag.south)
+     .. controls +(0,-1) and +(0,1.4) .. (1.5, -2.6);
+
+\end{tikzpicture}

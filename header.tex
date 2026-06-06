@@ -1,0 +1,87 @@
+% Official Dracula palette + listings style
+% https://draculatheme.com/latex
+\usepackage{dracula}
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc,shapes.geometric,arrows.meta}
+
+% Strip default beamer chrome
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hbox{%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=2.4ex,dp=1ex,leftskip=1ex,rightskip=1ex]{footline}%
+      \textcolor{draculaComment}{\insertshorttitle}\hfill
+      \textcolor{draculaComment}{\insertframenumber\,/\,\inserttotalframenumber}%
+    \end{beamercolorbox}%
+  }%
+}
+
+% Color overrides
+\setbeamercolor{background canvas}{bg=draculaBackground}
+\setbeamercolor{normal text}{fg=draculaForeground,bg=draculaBackground}
+\setbeamercolor{structure}{fg=draculaPurple}
+\setbeamercolor{frametitle}{fg=draculaPink,bg=draculaBackground}
+\setbeamercolor{title}{fg=draculaPurple,bg=draculaBackground}
+\setbeamercolor{subtitle}{fg=draculaCyan,bg=draculaBackground}
+\setbeamercolor{author}{fg=draculaForeground,bg=draculaBackground}
+\setbeamercolor{date}{fg=draculaComment,bg=draculaBackground}
+\setbeamercolor{itemize item}{fg=draculaGreen}
+\setbeamercolor{itemize subitem}{fg=draculaCyan}
+\setbeamercolor{itemize subsubitem}{fg=draculaPink}
+\setbeamercolor{enumerate item}{fg=draculaGreen}
+\setbeamercolor{section in toc}{fg=draculaForeground}
+\setbeamercolor{block title}{fg=draculaBackground,bg=draculaPurple}
+\setbeamercolor{block body}{fg=draculaForeground,bg=draculaCurrentLine}
+\setbeamercolor{alerted text}{fg=draculaRed}
+\setbeamercolor{example text}{fg=draculaGreen}
+\setbeamercolor{footline}{fg=draculaComment,bg=draculaBackground}
+\setbeamercolor{caption name}{fg=draculaComment}
+
+% Frame title: hackery prompt
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=3.2ex,dp=1.2ex,leftskip=1ex]{frametitle}%
+    \textcolor{draculaGreen}{\textbf{\$}}\,\textcolor{draculaPink}{\textbf{\insertframetitle}}%
+  \end{beamercolorbox}%
+}
+
+% Bullets
+\setbeamertemplate{itemize item}{\textcolor{draculaGreen}{\textbf{>}}}
+\setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{»}}}
+\setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{·}}}
+
+% Links
+\hypersetup{
+  colorlinks=true,
+  urlcolor=draculaCyan,
+  linkcolor=draculaPurple,
+  citecolor=draculaGreen
+}
+
+% Inline mono accent
+\renewcommand{\texttt}[1]{{\color{draculaCyan}\ttfamily #1}}
+
+% Listings: use the official Dracula style shipped with the package
+\lstset{
+  style=dracula,
+  basicstyle=\ttfamily\small\color{draculaForeground},
+  backgroundcolor=\color{draculaCurrentLine},
+  rulecolor=\color{draculaComment},
+  frame=single,
+  framerule=0pt,
+  breaklines=true,
+  showstringspaces=false,
+}
+
+% Title page — terminal-y
+\setbeamertemplate{title page}{%
+  \vbox to \textheight{%
+    \vfill
+    {\color{draculaComment}\ttfamily \rule{0.4\textwidth}{0.4pt}}\\[0.5em]
+    {\color{draculaGreen}\ttfamily\large \$ whoami}\\[0.3em]
+    {\color{draculaForeground}\ttfamily\Large \inserttitle}\\[0.8em]
+    {\color{draculaCyan}\ttfamily \insertauthor}\\
+    {\color{draculaComment}\ttfamily \insertdate}\\[0.5em]
+    {\color{draculaComment}\ttfamily \rule{0.4\textwidth}{0.4pt}}
+    \vfill
+  }
+}
