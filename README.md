@@ -122,6 +122,8 @@ header-includes:
 
      * Bluetooth — mostly protected with PIN
 
+     * USB — completely unprotected
+
      * Serial — completely unprotected
 
      * WiFi (if enabled, from LAN) — completely unprotected
