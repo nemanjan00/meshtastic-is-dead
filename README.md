@@ -14,6 +14,10 @@ header-includes:
   - \usepackage{fontspec}
 ---
 
+# About me
+
+# About this presentation
+
 # Table of contents
 
 \tableofcontents
