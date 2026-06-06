@@ -133,6 +133,10 @@
 \setbeamertemplate{itemize subitem}{\textcolor{draculaCyan}{\textbf{❯}}}
 \setbeamertemplate{itemize subsubitem}{\textcolor{draculaPink}{\textbf{❯}}}
 
+% Tighter list spacing so bullet-heavy slides fit
+\setbeamertemplate{itemize/enumerate body begin}{%
+  \setlength{\itemsep}{3pt}\setlength{\topsep}{2pt}\setlength{\parskip}{0pt}}
+
 % Table of contents — file-tree style (connectors, no numbers/arrows)
 % Normal entry: bright. Shaded entry (non-current in a [currentsection] TOC): dim.
 % \normalsize lines with baselineskip == size so the box-drawing verticals

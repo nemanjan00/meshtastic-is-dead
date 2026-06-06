@@ -34,6 +34,8 @@ header-includes:
 
  * Stack is dissected from the bottom up, each layer showing its attacks
 
+     * Bottom up so you always have full context for the layer above
+
  * Live demos will be performed
 
  * Having nodes powered on is recommended for full experience
