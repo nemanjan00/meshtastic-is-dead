@@ -66,6 +66,14 @@ header-includes:
 
 ## What is Meshtastic
 
+ * Decentralized communication
+
+ * Long-range
+
+ * Emergency communication
+
+ * Kind of private
+
 ## Use cases
 
 ## Topology
