@@ -15,12 +15,12 @@ jobs:
       image: pandoc/extra:latest
       options: --entrypoint=""
     steps:
+      - name: Install runtime deps (git for checkout, fonts/curl for later)
+        run: apk add --no-cache git fontconfig curl unzip
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Install fontconfig + curl + unzip
-        run: apk add --no-cache fontconfig curl unzip
 
       - name: Cache Hack Nerd Font
         id: cache-font
