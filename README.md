@@ -158,6 +158,14 @@ header-includes:
 {\color{draculaComment}\ttfamily\scriptsize EU\_868 = our region \quad·\quad some countries also have local region codes for regulation}
 \end{center}
 
+# MQTT
+
+ * Bridges distant parts of the network (a shortcut)
+
+ * Publishes telemetry, location, version, and other info
+
+ * Redundancy, or connecting multiple networks
+
 # Low level data
 
 ## Protobuf
