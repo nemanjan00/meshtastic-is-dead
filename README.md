@@ -102,6 +102,8 @@ header-includes:
 
      * Remote area communication
 
+ * Uncensored comms, mostly resistant to takedown
+
 ## Topology
 
 \fitfig{figures/topology.tex}
