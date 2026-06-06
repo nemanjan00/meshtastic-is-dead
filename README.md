@@ -130,6 +130,16 @@ header-includes:
 
 ## LoRa
 
+ * Long-range communication
+
+ * Slow — trades data rate for better SNR
+
+ * Small packet size limit
+
+ * Built-in error detection and correction
+
+ * Chirp spread spectrum modulation
+
 ## Modulation parameters
 
 \fitfig{figures/presets.tex}
