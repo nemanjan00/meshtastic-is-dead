@@ -44,6 +44,8 @@ header-includes:
 
  * Questions will be answered at the end
 
+ * Do not be a dick: only mess with your own nodes and networks
+
 ## Table of contents
 
 \tableofcontents[subsectionstyle=hide]
