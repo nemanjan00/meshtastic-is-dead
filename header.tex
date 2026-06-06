@@ -7,9 +7,11 @@
 
 % Fit a figure within the slide's body (both width and height), centered.
 % Usage: \fitfig{figures/foo.tex}
+% Body height is what's left after the (two-row powerline) frametitle, so cap
+% well under \textheight or the figure spills past the footline.
 \newcommand{\fitfig}[1]{%
   \begin{center}%
-    \adjustbox{max width=0.97\textwidth, max totalheight=0.74\textheight}{\input{#1}}%
+    \adjustbox{max width=0.97\textwidth, max totalheight=0.62\textheight}{\input{#1}}%
   \end{center}%
 }
 
