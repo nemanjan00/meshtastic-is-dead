@@ -16,42 +16,21 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache apt
-        uses: actions/cache@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build builder image (cached)
+        uses: docker/build-push-action@v6
         with:
-          path: /var/cache/apt/archives
-          key: apt-${{ runner.os }}-v2
-
-      - name: Install pandoc + TeX Live (full)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pandoc \
-            texlive-full \
-            lmodern \
-            fontconfig curl unzip ca-certificates
-
-      - name: Cache Hack Nerd Font
-        id: cache-font
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/fonts
-          key: hack-nerd-font-v1
-
-      - name: Install Hack Nerd Font
-        if: steps.cache-font.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/.local/share/fonts
-          curl -fsSL -o /tmp/hack.zip \
-            https://github.com/ryanoasis/nerd-fonts/releases/latest/download/Hack.zip
-          unzip -q /tmp/hack.zip -d ~/.local/share/fonts/
-
-      - name: Refresh font cache
-        run: fc-cache -f
+          context: .
+          load: true
+          tags: pres-builder:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Render PDF
         run: |
-          pandoc \
+          docker run --rm -v "$PWD":/data pres-builder:latest \
             -t beamer \
             --pdf-engine=xelatex \
             -H header.tex \
