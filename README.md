@@ -26,6 +26,8 @@ header-includes:
 
  * I do not fucking curse
 
+ * My employer does not care if my opinions reflect on him
+
 # About this presentation
 
 # Table of contents
