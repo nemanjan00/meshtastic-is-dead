@@ -1,8 +1,21 @@
-% Official Dracula palette + listings style
-% https://draculatheme.com/latex
-\usepackage{dracula}
 \usepackage{tikz}
 \usetikzlibrary{positioning,calc,shapes.geometric,arrows.meta}
+\usepackage{xcolor}
+\usepackage{listings}
+
+% Dracula palette (inlined; mirrors draculatheme.com/latex names)
+\definecolor{draculaBackground}{HTML}{282A36}
+\definecolor{draculaForeground}{HTML}{F8F8F2}
+\definecolor{draculaCurrentLine}{HTML}{44475A}
+\definecolor{draculaSelection}{HTML}{44475A}
+\definecolor{draculaComment}{HTML}{6272A4}
+\definecolor{draculaCyan}{HTML}{8BE9FD}
+\definecolor{draculaGreen}{HTML}{50FA7B}
+\definecolor{draculaOrange}{HTML}{FFB86C}
+\definecolor{draculaPink}{HTML}{FF79C6}
+\definecolor{draculaPurple}{HTML}{BD93F9}
+\definecolor{draculaRed}{HTML}{FF5555}
+\definecolor{draculaYellow}{HTML}{F1FA8C}
 
 % Strip default beamer chrome
 \setbeamertemplate{navigation symbols}{}
@@ -60,17 +73,22 @@
 % Inline mono accent
 \renewcommand{\texttt}[1]{{\color{draculaCyan}\ttfamily #1}}
 
-% Listings: use the official Dracula style shipped with the package
-\lstset{
-  style=dracula,
+% Listings: dracula-flavoured
+\lstdefinestyle{dracula}{
   basicstyle=\ttfamily\small\color{draculaForeground},
   backgroundcolor=\color{draculaCurrentLine},
+  keywordstyle=\color{draculaPink}\bfseries,
+  stringstyle=\color{draculaYellow},
+  commentstyle=\color{draculaComment}\itshape,
+  numberstyle=\tiny\color{draculaComment},
+  identifierstyle=\color{draculaForeground},
   rulecolor=\color{draculaComment},
   frame=single,
   framerule=0pt,
   breaklines=true,
   showstringspaces=false,
 }
+\lstset{style=dracula}
 
 % Title page — terminal-y
 \setbeamertemplate{title page}{%
