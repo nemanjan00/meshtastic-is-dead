@@ -390,6 +390,8 @@ header-includes:
 
  * Temporary — until that node resends its real data
 
+ * No fix — you can always lie to a peer about a third node
+
 ## Poisoning the actual node
 
  * Send the NodeInfo / `User` to the **actual** node itself
@@ -397,20 +399,6 @@ header-includes:
  * It overwrites its own row → changes who it presents itself as
 
  * Closed in v2.7.5 (drop NodeInfo where `from == my_node_num`)
-
-## Patches and bypasses
-
- * Four patches, v2.6.10 → v2.7.12 (Timeline next) — each only narrowed it:
-
-     * coerce `user.id` → vacuous: pick `from`, the id follows
-
-     * drop self-overwrite (v2.7.5) → only your own row
-
-     * TOFU pubkey lock (v2.7.6) → evict the cached key, contact again
-
- * name / MAC / role: still overwritable on any un-cached node
-
- * Real fix (sign the payload) never shipped — it breaks compat
 
 ## Takeover
 
@@ -425,6 +413,20 @@ header-includes:
  * Admin / DMs to victim encrypted to your key
 
  * Closed in v2.7.6+ — only if the victim's key was already cached
+
+## Patches and bypasses
+
+ * Four patches, v2.6.10 → v2.7.12 (Timeline next) — each only narrowed it:
+
+     * coerce `user.id` → vacuous: pick `from`, the id follows
+
+     * drop self-overwrite (v2.7.5) → only your own row
+
+     * TOFU pubkey lock (v2.7.6) → evict the cached key, contact again
+
+ * name / MAC / role: still overwritable on any un-cached node
+
+ * Real fix (sign the payload) never shipped — it breaks compat
 
 ## Timeline
 
