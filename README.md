@@ -394,15 +394,13 @@ header-includes:
 
 ## Poisoning the actual node
 
- * Send a node its **own** NodeInfo (`from` = it)
+ * Send a node its **own** NodeInfo → it adopts it and keeps broadcasting it
 
- * Pre-v2.7.5 there's no self-guard → it writes the spoof into its **own** row
+ * v2.6.10 — `user.id` overwritten to match `from` → id locked (name / role still)
 
- * Overwrites its stored name / short name / role / MAC — persisted to flash
+ * v2.7.5 — self-NodeInfo dropped entirely → closed
 
- * The MAC field is the dangerous one → next
-
- * Patched: v2.6.10 (overwrite `user.id`) → v2.7.5 (drop self) → v2.7.12 (strip `user.id` on relay)
+ * v2.7.12 — `user.id` also stripped on relay (hardening)
 
 ## Forced renumber
 
