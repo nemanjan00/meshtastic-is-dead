@@ -86,6 +86,8 @@ header-includes:
 
  * Low power, off-grid (battery / solar)
 
+     * Forward compatibility is mandatory — inaccessible nodes must keep operating
+
  * Kind of private
 
      * Broadcast or direct messages
