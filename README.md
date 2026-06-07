@@ -231,3 +231,19 @@ header-includes:
      * X25519 keypair (256-bit), shared secret hashed with SHA-256
 
      * Key fed to AES-256-CCM
+
+## Key and nonce
+
+ * AES-CTR (channel)
+
+     * Key = the expanded PSK (no derivation)
+
+     * Nonce = packet `id` (8 B) ‖ `from` (4 B) ‖ zeros
+
+         * Fully deterministic — no randomness
+
+ * PKI
+
+     * Key = SHA-256( X25519(our private, their public) )
+
+     * Nonce = `id` ‖ random 32-bit extra-nonce ‖ `from`
