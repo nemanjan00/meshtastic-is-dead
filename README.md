@@ -462,6 +462,10 @@ header-includes:
 
  * Same for ~any primary-channel message — position, telemetry, … not just NodeInfo
 
+ * Composes with eviction → flood-evict + take over a victim on a channel you never touch
+
+ * **You can fully DM-impersonate someone you can't even talk to**
+
 ## Timeline
 
 \fitfig{figures/spoof-timeline.tex}
