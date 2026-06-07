@@ -390,20 +390,6 @@ header-includes:
 
  * Temporary — until that node resends its real data
 
-## The spoof
-
- * Live on Mesh Srbija, channel Srbija, 2026-05-24 (packet #3684891)
-
- * `from` = 0x01A37CC8, but `macaddr` = 48:CA:43:59:DA:14
-
-     * tail `43 59 DA 14` = 0x4359DA14 = the **real** "Labudje Brdo / Mito"
-
-     * legacy invariant: node_num == last4(macaddr) → `last4(mac) != from` is the tell
-
- * Receiver: new NodeDB row at 0x01A37CC8 labelled Mito, attacker's key (TOFU)
-
-     * Apps / maps / MQTT group by MAC or name → collapse onto the real Mito
-
 ## Parallel impersonation
 
  * Flash `my_node_num` = arbitrary; carry victim's MAC + name
