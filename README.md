@@ -362,21 +362,17 @@ header-includes:
 
 ## Identity model
 
- * Two layers, no binding between them
+ * Identity is split across two layers that never check each other
 
-     * Radio: `from` — 32-bit node_num, routing, unsigned, attacker-chosen (flash `my_node_num`)
+     * Radio: `from` — node_num, used for routing, attacker-chosen (flash `my_node_num`)
 
-     * App: `User` — long_name, short_name, macaddr, hw_model, public_key
+     * App: the `User` payload of a `NODEINFO_APP` broadcast — name, macaddr, hw_model, public_key
 
- * `User` carries its own `id`, and the receiver **persists** it (NodeDB → flash)
+ * Nothing binds `User` to `from` — the receiver believes whatever you broadcast
 
- * Nothing cross-checks `User` against `from`
+     * Only `user.id` is coerced to `!hex(from)` (v2.6.10+); the rest is free-form
 
-     * Except `user.id` — coerced to `!hex(from)` (since v2.6.10)
-
- * So the MAC is the one identity field nobody checks
-
- * Names aren't unique — two nodes can share the same long + short name
+ * Put anyone's name / MAC / key in your NodeInfo → it is accepted as theirs
 
 ## Permanent overwrite
 
