@@ -440,6 +440,10 @@ header-includes:
 
  * Closed in v2.7.10+ — only if the victim's key was already cached
 
+## Timeline
+
+\fitfig{figures/spoof-timeline.tex}
+
 ## Eviction takeover
 
  * The pubkey guard only protects an *already-cached* key — so evict it
@@ -495,7 +499,3 @@ header-includes:
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
 
  * **You can fully DM-impersonate someone you can't even talk to**
-
-## Timeline
-
-\fitfig{figures/spoof-timeline.tex}
