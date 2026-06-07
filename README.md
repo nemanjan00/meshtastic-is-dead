@@ -519,3 +519,19 @@ header-includes:
      * sign NodeInfo, MAC the channel, random nonces, real key exchange — all wire / trust changes
 
  * The trade-off *is* the vulnerability: frictionless, interoperable, off-grid — vs secure
+
+# Contact
+
+\vspace{1.5em}
+
+\begin{center}
+{\ttfamily\Large\textcolor{draculaForeground}{Questions?}}
+
+\vspace{2em}
+
+{\ttfamily\large \textcolor{draculaComment}{X}\quad\href{https://x.com/nemanjan00}{@nemanjan00}}
+
+\vspace{0.7em}
+
+{\ttfamily\large \textcolor{draculaComment}{email}\quad\href{mailto:nemanjan00@gmail.com}{nemanjan00@gmail.com}}
+\end{center}
