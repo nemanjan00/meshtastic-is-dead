@@ -400,9 +400,17 @@ header-includes:
 
 ## Patches and bypasses
 
- * It was patched multiple times — unsuccessfully
+ * Four patches, v2.6.10 → v2.7.12 (Timeline next) — each only narrowed it:
 
- * Each fix closed one path; the next bypass reopened it
+     * coerce `user.id` → vacuous: pick `from`, the id follows
+
+     * drop self-overwrite (v2.7.5) → only your own row
+
+     * TOFU pubkey lock (v2.7.6) → evict the cached key, contact again
+
+ * name / MAC / role: still overwritable on any un-cached node
+
+ * Real fix (sign the payload) never shipped — it breaks compat
 
 ## Takeover
 
@@ -410,9 +418,11 @@ header-includes:
 
  * First-seen pubkey wins → attacker's key persisted as victim's
 
- * Real victim's NodeInfo then rejected (pubkey-mismatch guard)
+ * Real victim's NodeInfo now dropped (key mismatch) — victim locked out
 
- * Admin / DMs to victim encrypted to the attacker's key
+ * You keep updating the row freely — your key matches
+
+ * Admin / DMs to victim encrypted to your key
 
  * Closed in v2.7.6+ — only if the victim's key was already cached
 
@@ -422,17 +432,11 @@ header-includes:
 
 ## The fix
 
- * Enforce the legacy invariant: `last4(macaddr) == node_num` (~6 lines)
+ * No cheap fix — `macaddr` is spoofable and read nowhere, so binding it does nothing
 
- * Detection — no firmware change needed
+ * Real fix: sign the `User` payload, verify on first contact — protocol change, breaks compat
 
-     * `last4(mac) != from`
-
-     * same `(long_name, short_name)` under two `from`s
-
-     * a `from` whose stored `public_key` flips
-
-     * `hw_model` changing for a stable `from`
+ * Detection (logs only): a `from` whose advertised `public_key` flips
 
 ## Eviction takeover
 
