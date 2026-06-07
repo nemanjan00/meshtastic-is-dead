@@ -281,3 +281,7 @@ header-includes:
      * DMs used channel AES with the public key
 
      * Direct messages were readable by anyone
+
+# Data
+
+\fitfig{figures/data.tex}

@@ -1,0 +1,52 @@
+% Data message (meshtastic/mesh.proto) — the decrypted payload. `portnum`
+% dispatches to an app/module; `payload` is app-specific bytes.
+% Usage: \fitfig{figures/data.tex}
+\begin{tikzpicture}[
+    text=draculaForeground,
+    hd/.style={anchor=west, font=\ttfamily\small\bfseries, text=draculaPink},
+    row/.style={anchor=base west, font=\ttfamily\small},
+    num/.style={anchor=base west, font=\ttfamily\footnotesize, text=draculaComment},
+    hi/.style={draw=draculaYellow, fill=draculaCurrentLine, text=draculaYellow,
+      rounded corners=2pt, inner xsep=4pt, inner ysep=2pt, anchor=base west,
+      font=\ttfamily\small\bfseries},
+    pl/.style={draw=draculaGreen, fill=draculaCurrentLine, text=draculaGreen,
+      rounded corners=2pt, inner xsep=4pt, inner ysep=2pt, anchor=base west,
+      font=\ttfamily\small\bfseries},
+    appnum/.style={anchor=base west, font=\ttfamily\small\bfseries, text=draculaPurple},
+    app/.style={anchor=base west, font=\ttfamily\small},
+  ]
+
+  % --- Data struct ---
+  \node[hd] at (0,3.5) {Data \textcolor{draculaComment}{(protobuf)}};
+  \node[draw=draculaYellow, very thick, rounded corners=4pt, inner sep=9pt,
+        minimum width=6.2cm, minimum height=4.7cm, anchor=north west] (box) at (-0.25,3.1) {};
+
+  \node[hi]  at (0, 2.55) {portnum : PortNum};       \node[num] at (4.3,2.55) {= 1};
+  \node[pl]  at (0, 1.95) {payload : bytes};          \node[num] at (4.3,1.95) {= 2};
+  \node[row] at (0, 1.4)  {want\_response : bool};     \node[num] at (4.3,1.4)  {= 3};
+  \node[row] at (0, 0.95) {dest : fixed32};            \node[num] at (4.3,0.95) {= 4};
+  \node[row] at (0, 0.5)  {source : fixed32};          \node[num] at (4.3,0.5)  {= 5};
+  \node[row] at (0, 0.05) {request\_id : fixed32};     \node[num] at (4.3,0.05) {= 6};
+  \node[row] at (0,-0.4)  {reply\_id : fixed32};       \node[num] at (4.3,-0.4) {= 7};
+  \node[row] at (0,-0.85) {emoji : fixed32};           \node[num] at (4.3,-0.85){= 8};
+  \node[row] at (0,-1.3)  {bitfield : uint32 \textcolor{draculaComment}{(opt)}}; \node[num] at (4.3,-1.3){= 9};
+
+  % --- dispatch arrow ---
+  \draw[draculaYellow, thick, -{Stealth[length=2.5mm]}]
+    (box.east |- 0,2.55) ++(0,0) -- ++(1.1,0)
+    node[midway, above, font=\ttfamily\tiny, text=draculaYellow] {dispatch};
+
+  % --- PortNum apps ---
+  \node[hd, text=draculaCyan] at (7.7,3.5) {PortNum \textcolor{draculaComment}{(app / module)}};
+  \def\arr{%
+    {1/TEXT\_MESSAGE}, {3/POSITION}, {4/NODEINFO}, {5/ROUTING},
+    {6/ADMIN}, {12/KEY\_VERIFICATION}, {67/TELEMETRY}, {70/TRACEROUTE},
+    {71/NEIGHBORINFO}}
+  \foreach \n/\name [count=\i] in \arr {
+    \pgfmathsetmacro{\yy}{2.6 - (\i-1)*0.52}
+    \node[appnum] at (7.7,\yy) {\n};
+    \node[app]    at (8.7,\yy) {\name};
+  }
+  \node[num] at (7.7,2.6 - 9*0.52) {\ldots\ 256+ PRIVATE};
+
+\end{tikzpicture}
