@@ -134,7 +134,7 @@ header-includes:
 
  * Long-range communication
 
- * Slow — trades data rate for sensitivity (decodes below the noise floor)
+ * Slow — averages noise for better SNR (decodes below the noise floor)
 
  * Small packet size limit
 
