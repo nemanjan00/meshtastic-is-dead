@@ -406,11 +406,7 @@ header-includes:
 
  * First contact → your key is cached as "the victim's" (TOFU)
 
- * The guard now fires against the **victim**: a NodeInfo whose key ≠ the cached (your) key is dropped
-
-     * victim's real key → mismatch → dropped → locked out
-
-     * your key → matches → still accepted
+ * The guard now fires against the **victim**: the victim's real key ≠ the cached (your) key → their NodeInfo dropped → locked out
 
  * DMs / admin to the victim are encrypted to **your** key → you decrypt them
 
