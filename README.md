@@ -315,3 +315,25 @@ header-includes:
 ## Decoded example
 
 \fitfig{figures/decode-walk.tex}
+
+# NodeInfo
+
+\fitfig{figures/nodeinfo.tex}
+
+# NodeInfo attacks
+
+ * Unauthenticated broadcast → spoof any identity
+
+     * `id`, `long_name`, `short_name`, `hw_model`, `role` — all forgeable
+
+ * `public_key` injection → first-contact MITM (TOFU)
+
+     * Broadcast a target's NodeInfo carrying your own `public_key`
+
+     * Victims encrypt DMs to you; relay re-encrypted to the real node
+
+ * Defense: manual key verification (SAS)
+
+     * Opt-in, rarely done; ~20-bit security number; relies on out-of-band comparison
+
+ * Poison node lists / bridge identities across networks

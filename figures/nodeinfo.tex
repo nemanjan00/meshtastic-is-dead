@@ -1,0 +1,42 @@
+% User message (meshtastic/mesh.proto) = the NODEINFO_APP payload. The node
+% identity broadcast. `public_key` is what PKI trusts — and it's unauthenticated.
+% Usage: \fitfig{figures/nodeinfo.tex}
+\begin{tikzpicture}[
+    text=draculaForeground,
+    hd/.style={anchor=west, font=\ttfamily\small\bfseries, text=draculaPink},
+    row/.style={anchor=base west, font=\ttfamily\small},
+    dim/.style={anchor=base west, font=\ttfamily\small, text=draculaComment},
+    num/.style={anchor=base west, font=\ttfamily\footnotesize, text=draculaComment},
+    note/.style={anchor=base west, font=\ttfamily\footnotesize, text=draculaComment},
+  ]
+
+  % --- User struct ---
+  \node[hd] at (0,3.5) {User \textcolor{draculaComment}{(protobuf) — NODEINFO\_APP}};
+  \node[draw=draculaPink, very thick, rounded corners=4pt, inner sep=9pt,
+        minimum width=6.4cm, minimum height=4.7cm, anchor=north west] (box) at (-0.25,3.1) {};
+
+  \node[row] at (0, 2.55) {id : string};                      \node[num] at (4.6,2.55) {= 1};
+  \node[note] at (5.3,2.55) {\textcolor{draculaPurple}{!hex node id}};
+  \node[row] at (0, 2.05) {long\_name : string};              \node[num] at (4.6,2.05) {= 2};
+  \node[row] at (0, 1.55) {short\_name : string};             \node[num] at (4.6,1.55) {= 3};
+  \node[dim] at (0, 1.05) {macaddr : bytes};                  \node[num] at (4.6,1.05) {= 4};
+  \node[row] at (0, 0.55) {hw\_model : HardwareModel};        \node[num] at (4.6,0.55) {= 5};
+  \node[row] at (0, 0.05) {is\_licensed : bool};              \node[num] at (4.6,0.05) {= 6};
+  \node[row] at (0,-0.45) {role : Role};                      \node[num] at (4.6,-0.45){= 7};
+  % public_key highlighted
+  \node[draw=draculaRed, fill=draculaCurrentLine, text=draculaRed, rounded corners=2pt,
+        inner xsep=4pt, inner ysep=2pt, anchor=base west,
+        font=\ttfamily\small\bfseries] at (0,-1.0) {public\_key : bytes};
+  \node[num] at (4.6,-1.0) {= 8};
+  \node[dim] at (0,-1.55) {is\_unmessagable : bool};          \node[num] at (4.6,-1.55){= 9};
+
+  % --- annotation ---
+  \node[anchor=west, font=\ttfamily\small, text=draculaRed] at (7.6,1.3)
+    {\textbf{public\_key} is what PKI trusts};
+  \node[anchor=west, font=\ttfamily\small, text=draculaForeground] at (7.6,0.6)
+    {\ldots\ but NODEINFO is};
+  \node[anchor=west, font=\ttfamily\small\bfseries, text=draculaRed] at (7.6,0.1)
+    {broadcast, unauthenticated};
+  \draw[draculaRed, thick, -{Stealth[length=2mm]}] (5.0,-1.0) -- (7.4,0.7);
+
+\end{tikzpicture}
