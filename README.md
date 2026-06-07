@@ -213,3 +213,11 @@ header-includes:
 ## Channel collision
 
 \fitfig{figures/channel-hash.tex}
+
+# Cryptography
+
+ * Two crypto mechanisms
+
+     * AES-256-CTR — public (channel) messages
+
+     * PKI — direct messages (DM) and Admin
