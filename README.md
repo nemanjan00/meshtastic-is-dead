@@ -238,6 +238,20 @@ header-includes:
 
 \fitfig{figures/channel-hash.tex}
 
+## Replay DoS
+
+ * Dedup (`PacketHistory`) — bounded LRU on *unencrypted* `(from, id)`, ~100–300, before decrypt
+
+ * Tiny window → replay your capture from the start, all re-accepted → re-flooded
+
+ * Bump `hop_limit` to max → each replay floods the whole mesh
+
+ * Dedup is the only loop-breaker; 100+ in flight overruns it → re-accepted mid-flight
+
+ * → insane amplification, or a self-sustaining **infinite loop**
+
+ * Duty-cycle cap localizes it — but `override_duty_cycle` (often on) removes the guard
+
 # Cryptography
 
  * AES-CTR — public / channel messages
@@ -285,6 +299,8 @@ header-includes:
      * XOR two ciphertexts under the same `key` / `id` / `from` → recover `P1 ⊕ P2`, no key needed
 
  * No integrity (CTR, no MAC) → bit-flip plaintext in place
+
+     * e.g. flip `want_response` (fixed offset from packet *end*) → force a reply, amplify the replay DoS
 
  * No forward secrecy — static PSK, never rotates
 
