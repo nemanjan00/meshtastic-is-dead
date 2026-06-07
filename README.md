@@ -410,6 +410,24 @@ header-includes:
 
  * Closed in v2.7.10+ — only if the victim's key was already cached
 
+## Eviction takeover
+
+ * The pubkey guard only protects an *already-cached* key — so evict it
+
+ * NodeDB is bounded: `MAX_NUM_NODES` = 10 / 100 / 150 (by board)
+
+ * Flood unique keyed fake NodeInfos to fill it
+
+     * Eviction drops keyless nodes first, then the oldest keyed, unverified node
+
+     * A quiet victim (old `last_heard`) gets purged — key and all
+
+ * First contact again → send victim's NodeInfo with your key → takeover
+
+ * Revives the v2.7.10-closed takeover by removing its precondition
+
+ * Immune: favorite / ignored / verified — all local, can't be spoofed
+
 ## Cross-channel
 
  * NodeDB is keyed by `node_num` — global, not per-channel
