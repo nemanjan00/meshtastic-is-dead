@@ -428,6 +428,24 @@ header-includes:
 
  * Immune: favorite / ignored / verified — all local, can't be spoofed
 
+## MITM relay
+
+ * Run the takeover on *both* sides — sit between Alice and Bob
+
+ * Evict each cached key (flood), or win first contact → inject your key
+
+     * as "Bob" to Alice, and as "Alice" to Bob
+
+ * X25519 is symmetric → both shared secrets resolve to you
+
+     * you already hold Alice's and Bob's real keys (their NodeInfo)
+
+ * Decrypt → read / modify → re-encrypt to the real party — relay both ways
+
+ * Needs promiscuous custom firmware (ingest any `to`, craft any `from`)
+
+ * Defeated only by SAS verification — verified nodes can't be evicted
+
 ## Cross-channel
 
  * NodeDB is keyed by `node_num` — global, not per-channel
