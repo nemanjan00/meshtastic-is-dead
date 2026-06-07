@@ -134,7 +134,7 @@ header-includes:
 
  * Long-range communication
 
- * Slow — trades data rate for better SNR
+ * Slow — trades data rate for sensitivity (decodes below the noise floor)
 
  * Small packet size limit
 
@@ -302,7 +302,7 @@ header-includes:
 
  * Before 2.5.0 — no real PKI
 
-     * DMs used channel AES with the public key
+     * DMs used the channel PSK (public on the default channel)
 
      * Direct messages were readable by anyone
 
