@@ -352,7 +352,19 @@ header-includes:
 
  * Instances: NodeInfo, position, telemetry, neighbor info
 
-     * NodeInfo is the worked example, next
+     * NodeInfo is the deep example below
+
+## Position privacy
+
+ * Channel `position_precision` fuzzes your location — masks low bits, snaps to a grid cell
+
+ * But **direct** position packets weren't clamped → sent at **full GPS precision**
+
+ * Ask a node for its position directly → exact coordinates, despite the fuzz setting
+
+ * De-anonymises a node that thinks it's hiding — fixed #8640
+
+ * *(prior work — found online)*
 
 # NodeInfo
 
@@ -459,6 +471,20 @@ header-includes:
  * Revives the v2.7.6-closed takeover by removing its precondition
 
  * Immune: favorite / ignored / verified — all local, can't be spoofed
+
+## Ham bypass
+
+ * Spoof a node as **ham** (`is_licensed`) → peers switch its entry to the **shared key**, not its pubkey
+
+     * DMs to it now readable by anyone — a forced downgrade (CVE-2025-55292)
+
+ * Ham-cycle it: PKC → ham (**key cleared**) → PKC with **your** key
+
+     * the empty-key state slips past the TOFU guard → your key set (CVE-2025-55293)
+
+ * Another TOFU bypass alongside eviction
+
+ * *(prior work — found online)*
 
 ## MITM relay
 
