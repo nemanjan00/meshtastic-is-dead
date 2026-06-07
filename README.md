@@ -402,23 +402,7 @@ header-includes:
 
  * v2.7.5 — self-NodeInfo dropped entirely → closed
 
-## Patches and bypasses
-
- * **v2.6.10** — overwrite the received `user.id` to match `from`
-
-     * but `from` is spoofable → no help
-
- * **v2.7.5** — drop NodeInfo claiming to be the node itself
-
-     * closes self-poisoning only
-
- * **v2.7.6** — a cached key can't be overwritten (TOFU)
-
-     * but evict the cache → first contact again (Takeover / Eviction)
-
- * **v2.7.12** — strip `user.id` on relay (hardening of v2.6.10)
-
- * Real fix — sign the payload — never shipped (breaks compat)
+ * v2.7.12 — `user.id` also stripped on relay (hardening)
 
 ## Timeline
 
