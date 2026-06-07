@@ -318,6 +318,20 @@ header-includes:
 
 \fitfig{figures/decode-walk.tex}
 
+# Data attacks
+
+ * Channel is not an isolation boundary
+
+     * Per-node state (NodeDB) is keyed by `node_num` — global, not per-channel
+
+ * Any state-updating message applies regardless of the channel it arrived on
+
+ * Inject from any channel a bridge node shares — the victim's channel is irrelevant
+
+ * Instances: NodeInfo, position, telemetry, neighbor info
+
+     * NodeInfo is the worked example, next
+
 # NodeInfo
 
 \fitfig{figures/nodeinfo.tex}
