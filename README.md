@@ -356,37 +356,39 @@ header-includes:
 
 # NodeInfo
 
+## The User model
+
 \fitfig{figures/nodeinfo.tex}
+
+## NodeDB
+
+ * Each node keeps a local table of every node it has heard
+
+ * One entry per `node_num` — the `User` + position + metrics + `last_heard`
+
+ * Persisted to flash — survives reboot
+
+ * Bounded — `MAX_NUM_NODES` (10 / 100 / 150 by board)
+
+ * Every `NODEINFO_APP` received updates the sender's entry
 
 # NodeInfo attacks
 
-## Identity model
+## Node identity
 
- * Identity is split across two layers that never check each other
+ * A node is just what the user thinks a node is
 
-     * Radio: `from` — node_num, used for routing, attacker-chosen (flash `my_node_num`)
+ * Identity — name, short name, MAC, hw_model, key — is free-form
 
-     * App: the `User` payload of a `NODEINFO_APP` broadcast — name, macaddr, hw_model, public_key
+ * Multiple nodes can share an identical identity — everything but the `id`
 
- * Nothing binds `User` to `from` — the receiver believes whatever you broadcast
+## Poisoning the NodeDB
 
-     * The receiver overwrites `user.id` to match `from` — e.g. `!51cee36d` (v2.6.10+) — but takes name / MAC / key verbatim
+ * As we already know: `from` is spoofable, and we can send anything as `User` / NodeInfo
 
- * Put anyone's name / MAC / key in your NodeInfo → it is accepted as theirs
+ * So we can override someone's info on every peer
 
-## Permanent overwrite
-
- * NodeInfo writes are **persistent** — stored in NodeDB (flash), survive reboot
-
- * One unauthenticated packet permanently changes a node's stored `id`, role, name, ...
-
- * Send a node a NodeInfo carrying its **own** id → it overwrites its own info
-
-     * The node permanently poisons its own identity
-
- * Same with any victim's id → permanently rewrite their row on every peer
-
- * Self-overwrite closed in v2.7.5 — other rows still rewritable (non-key fields)
+ * Temporary — until that node resends its real data
 
 ## The spoof
 
@@ -418,19 +420,19 @@ header-includes:
 
  * Victim's real row untouched — still works on current firmware
 
-## The fix
+## Poisoning the actual node
 
- * Enforce the legacy invariant: `last4(macaddr) == node_num` (~6 lines)
+ * Send the NodeInfo / `User` to the **actual** node itself
 
- * Detection — no firmware change needed
+ * It overwrites its own row → changes who it presents itself as
 
-     * `last4(mac) != from`
+ * Closed in v2.7.5 (drop NodeInfo where `from == my_node_num`)
 
-     * same `(long_name, short_name)` under two `from`s
+## Patches and bypasses
 
-     * a `from` whose stored `public_key` flips
+ * It was patched multiple times — unsuccessfully
 
-     * `hw_model` changing for a stable `from`
+ * Each fix closed one path; the next bypass reopened it
 
 ## Takeover
 
@@ -447,6 +449,20 @@ header-includes:
 ## Timeline
 
 \fitfig{figures/spoof-timeline.tex}
+
+## The fix
+
+ * Enforce the legacy invariant: `last4(macaddr) == node_num` (~6 lines)
+
+ * Detection — no firmware change needed
+
+     * `last4(mac) != from`
+
+     * same `(long_name, short_name)` under two `from`s
+
+     * a `from` whose stored `public_key` flips
+
+     * `hw_model` changing for a stable `from`
 
 ## Eviction takeover
 
