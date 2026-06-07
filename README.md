@@ -338,6 +338,8 @@ header-includes:
 
  * So the MAC is the one identity field nobody checks
 
+ * Names aren't unique — two nodes can share the same long + short name
+
 ## Permanent overwrite
 
  * NodeInfo writes are **persistent** — stored in NodeDB (flash), survive reboot
