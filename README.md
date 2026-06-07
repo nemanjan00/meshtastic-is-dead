@@ -490,9 +490,9 @@ header-includes:
 
  * Any node carrying both channels applies the spoof to that node
 
- * Bonus: the spoof resets `info->channel` → redirects that node's replies to the attacker's channel
+ * Bonus: the spoof resets `info->channel` → redirects DMs / replies *to* that node onto the attacker's channel
 
- * Same for ~any primary-channel message — position, telemetry, … not just NodeInfo
+ * Same for ~any state-updating message — position, telemetry, … not just NodeInfo (any channel a bridge carries)
 
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
 
