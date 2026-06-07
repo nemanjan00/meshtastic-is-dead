@@ -216,8 +216,18 @@ header-includes:
 
 # Cryptography
 
- * Two crypto mechanisms
+ * AES-CTR — public / channel messages
 
-     * AES-256-CTR — public (channel) messages
+     * 128-bit or 256-bit, picked by key length (16 or 32 bytes)
 
-     * PKI — direct messages (DM) and Admin
+     * 1-byte "key" = index into a firmware-baked default PSK
+
+         * Copy the public 16-byte default key, then `last_byte += index - 1`
+
+     * Shorter keys just zero-padded up to 128/256-bit
+
+ * PKI — direct messages (DM) and Admin
+
+     * X25519 keypair (256-bit), shared secret hashed with SHA-256
+
+     * Key fed to AES-256-CCM
