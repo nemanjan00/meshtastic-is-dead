@@ -498,6 +498,18 @@ header-includes:
 
  * **You can fully DM-impersonate someone you can't even talk to**
 
+## Red key icon
+
+ * The phone app flags a node **red** when its pubkey changes — the vendor's client-side backstop
+
+ * On a mismatch it **wipes** the stored key to empty (`NodeManagerImpl`), not keep the original
+
+ * Empty key → `!hasPKC` → the *next* NodeInfo is accepted as fresh TOFU
+
+ * So **double-inject** your key (mismatch, then again) → the node goes **green, trusting it**
+
+ * The detection re-opens the TOFU window instead of locking it
+
 ## The fix
 
  * No cheap fix — `macaddr` is spoofable, so binding `node_num == last4(mac)` is trivially beaten
@@ -514,7 +526,7 @@ header-includes:
 
  * The one layer that held: **protobuf** — it wasn't securing anything, just encoding
 
- * Every break was a **design / semantic** failure — not a single parser or memory bug
+ * The breaks are **design / semantic**, not the parser — the few memory bugs were peripheral (TAK, store-forward)
 
  * Most aren't fixable without breaking compatibility
 
