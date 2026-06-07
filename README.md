@@ -370,7 +370,7 @@ header-includes:
 
  * Nothing binds `User` to `from` — the receiver believes whatever you broadcast
 
-     * Only `user.id` is coerced to `!hex(from)` (v2.6.10+); the rest is free-form
+     * The receiver overwrites `user.id` with `!hex(from)` (v2.6.10+) — but takes name / MAC / key verbatim
 
  * Put anyone's name / MAC / key in your NodeInfo → it is accepted as theirs
 
