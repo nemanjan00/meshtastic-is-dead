@@ -400,20 +400,6 @@ header-includes:
 
  * Closed in v2.7.5 (drop NodeInfo where `from == my_node_num`)
 
-## Takeover
-
- * Win first contact: send the victim's NodeInfo (`from` = victim) with **your** pubkey, before any peer has the victim's real key
-
- * The v2.7.6 TOFU guard then makes it stick: once a key is cached, a mismatched key is dropped
-
-     * your key is cached first → the victim's real key now mismatches → dropped → locked out
-
- * DMs / admin to the victim are encrypted to **your** key → you decrypt them
-
- * Ironically v2.7.6 — meant to protect keys — is what makes it permanent
-
- * Fails only if the peer already cached the victim's real key — then *your* key is the one rejected
-
 ## Patches and bypasses
 
  * Four patches, v2.6.10 → v2.7.12 (Timeline next) — each only narrowed it:
@@ -432,13 +418,19 @@ header-includes:
 
 \fitfig{figures/spoof-timeline.tex}
 
-## The fix
+## Takeover
 
- * No cheap fix — `macaddr` is spoofable and read nowhere, so binding it does nothing
+ * Win first contact: send the victim's NodeInfo (`from` = victim) with **your** pubkey, before any peer has the victim's real key
 
- * Real fix: sign the `User` payload, verify on first contact — protocol change, breaks compat
+ * The v2.7.6 TOFU guard then makes it stick: once a key is cached, a mismatched key is dropped
 
- * Detection (logs only): a `from` whose advertised `public_key` flips
+     * your key is cached first → the victim's real key now mismatches → dropped → locked out
+
+ * DMs / admin to the victim are encrypted to **your** key → you decrypt them
+
+ * Ironically v2.7.6 — meant to protect keys — is what makes it permanent
+
+ * Fails only if the peer already cached the victim's real key — then *your* key is the one rejected
 
 ## Eviction takeover
 
@@ -495,6 +487,14 @@ header-includes:
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
 
  * **You can fully DM-impersonate someone you can't even talk to**
+
+## The fix
+
+ * No cheap fix — `macaddr` is spoofable and read nowhere, so binding it does nothing
+
+ * Real fix: sign the `User` payload, verify on first contact — protocol change, breaks compat
+
+ * Detection (logs only): a `from` whose advertised `public_key` flips
 
 # Takeaways
 
