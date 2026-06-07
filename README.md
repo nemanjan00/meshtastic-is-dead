@@ -402,15 +402,17 @@ header-includes:
 
 ## Takeover
 
- * Send the victim's NodeInfo (`from` = victim) with **your** pubkey — before any peer has the victim's real key
+ * Win first contact: send the victim's NodeInfo (`from` = victim) with **your** pubkey, before any peer has the victim's real key
 
- * First contact → your key is cached as "the victim's" (TOFU)
+ * The v2.7.6 TOFU guard then makes it stick: once a key is cached, a mismatched key is dropped
 
- * The guard now fires against the **victim**: the victim's real key ≠ the cached (your) key → their NodeInfo dropped → locked out
+     * your key is cached first → the victim's real key now mismatches → dropped → locked out
 
  * DMs / admin to the victim are encrypted to **your** key → you decrypt them
 
- * Only blocked if the peer already cached the victim's real key (v2.7.6)
+ * Ironically v2.7.6 — meant to protect keys — is what makes it permanent
+
+ * Fails only if the peer already cached the victim's real key — then *your* key is the one rejected
 
 ## Patches and bypasses
 
