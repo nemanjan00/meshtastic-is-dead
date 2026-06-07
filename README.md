@@ -249,3 +249,29 @@ header-includes:
      * Key = SHA-256( X25519(our private, their public) )
 
      * Nonce = `id` ‖ random 32-bit extra-nonce ‖ `from`
+
+# Crypto attacks
+
+## Broadcast
+
+ * Default key is public — default channel traffic is readable by anyone
+
+ * Deterministic IV → keystream reuse
+
+     * XOR two ciphertexts under the same `key` / `id` / `from` → recover `P1 ⊕ P2`, no key needed
+
+ * No integrity (CTR, no MAC) → bit-flip plaintext in place
+
+ * No forward secrecy — static PSK, never rotates
+
+## Direct
+
+ * Static long-term X25519 keys → no forward secrecy
+
+     * Shared secret is identical for every message between two nodes
+
+     * Compromise one private key → decrypt all past and future DMs
+
+     * Key stored on the device; USB / serial unprotected → harvest now, decrypt later
+
+ * Weak RNG feeds the random extra-nonce and the key-verification number
