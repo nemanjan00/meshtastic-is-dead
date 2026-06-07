@@ -275,3 +275,9 @@ header-includes:
      * Key stored on the device; USB / serial unprotected → harvest now, decrypt later
 
  * Weak RNG feeds the random extra-nonce and the key-verification number
+
+ * Before 2.5.0 — no real PKI
+
+     * DMs used channel AES with the public key
+
+     * Direct messages were readable by anyone
