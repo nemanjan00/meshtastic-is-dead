@@ -396,6 +396,22 @@ header-includes:
 
  * Closed in v2.7.10+ — only if the victim's key was already cached
 
+## Cross-channel
+
+ * NodeDB is keyed by `node_num` — global, not per-channel
+
+ * `channelIndex` only records the reply channel (`info->channel`), no isolation
+
+ * Attacker on channel A spoofs a node that lives on channel B
+
+     * No need to share channel B with the victim
+
+ * Any node carrying both channels applies the spoof to that node
+
+ * Bonus: the spoof resets `info->channel` → redirects that node's replies to the attacker's channel
+
+ * Same for ~any primary-channel message — position, telemetry, … not just NodeInfo
+
 ## Timeline
 
 \fitfig{figures/spoof-timeline.tex}
