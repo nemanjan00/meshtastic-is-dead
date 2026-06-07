@@ -244,7 +244,7 @@ header-includes:
 
 ## Replay DoS
 
- * Dedup (`PacketHistory`) — bounded LRU on *unencrypted* `(from, id)`, ~100–300, before decrypt
+ * Dedup (`PacketHistory`) — bounded recency cache on *unencrypted* `(from, id)`, ~100–300, before decrypt
 
  * Tiny window → replay your capture from the start, all re-accepted → re-flooded
 
@@ -304,7 +304,7 @@ header-includes:
 
  * No integrity (CTR, no MAC) → bit-flip plaintext in place
 
-     * e.g. flip `want_response` (fixed offset from packet *end*) → force a reply, amplify the replay DoS
+     * e.g. flip the `want_response` bit in `bitfield` (last field → fixed offset from end) → force a reply, amplify the replay DoS
 
  * No forward secrecy — static PSK, never rotates
 
@@ -388,7 +388,7 @@ header-includes:
 
  * Same with any victim's id → permanently rewrite their row on every peer
 
- * Possible before v2.7.11 — one packet, permanent damage
+ * Self-overwrite closed in v2.7.5 — other rows still rewritable (non-key fields)
 
 ## The spoof
 
@@ -442,7 +442,7 @@ header-includes:
 
  * Admin / DMs to victim encrypted to the attacker's key
 
- * Closed in v2.7.10+ — only if the victim's key was already cached
+ * Closed in v2.7.6+ — only if the victim's key was already cached
 
 ## Timeline
 
@@ -462,7 +462,7 @@ header-includes:
 
  * First contact again → send victim's NodeInfo with your key → takeover
 
- * Revives the v2.7.10-closed takeover by removing its precondition
+ * Revives the v2.7.6-closed takeover by removing its precondition
 
  * Immune: favorite / ignored / verified — all local, can't be spoofed
 

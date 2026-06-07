@@ -40,7 +40,10 @@
 
   % conclusion
   \node[anchor=west, text=draculaForeground, font=\ttfamily\footnotesize] at (0,-1.0)
-    {Different channels become indistinguishable at the hash level \(\Rightarrow\)
-     \textcolor{draculaRed}{collision}};
+    {Equal \textcolor{draculaCyan}{name}-XOR \(\Rightarrow\) equal \textcolor{draculaPink}{channel\_hash}
+     \emph{when the \textcolor{draculaGreen}{key}-XORs match} (e.g. both default)
+     \(\Rightarrow\) \textcolor{draculaRed}{collision}};
+  \node[anchor=west, text=draculaComment, font=\ttfamily\scriptsize] at (0,-1.55)
+    {\ldots or pick any key whose XOR-byte matches the target's};
 
 \end{tikzpicture}
