@@ -408,6 +408,8 @@ header-includes:
 
  * New NodeDB row; UIs dedup it onto the real victim (last-write-wins display)
 
+     * Names aren't unique — two nodes can share the same long + short name
+
  * Spoofed id is unreachable — "talks but deaf"
 
      * TX stamps spoofed `from`; RX filter still on original node_num
