@@ -402,17 +402,19 @@ header-includes:
 
 ## Patches and bypasses
 
- * **v2.6.10 + v2.7.12** — force `user.id` to match `from`
+ * **v2.6.10** — overwrite the received `user.id` to match `from`
 
-     * but `from` is spoofable too → changes nothing
+     * but `from` is spoofable → no help
 
- * **v2.7.5** — a node drops NodeInfo claiming to be itself
+ * **v2.7.5** — drop NodeInfo claiming to be the node itself
 
-     * closes self-poisoning — but you can still lie about anyone else
+     * closes self-poisoning only
 
- * **v2.7.6** — once a key is cached it can't be overwritten (TOFU)
+ * **v2.7.6** — a cached key can't be overwritten (TOFU)
 
-     * but evict the cache → first contact again → Takeover / Eviction
+     * but evict the cache → first contact again (Takeover / Eviction)
+
+ * **v2.7.12** — strip `user.id` on relay (hardening of v2.6.10)
 
  * Real fix — sign the payload — never shipped (breaks compat)
 
