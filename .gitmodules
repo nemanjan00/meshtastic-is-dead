@@ -4,3 +4,6 @@
 [submodule "firmware"]
 	path = firmware
 	url = https://github.com/meshtastic/firmware.git
+[submodule "meshtastic-js"]
+	path = meshtastic-js
+	url = https://github.com/nemanjan00/meshtastic-js.git
