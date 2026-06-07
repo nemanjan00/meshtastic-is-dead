@@ -26,7 +26,9 @@ header-includes:
 
  * I do not fucking curse
 
- * My employer does not care if my opinions reflect on him
+ * \strike{My opinions do not reflect my employer's opinion}
+
+ * My employer is cool and does not care what I say
 
 ## About this presentation
 

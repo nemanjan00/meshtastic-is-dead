@@ -84,6 +84,12 @@
 \definecolor{draculaRed}{HTML}{FF5555}
 \definecolor{draculaYellow}{HTML}{F1FA8C}
 
+% Strikethrough without ulem/soul (not installed) — TikZ rule over the text.
+% Single-line only; fine for short phrases.
+\newcommand{\strike}[1]{\tikz[baseline=(strk.base)]{%
+  \node[inner sep=0pt, outer sep=1pt] (strk) {#1};%
+  \draw[draculaRed, line width=0.8pt] (strk.west) -- (strk.east);}}
+
 % ----------------------------------------------------------------------------
 % Powerline bar. Segments laid left-to-right in one tikzpicture; TikZ nodes
 % measure their own width, so no fragile \hbox measuring. Each segment carries
