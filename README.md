@@ -240,6 +240,8 @@ header-includes:
 
      * IV is calculated, not random — `id` (8 B) ‖ `from` (4 B) ‖ zeros
 
+         * 8 B slot (2^64) but `id` is a fixed32 → only 2^32 (~4.3 billion)
+
          * Fully deterministic — repeats whenever `id` repeats
 
  * PKI
