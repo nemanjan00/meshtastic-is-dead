@@ -396,7 +396,7 @@ header-includes:
 
  * Send a node its **own** NodeInfo → it adopts it and keeps broadcasting it
 
- * v2.6.10 — `user.id` overwritten to match `from` → id locked (name / role still)
+ * v2.6.10 — `user.id` overwritten to match `from` → only the id *string* (name / role / node_num still)
 
  * v2.7.5 — drop NodeInfo where `from == my_node_num` → closed
 
@@ -407,6 +407,8 @@ header-includes:
  * Identity is one variable — `my_node_num` (drives both `from` and `user.id`)
 
  * Only `pickNewNodeNum()` writes it, at boot — it renumbers if your id is held by a **different MAC**
+
+     * later firmware compares the *pubkey* here, not the MAC — harder to forge
 
  * Send the node a self-NodeInfo (`from` = it) with a **foreign MAC**
 
@@ -498,11 +500,11 @@ header-includes:
 
 ## The fix
 
- * No cheap fix — `macaddr` is spoofable and read nowhere, so binding it does nothing
+ * No cheap fix — `macaddr` is spoofable, so binding `node_num == last4(mac)` is trivially beaten
 
  * Real fix: sign the `User` payload, verify on first contact — protocol change, breaks compat
 
- * Detection (logs only): a `from` whose advertised `public_key` flips
+ * Detection: follow the **public key** — a real device keeps one; node_num / MAC are forged
 
 # Takeaways
 
