@@ -238,9 +238,9 @@ header-includes:
 
      * Key = the expanded PSK (no derivation)
 
-     * Nonce = packet `id` (8 B) ‖ `from` (4 B) ‖ zeros
+     * IV is calculated, not random — `id` (8 B) ‖ `from` (4 B) ‖ zeros
 
-         * Fully deterministic — no randomness
+         * Fully deterministic — repeats whenever `id` repeats
 
  * PKI
 
