@@ -392,6 +392,18 @@ header-includes:
 
  * No fix — you can always lie to a peer about a third node
 
+## Poisoning the actual node
+
+ * Send a node its **own** NodeInfo (`from` = it)
+
+ * Pre-v2.7.5 there's no self-guard → it writes the spoof into its **own** row
+
+ * Overwrites its stored name / short name / role / MAC — persisted to flash
+
+ * The MAC field is the dangerous one → next
+
+ * Fixed v2.7.5 — drop NodeInfo where `from == my_node_num`
+
 ## Forced renumber
 
  * Identity is one variable — `my_node_num` (drives both `from` and `user.id`)
