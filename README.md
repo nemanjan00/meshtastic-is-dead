@@ -170,6 +170,18 @@ header-includes:
 
 ## Protobuf
 
+ * Length-delimited, strongly-typed wire format (tag — length — value)
+
+ * Firmware uses nanopb — static buffers, compile-time max sizes, no malloc
+
+     * Bounds-checked decode; unknown / extra fields skipped safely
+
+ * Resistant to classic parser exploits — overflows, type confusion
+
+ * Malformed input → decode fails cleanly, not memory corruption
+
+ * So attacks live at the semantic layer, not the parser
+
 ## RF level packet
 
 \begin{center}
@@ -189,6 +201,14 @@ header-includes:
 \vspace{0.2em}
 
 \fitfig{figures/mqtt-packet.tex}
+
+# Channels
+
+ * A channel is just a `name` + `key` pair
+
+ * One primary channel
+
+ * Multiple secondary channels
 
 # Low level attacks
 
