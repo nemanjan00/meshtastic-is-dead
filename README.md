@@ -402,17 +402,19 @@ header-includes:
 
 ## Patches and bypasses
 
- * Four patches, v2.6.10 → v2.7.12 (Timeline next) — each only narrowed it:
+ * **v2.6.10 + v2.7.12** — force `user.id` to match `from`
 
-     * coerce `user.id` → vacuous: pick `from`, the id follows
+     * but `from` is spoofable too → changes nothing
 
-     * drop self-overwrite (v2.7.5) → only your own row
+ * **v2.7.5** — a node drops NodeInfo claiming to be itself
 
-     * TOFU pubkey lock (v2.7.6) → evict the cached key, contact again
+     * closes self-poisoning — but you can still lie about anyone else
 
- * name / MAC / role: still overwritable on any un-cached node
+ * **v2.7.6** — once a key is cached it can't be overwritten (TOFU)
 
- * Real fix (sign the payload) never shipped — it breaks compat
+     * but evict the cache → first contact again → Takeover / Eviction
+
+ * Real fix — sign the payload — never shipped (breaks compat)
 
 ## Timeline
 
