@@ -402,17 +402,19 @@ header-includes:
 
 ## Takeover
 
- * Spoof `from` = victim's node_num, send your own pubkey
+ * Send the victim's NodeInfo (`from` = victim) with **your** pubkey — before any peer has the victim's real key
 
- * First-seen pubkey wins → attacker's key persisted as victim's
+ * First contact → your key is cached as "the victim's" (TOFU)
 
- * Real victim's NodeInfo now dropped (key mismatch) — victim locked out
+ * The guard now fires against the **victim**: a NodeInfo whose key ≠ the cached (your) key is dropped
 
- * You keep updating the row freely — your key matches
+     * victim's real key → mismatch → dropped → locked out
 
- * Admin / DMs to victim encrypted to your key
+     * your key → matches → still accepted
 
- * Closed in v2.7.6+ — only if the victim's key was already cached
+ * DMs / admin to the victim are encrypted to **your** key → you decrypt them
+
+ * Only blocked if the peer already cached the victim's real key (v2.7.6)
 
 ## Patches and bypasses
 
