@@ -499,3 +499,19 @@ header-includes:
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
 
  * **You can fully DM-impersonate someone you can't even talk to**
+
+# Takeaways
+
+ * Dissected bottom-up — every security layer fell
+
+     * header / routing, channel crypto, PKI, application, identity
+
+ * The one layer that held: **protobuf** — it wasn't securing anything, just encoding
+
+ * Every break was a **design / semantic** failure — not a single parser or memory bug
+
+ * Most aren't fixable without breaking compatibility
+
+     * sign NodeInfo, MAC the channel, random nonces, real key exchange — all wire / trust changes
+
+ * The trade-off *is* the vulnerability: frictionless, interoperable, off-grid — vs secure
