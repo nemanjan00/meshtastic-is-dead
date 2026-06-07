@@ -174,7 +174,7 @@
 % \normalsize lines with baselineskip == size so the box-drawing verticals
 % in ├ │ └ butt against each other and form a continuous trunk.
 \setbeamertemplate{section in toc}{%
-  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+  \vspace{-0.5em}\leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
     \ifcsname attacksec@\inserttocsectionnumber\endcsname
       \textcolor{draculaRed}{\sectoctchar─}%
     \else\textcolor{draculaPink}{\sectoctchar─}\fi\ %
@@ -182,21 +182,21 @@
   }\par%
 }
 \setbeamertemplate{section in toc shaded}{%
-  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+  \vspace{-0.5em}\leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
     \textcolor{draculaCurrentLine}{\sectoctchar─}\ %
     \textcolor{draculaComment}{\inserttocsection}%
   }\par%
 }
 % Subsections (slide titles) — indented branch under the section
 \setbeamertemplate{subsection in toc}{%
-  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+  \vspace{-0.5em}\leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
     \ifattacksec\textcolor{draculaRed}{\ \ \subtoctchar─}%
     \else\textcolor{draculaCyan}{\ \ \subtoctchar─}\fi\ %
     \textcolor{draculaForeground}{\inserttocsubsection}%
   }\par%
 }
 \setbeamertemplate{subsection in toc shaded}{%
-  \leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
+  \vspace{-0.5em}\leavevmode{\ttfamily\fontsize{10}{10}\selectfont%
     \textcolor{draculaCurrentLine}{\ \ \subtoctchar─}\ %
     \textcolor{draculaComment}{\inserttocsubsection}%
   }\par%
