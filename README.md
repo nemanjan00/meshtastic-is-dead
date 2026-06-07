@@ -390,22 +390,6 @@ header-includes:
 
  * Temporary — until that node resends its real data
 
-## Parallel impersonation
-
- * Flash `my_node_num` = arbitrary; carry victim's MAC + name
-
- * New NodeDB row; UIs dedup it onto the real victim (last-write-wins display)
-
-     * Names aren't unique — two nodes can share the same long + short name
-
- * Spoofed id is unreachable — "talks but deaf"
-
-     * TX stamps spoofed `from`; RX filter still on original node_num
-
-     * Needs custom firmware (stock ties both to `my_node_num`)
-
- * Victim's real row untouched — still works on current firmware
-
 ## Poisoning the actual node
 
  * Send the NodeInfo / `User` to the **actual** node itself
@@ -422,7 +406,7 @@ header-includes:
 
 ## Takeover
 
- * Flash `my_node_num` = victim's node_num
+ * Spoof `from` = victim's node_num, send your own pubkey
 
  * First-seen pubkey wins → attacker's key persisted as victim's
 
@@ -482,7 +466,7 @@ header-includes:
 
  * Decrypt → read / modify → re-encrypt to the real party — relay both ways
 
- * Needs promiscuous custom firmware (ingest any `to`, craft any `from`)
+ * Read the mesh (MQTT sees all traffic) + craft any `from`
 
  * Defeated only by SAS verification — verified nodes can't be evicted
 
