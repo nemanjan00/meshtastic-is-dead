@@ -402,7 +402,7 @@ header-includes:
 
  * The MAC field is the dangerous one → next
 
- * Fixed v2.7.5 — drop NodeInfo where `from == my_node_num`
+ * Patched: v2.6.10 (overwrite `user.id`) → v2.7.5 (drop self) → v2.7.12 (strip `user.id` on relay)
 
 ## Forced renumber
 
