@@ -520,6 +520,16 @@ header-includes:
 
  * The trade-off *is* the vulnerability: frictionless, interoperable, off-grid — vs secure
 
+# Long live meshtastic
+
+ * A decentralized network can be manipulated
+
+ * But it self-heals — you cannot fully take it down
+
+ * People notice, react, tune their settings, make it work
+
+ * Broken at every layer — and it prevails anyway
+
 # Contact
 
 \vspace{1.5em}
