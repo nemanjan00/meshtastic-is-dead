@@ -392,17 +392,23 @@ header-includes:
 
  * No fix — you can always lie to a peer about a third node
 
-## Poisoning the actual node
+## Forced renumber
 
- * Send a node its **own** NodeInfo → it adopts it and keeps broadcasting it
+ * Identity is one variable — `my_node_num` (drives both `from` and `user.id`)
 
- * Pre-v2.6.10: even the `id` is taken → the node keeps sending the **wrong id**
+ * Only `pickNewNodeNum()` writes it, at boot — it renumbers if your id is held by a **different MAC**
 
- * v2.6.10 — `user.id` overwritten to match `from` → id locked (name / role still)
+ * Send the node a self-NodeInfo (`from` = it) with a **foreign MAC**
 
- * v2.7.5 — self-NodeInfo dropped entirely → closed
+     * pre-v2.7.5 it lands in the node's *own* row — no self-guard
 
- * v2.7.12 — `user.id` also stripped on relay (hardening)
+ * Next reboot (solar watchdog) → foreign MAC on its own id → **renumbers to a random id**
+
+     * `random()` = ESP32 hardware RNG → unpredictable, can't be targeted
+
+ * Saved to flash → permanent; the node is now unreachable at its real id
+
+ * Fixed v2.7.5 — drop NodeInfo where `from == my_node_num`
 
 ## Timeline
 
