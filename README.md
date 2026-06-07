@@ -48,6 +48,8 @@ header-includes:
 
  * Most attacks I discovered independently, but a lot was already demonstrated elsewhere
 
+     * By people who came to the same conclusion, without my involvement
+
  * Questions will be answered at the end
 
 ## Disclaimers
