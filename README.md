@@ -414,6 +414,20 @@ header-includes:
 
  * Victim's real row untouched — still works on current firmware
 
+## The fix
+
+ * Enforce the legacy invariant: `last4(macaddr) == node_num` (~6 lines)
+
+ * Detection — no firmware change needed
+
+     * `last4(mac) != from`
+
+     * same `(long_name, short_name)` under two `from`s
+
+     * a `from` whose stored `public_key` flips
+
+     * `hw_model` changing for a stable `from`
+
 ## Takeover
 
  * Flash `my_node_num` = victim's node_num
@@ -485,17 +499,3 @@ header-includes:
 ## Timeline
 
 \fitfig{figures/spoof-timeline.tex}
-
-## The fix
-
- * Enforce the legacy invariant: `last4(macaddr) == node_num` (~6 lines)
-
- * Detection — no firmware change needed
-
-     * `last4(mac) != from`
-
-     * same `(long_name, short_name)` under two `from`s
-
-     * a `from` whose stored `public_key` flips
-
-     * `hw_model` changing for a stable `from`
