@@ -398,7 +398,7 @@ header-includes:
 
  * v2.6.10 — `user.id` overwritten to match `from` → id locked (name / role still)
 
- * v2.7.5 — self-NodeInfo dropped entirely → closed
+ * v2.7.5 — drop NodeInfo where `from == my_node_num` → closed
 
  * v2.7.12 — `user.id` also stripped on relay (hardening)
 
