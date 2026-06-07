@@ -330,13 +330,27 @@ header-includes:
 
      * App: `User` — long_name, short_name, macaddr, hw_model, public_key
 
- * Receiver stores `User` in NodeDB, keyed by `from`
+ * `User` carries its own `id`, and the receiver **persists** it (NodeDB → flash)
 
  * Nothing cross-checks `User` against `from`
 
      * Except `user.id` — coerced to `!hex(from)` (since v2.6.10)
 
  * So the MAC is the one identity field nobody checks
+
+## Permanent overwrite
+
+ * NodeInfo writes are **persistent** — stored in NodeDB (flash), survive reboot
+
+ * One unauthenticated packet permanently changes a node's stored `id`, role, name, ...
+
+ * Send a node a NodeInfo carrying its **own** id → it overwrites its own info
+
+     * The node permanently poisons its own identity
+
+ * Same with any victim's id → permanently rewrite their row on every peer
+
+ * Possible before v2.7.11 — one packet, permanent damage
 
 ## The spoof
 
