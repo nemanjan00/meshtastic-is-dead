@@ -430,7 +430,9 @@ header-includes:
 
      * your key is cached first → the victim's real key now mismatches → dropped → locked out
 
- * DMs / admin to the victim are encrypted to **your** key → you decrypt them
+ * DMs to the victim are now encrypted to **your** key → you read them
+
+     * admin is unaffected — it checks a separate `admin_key` list, not the NodeDB key
 
  * Ironically v2.7.6 — meant to protect keys — is what makes it permanent
 
