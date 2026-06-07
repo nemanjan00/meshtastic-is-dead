@@ -182,6 +182,8 @@ header-includes:
 
      * Bounds-checked decode; unknown / extra fields skipped safely
 
+ * Skipping unknown fields → forward compatibility — old and new nodes interoperate
+
  * Resistant to classic parser exploits — overflows, type confusion
 
  * Malformed input → decode fails cleanly, not memory corruption
