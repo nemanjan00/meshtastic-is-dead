@@ -5,6 +5,7 @@
     text=draculaForeground,
     hd/.style={anchor=west, font=\ttfamily\small\bfseries, text=draculaPink},
     row/.style={anchor=base west, font=\ttfamily\small},
+    dim/.style={anchor=base west, font=\ttfamily\small, text=draculaComment},
     num/.style={anchor=base west, font=\ttfamily\footnotesize, text=draculaComment},
     hi/.style={draw=draculaYellow, fill=draculaCurrentLine, text=draculaYellow,
       rounded corners=2pt, inner xsep=4pt, inner ysep=2pt, anchor=base west,
@@ -23,12 +24,12 @@
 
   \node[hi]  at (0, 2.55) {portnum : PortNum};       \node[num] at (4.3,2.55) {= 1};
   \node[pl]  at (0, 1.95) {payload : bytes};          \node[num] at (4.3,1.95) {= 2};
-  \node[row] at (0, 1.4)  {want\_response : bool};     \node[num] at (4.3,1.4)  {= 3};
-  \node[row] at (0, 0.95) {dest : fixed32};            \node[num] at (4.3,0.95) {= 4};
-  \node[row] at (0, 0.5)  {source : fixed32};          \node[num] at (4.3,0.5)  {= 5};
-  \node[row] at (0, 0.05) {request\_id : fixed32};     \node[num] at (4.3,0.05) {= 6};
-  \node[row] at (0,-0.4)  {reply\_id : fixed32};       \node[num] at (4.3,-0.4) {= 7};
-  \node[row] at (0,-0.85) {emoji : fixed32};           \node[num] at (4.3,-0.85){= 8};
+  \node[dim] at (0, 1.4)  {want\_response : bool};     \node[num] at (4.3,1.4)  {= 3};
+  \node[dim] at (0, 0.95) {dest : fixed32};            \node[num] at (4.3,0.95) {= 4};
+  \node[dim] at (0, 0.5)  {source : fixed32};          \node[num] at (4.3,0.5)  {= 5};
+  \node[dim] at (0, 0.05) {request\_id : fixed32};     \node[num] at (4.3,0.05) {= 6};
+  \node[dim] at (0,-0.4)  {reply\_id : fixed32};       \node[num] at (4.3,-0.4) {= 7};
+  \node[dim] at (0,-0.85) {emoji : fixed32};           \node[num] at (4.3,-0.85){= 8};
   \node[row] at (0,-1.3)  {bitfield : uint32 \textcolor{draculaComment}{(opt)}}; \node[num] at (4.3,-1.3){= 9};
 
   % --- dispatch arrow ---

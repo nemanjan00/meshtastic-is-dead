@@ -1,0 +1,46 @@
+% End-to-end decode of the running example packet (see examples/decode.js):
+% raw bytes -> parse 16-byte header -> decrypt (default key) -> Data { "Test" }.
+% Usage: \fitfig{figures/decode-walk.tex}
+\begin{tikzpicture}[
+    text=draculaForeground, font=\ttfamily\small,
+    lbl/.style={font=\ttfamily\tiny, text=draculaComment},
+    stp/.style={font=\ttfamily\footnotesize, text=draculaYellow},
+    arrow/.style={draw=draculaYellow, very thick, -{Stealth[length=2.5mm]}},
+    box/.style={draw=draculaComment, fill=draculaCurrentLine, rounded corners=3pt,
+      inner sep=7pt, anchor=north},
+  ]
+
+  % --- stage 1: raw bytes ---
+  \node[box] (raw) at (0,5) {%
+    \textcolor{draculaComment}{FF FF FF FF\,6D E3 CE 51\,ED CA C8 AD\,63\,1F\,00\,6D}%
+    \;\textcolor{draculaComment}{|}\;%
+    \textcolor{draculaRed}{24 56 6D 2A 6F 94 A1 D9 1D AD}};
+  \node[lbl, anchor=south] at (0,5.1) {raw LoRa payload};
+  \node[lbl, anchor=north west] at (raw.south west) [yshift=2pt] {16-byte header};
+  \node[lbl, anchor=north east, text=draculaRed] at (raw.south east) [yshift=2pt] {encrypted (10 B)};
+
+  % parse
+  \draw[arrow] (0,3.95) -- (0,3.35);
+  \node[stp, anchor=west] at (0.25,3.65) {parse header};
+
+  % --- stage 2: parsed header ---
+  \node[box] (hdr) at (0,3.3) {%
+    \textcolor{draculaPurple}{to}=FFFFFFFF\,{\tiny\textcolor{draculaComment}{bcast}}\quad
+    \textcolor{draculaPurple}{from}=51CEE36D\quad
+    \textcolor{draculaPurple}{id}=ADC8CAED\quad
+    \textcolor{draculaPurple}{flags}=0x63\,{\tiny\textcolor{draculaComment}{hop 3/3}}\quad
+    \textcolor{draculaPurple}{chan}=0x1F};
+
+  % decrypt
+  \draw[arrow] (0,2.5) -- (0,1.9);
+  \node[stp, anchor=west] at (0.25,2.2)
+    {decrypt — key \textcolor{draculaForeground}{AQ==}, IV = id‖from};
+
+  % --- stage 3: decoded Data ---
+  \node[box, draw=draculaGreen, very thick] (data) at (0,1.85) {%
+    \textcolor{draculaYellow}{portnum}=TEXT\_MESSAGE\_APP\quad
+    \textcolor{draculaGreen}{payload}=54 65 73 74 \,\textcolor{draculaGreen}{= "Test"}\quad
+    \textcolor{draculaCyan}{bitfield}=1\,\textcolor{draculaCyan}{(OK\_TO\_MQTT)}};
+  \node[lbl, anchor=north west] at (data.south west) [yshift=2pt] {Data (protobuf)};
+
+\end{tikzpicture}

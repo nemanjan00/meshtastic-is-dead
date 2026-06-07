@@ -166,6 +166,8 @@ header-includes:
 
  * Redundancy, or connecting multiple networks
 
+ * Can also be JSON, not just protobuf
+
 # Low level data
 
 ## Protobuf
@@ -181,6 +183,14 @@ header-includes:
  * Malformed input → decode fails cleanly, not memory corruption
 
  * So attacks live at the semantic layer, not the parser
+
+## Channels
+
+ * A channel is just a `name` + `key` pair
+
+ * One primary channel
+
+ * Multiple secondary channels
 
 ## RF level packet
 
@@ -201,14 +211,6 @@ header-includes:
 \vspace{0.2em}
 
 \fitfig{figures/mqtt-packet.tex}
-
-# Channels
-
- * A channel is just a `name` + `key` pair
-
- * One primary channel
-
- * Multiple secondary channels
 
 # Low level attacks
 
@@ -305,3 +307,11 @@ header-includes:
 # Data
 
 \fitfig{figures/data.tex}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize On the RF path most fields are empty — a real text packet is just portnum + payload (+ bitfield)}
+\end{center}
+
+## Decoded example
+
+\fitfig{figures/decode-walk.tex}
