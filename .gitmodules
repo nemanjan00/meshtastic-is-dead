@@ -1,3 +1,6 @@
 [submodule "protobufs"]
 	path = protobufs
 	url = https://github.com/meshtastic/protobufs.git
+[submodule "firmware"]
+	path = firmware
+	url = https://github.com/meshtastic/firmware.git
