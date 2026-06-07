@@ -322,18 +322,76 @@ header-includes:
 
 # NodeInfo attacks
 
- * Unauthenticated broadcast → spoof any identity
+## Identity model
 
-     * `id`, `long_name`, `short_name`, `hw_model`, `role` — all forgeable
+ * Two layers, no binding between them
 
- * `public_key` injection → first-contact MITM (TOFU)
+     * Radio: `from` — 32-bit node_num, routing, unsigned, attacker-chosen (flash `my_node_num`)
 
-     * Broadcast a target's NodeInfo carrying your own `public_key`
+     * App: `User` — long_name, short_name, macaddr, hw_model, public_key
 
-     * Victims encrypt DMs to you; relay re-encrypted to the real node
+ * Receiver stores `User` in NodeDB, keyed by `from`
 
- * Defense: manual key verification (SAS)
+ * Nothing cross-checks `User` against `from`
 
-     * Opt-in, rarely done; ~20-bit security number; relies on out-of-band comparison
+     * Except `user.id` — coerced to `!hex(from)` (since v2.6.10)
 
- * Poison node lists / bridge identities across networks
+ * So the MAC is the one identity field nobody checks
+
+## The spoof
+
+ * Live on Mesh Srbija, channel Srbija, 2026-05-24 (packet #3684891)
+
+ * `from` = 0x01A37CC8, but `macaddr` = 48:CA:43:59:DA:14
+
+     * tail `43 59 DA 14` = 0x4359DA14 = the **real** "Labudje Brdo / Mito"
+
+     * legacy invariant: node_num == last4(macaddr) → `last4(mac) != from` is the tell
+
+ * Receiver: new NodeDB row at 0x01A37CC8 labelled Mito, attacker's key (TOFU)
+
+     * Apps / maps / MQTT group by MAC or name → collapse onto the real Mito
+
+## Parallel impersonation
+
+ * Flash `my_node_num` = arbitrary; carry victim's MAC + name
+
+ * New NodeDB row; UIs dedup it onto the real victim (last-write-wins display)
+
+ * Spoofed id is unreachable — "talks but deaf"
+
+     * TX stamps spoofed `from`; RX filter still on original node_num
+
+     * Needs custom firmware (stock ties both to `my_node_num`)
+
+ * Victim's real row untouched — still works on current firmware
+
+## Takeover
+
+ * Flash `my_node_num` = victim's node_num
+
+ * First-seen pubkey wins → attacker's key persisted as victim's
+
+ * Real victim's NodeInfo then rejected (pubkey-mismatch guard)
+
+ * Admin / DMs to victim encrypted to the attacker's key
+
+ * Closed in v2.7.10+ — only if the victim's key was already cached
+
+## Timeline
+
+\fitfig{figures/spoof-timeline.tex}
+
+## The fix
+
+ * Enforce the legacy invariant: `last4(macaddr) == node_num` (~6 lines)
+
+ * Detection — no firmware change needed
+
+     * `last4(mac) != from`
+
+     * same `(long_name, short_name)` under two `from`s
+
+     * a `from` whose stored `public_key` flips
+
+     * `hw_model` changing for a stable `from`
