@@ -394,11 +394,13 @@ header-includes:
 
 ## Poisoning the actual node
 
- * Send the NodeInfo / `User` to the **actual** node itself
+ * Send a node its **own** NodeInfo → it adopts it and keeps broadcasting it
 
- * It overwrites its own row → changes who it presents itself as
+ * Pre-v2.6.10: even the `id` is taken → the node keeps sending the **wrong id**
 
- * Closed in v2.7.5 (drop NodeInfo where `from == my_node_num`)
+ * v2.6.10 — `user.id` overwritten to match `from` → id locked (name / role still)
+
+ * v2.7.5 — self-NodeInfo dropped entirely → closed
 
 ## Patches and bypasses
 
