@@ -39,16 +39,23 @@ button{font-family:inherit;font-size:12px}
 .btn{background:var(--sel);color:var(--fg);border:none;padding:2px 8px;cursor:pointer}
 .btn:hover{background:var(--purple);color:var(--bg)}
 
-/* --- packet list --- */
-.packet-list{flex:1;overflow:auto}
-.packet{display:flex;gap:8px;align-items:center;padding:3px 10px;cursor:pointer;border-left:2px solid transparent;white-space:nowrap}
+/* --- filter bar --- */
+.filterbar{display:flex;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line)}
+.filt{flex:1;min-width:0;background:var(--bg2);color:var(--fg);border:1px solid var(--line);font-family:inherit;font-size:11px;padding:2px 4px}
+.filt.sm{flex:none;width:40px}
+.filt:focus{outline:none;border-color:var(--purple)}
+
+/* --- packet list (virtualized: fixed row height, position:relative) --- */
+.packet-list{flex:1;overflow:auto;position:relative}
+.packet{display:flex;gap:8px;align-items:center;padding:0 10px;height:22px;box-sizing:border-box;cursor:pointer;border-left:2px solid transparent;white-space:nowrap;overflow:hidden}
 .packet:hover{background:var(--bg2)}
 .packet.sel{background:var(--sel);border-left-color:var(--purple)}
 .packet.sample .pk-dir{opacity:.6}
-.pk-dir{width:22px;font-weight:700}
+.pk-dir{width:22px;font-weight:700;flex:none}
 .dir-RX{color:var(--green)} .dir-TX{color:var(--orange)} .dir-x{color:var(--dim)}
-.pk-len{color:var(--cyan);width:44px}
-.pk-rssi{color:var(--dim);margin-left:auto}
+.pk-node{color:var(--cyan);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pk-type{color:var(--purple);width:80px;flex:none;overflow:hidden}
+.pk-rssi{color:var(--dim);margin-left:auto;flex:none}
 
 /* --- tabs --- */
 .tabbar{display:flex;background:var(--bg2);border-bottom:1px solid var(--line)}

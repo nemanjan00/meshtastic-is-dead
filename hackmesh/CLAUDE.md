@@ -231,13 +231,14 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
 - Web Settings tab (keys/channels + region/modem + reboot/shutdown buttons) —
   schema + client.js ready, tab UI unbuilt. Consider refactoring app.js onto
   client.js so UI and lib share one path.
-- Wire the analyzer's wildcard/keyring decode to the key list (try every key).
-- Sidebar renders only the newest `RENDER_WINDOW` (500) rows and batches ingest;
-  storage is RAM-bounded, render is window-bounded. TRUE scroll-virtualization
-  over the full history (a renderable-protocol virtualList windowing on
-  scrollTop) is the next step to browse deep captures, not just the tail.
-  (Decode is producer/consumer: an effect starts it, render only reads
-  decodeCache — no write-during-read.)
+Packet list (web) — final model: **decode-at-ingest**, full decode stored on the
+packet (`p.dec`), no cache/eviction (~120 MB worst case, fine on target); on key
+change every packet is re-decoded (sub-second at mesh scale). Filters are
+**SELECT DISTINCT** (two presence sets — seen portnums, seen node ids — populated
+on decode; dropdowns render their keys, no counts). A NodeInfo→name registry
+labels nodes. Sidebar is **scroll-virtualized** (fixed row height, one derived
+`filteredView`, windowed by scrollTop → render ~viewport rows, scroll to all
+history). Batched ingest. No write-during-read (producer effects, render reads).
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.
 - SD append-only capture sink (RF+LOG) + replay from SD (bus leg #4).
 - Point Node Blast at a stored channel/key by id instead of raw fields.
