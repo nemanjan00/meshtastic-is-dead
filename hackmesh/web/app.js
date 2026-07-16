@@ -174,20 +174,29 @@ effect(() => {
   seen.nodes = {};
   for (const id of Object.keys(dec)) delete dec[id];
   for (const id of Object.keys(nodes)) delete nodes[id];
-  for (const p of byId.values()) {
+  // Snapshot before the loop: correct by design, not by rAF timing — a packet
+  // arriving mid-loop (its own valid keyGen) won't perturb this iteration.
+  for (const p of Array.from(byId.values())) {
     const d = dissect(p.payload);
     if (d.ok) decodePacket(p, d, k, keyGen);
   }
 });
 
 // --- transport ---------------------------------------------------------------
+// Exponential backoff (1s → 10s cap): a rebooting ESP32-S3 shouldn't face a 1 Hz
+// reconnect storm from a constrained device. Reset on a successful open.
+let reconnectDelay = 1000;
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => (ui.status = "connected");
+  ws.onopen = () => {
+    ui.status = "connected";
+    reconnectDelay = 1000;
+  };
   ws.onclose = () => {
     ui.status = "disconnected";
-    setTimeout(connect, 1000);
+    setTimeout(connect, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 10000);
   };
   ws.onmessage = (e) => {
     if (typeof e.data === "string") return; // typed Envelopes only

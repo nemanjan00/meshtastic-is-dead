@@ -243,7 +243,9 @@ Filters are **SELECT DISTINCT** (`seen` presence sets → dropdowns, no counts).
 top spacer + window share `winFirst()` so rows align with the scrollbar). Batched
 ingest. Reactivity is by construction: producers are effects, the render reads
 tracked state — no version-counter hacks, no side-channel between effects.
-WS auto-reconnects (onclose → retry 1 s). See qrp docs/SHARP-EDGES.md.
+WS auto-reconnects with exponential backoff (1 s → 10 s cap, reset on open) — no
+1 Hz storm at a rebooting ESP32-S3. Key-change re-decode snapshots byId first
+(correct by design, not rAF timing). See qrp docs/SHARP-EDGES.md.
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.
 - SD append-only capture sink (RF+LOG) + replay from SD (bus leg #4).
 - Point Node Blast at a stored channel/key by id instead of raw fields.
