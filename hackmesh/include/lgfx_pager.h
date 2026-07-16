@@ -1,0 +1,61 @@
+#pragma once
+//
+// LovyanGFX driver for the LilyGo T-Pager ST7796, lifted from the meshtastic
+// device-ui LGFX_T_LORA_PAGER config. NOTE the shared SPI bus — every use must
+// hold hm::spiLock() (LoRa/SD share SCK 35/MOSI 34/MISO 33).
+
+#define LGFX_USE_V1
+#include <LovyanGFX.hpp>
+
+class LGFX_Pager : public lgfx::LGFX_Device {
+  lgfx::Panel_ST7796 _panel;
+  lgfx::Bus_SPI _bus;
+  lgfx::Light_PWM _light;
+
+ public:
+  LGFX_Pager() {
+    {
+      auto c = _bus.config();
+      c.spi_host = SPI2_HOST;
+      c.spi_mode = 0;
+      c.freq_write = 75000000;
+      c.freq_read = 16000000;
+      c.spi_3wire = false;
+      c.use_lock = false;
+      c.dma_channel = SPI_DMA_CH_AUTO;
+      c.pin_sclk = 35;
+      c.pin_mosi = 34;
+      c.pin_miso = 33;
+      c.pin_dc = 37;
+      _bus.config(c);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto c = _panel.config();
+      c.pin_cs = 38;
+      c.pin_rst = -1;
+      c.pin_busy = -1;
+      c.panel_width = 480;
+      c.panel_height = 222;
+      c.offset_x = 49;
+      c.offset_y = 0;
+      c.offset_rotation = 3;
+      c.readable = true;
+      c.invert = true;
+      c.rgb_order = false;
+      c.dlen_16bit = false;
+      c.bus_shared = false;
+      _panel.config(c);
+    }
+    {
+      auto c = _light.config();
+      c.pin_bl = 42;
+      c.invert = false;
+      c.freq = 44100;
+      c.pwm_channel = 7;
+      _light.config(c);
+      _panel.setLight(&_light);
+    }
+    setPanel(&_panel);
+  }
+};

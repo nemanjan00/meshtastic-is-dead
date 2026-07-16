@@ -1,0 +1,152 @@
+#include "radio.h"
+
+#include <Arduino.h>
+#include <RadioLib.h>
+
+#include "config.h"
+#include "frame.h"
+#include "gps.h"
+#include "hm_log.h"
+#include "hwlock.h"
+#include "presets.h"
+
+namespace hm {
+
+// --- board pins: placeholders, override per board via build flags ------------
+// (Real values arrive with the concrete board, e.g. LilyGo T-Pager.)
+#ifndef LORA_CS
+#define LORA_CS 18
+#endif
+#ifndef LORA_DIO0
+#define LORA_DIO0 26
+#endif
+#ifndef LORA_RST
+#define LORA_RST 14
+#endif
+#ifndef LORA_DIO1
+#define LORA_DIO1 33
+#endif
+#ifndef LORA_BUSY
+#define LORA_BUSY 32
+#endif
+
+#define LORA_SYNCWORD 0x2b  // Meshtastic sync word
+#define LORA_PREAMBLE 16
+#define LORA_TX_POWER 17
+
+#if defined(HACKMESH_RADIO_LR1121)
+// LilyGo T-Pager: LR1121, DIO1=IRQ, DIO2=BUSY, DIO2/DIO3 handled by the RF
+// switch table + TCXO. Pins/table lifted from the Meshtastic tlora-pager variant.
+static LR1121 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY);
+static const uint32_t rfswitch_dio_pins[] = {
+    RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6, RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC};
+static const Module::RfSwitchMode_t rfswitch_table[] = {
+    {LR11x0::MODE_STBY, {LOW, LOW}},   {LR11x0::MODE_RX, {LOW, HIGH}},
+    {LR11x0::MODE_TX, {HIGH, LOW}},    {LR11x0::MODE_TX_HP, {HIGH, LOW}},
+    {LR11x0::MODE_TX_HF, {LOW, LOW}},  {LR11x0::MODE_GNSS, {LOW, LOW}},
+    {LR11x0::MODE_WIFI, {LOW, LOW}},   END_OF_MODE_TABLE};
+#define LORA_TCXO_V 3.0f
+#define RADIO_NAME "LR1121"
+#elif defined(HACKMESH_RADIO_SX1262)
+// Heltec Wireless Paper V2: SX1262, DIO1=IRQ, DIO2=BUSY, DIO2-as-RF-switch,
+// TCXO 1.8 V. Pins from the meshtastic heltec_wireless_paper variant.
+static SX1262 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY);
+#define LORA_TCXO_V 1.8f
+#define RADIO_NAME "SX1262"
+#else
+static SX1276 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1);
+#define RADIO_NAME "SX1276"
+#endif
+
+static volatile bool rxFlag = false;
+static bool ready = false;
+
+static void IRAM_ATTR onRx() { rxFlag = true; }
+
+bool radioReady() { return ready; }
+
+void radioApplyConfig() {
+  if (!ready) return;
+  const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
+  const float freq = radioFreqMHz(config.region, config.modem);
+  radio.standby();
+  radio.setFrequency(freq);
+  radio.setBandwidth(m.bwKHz);
+  radio.setSpreadingFactor(m.sf);
+  radio.setCodingRate(m.cr);
+  radio.startReceive();
+  logf("radio: %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
+}
+
+void radioBegin() {
+  const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
+  const float freq = radioFreqMHz(config.region, config.modem);
+#if defined(HACKMESH_RADIO_LR1121)
+  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER,
+                       LORA_PREAMBLE, LORA_TCXO_V);
+  if (st == RADIOLIB_ERR_NONE) radio.setRfSwitchTable(rfswitch_dio_pins, rfswitch_table);
+#elif defined(HACKMESH_RADIO_SX1262)
+  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER,
+                       LORA_PREAMBLE, LORA_TCXO_V);
+  if (st == RADIOLIB_ERR_NONE) radio.setDio2AsRfSwitch(true);
+#else
+  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
+#endif
+  if (st != RADIOLIB_ERR_NONE) {
+    logf("radio: begin failed (%d) — no chip? running radio-less", st);
+    ready = false;
+    return;
+  }
+  ready = true;
+  radio.setPacketReceivedAction(onRx);
+  radio.startReceive();
+
+  // Transmit any TX frame published on the bus, verbatim.
+  bus.subscribe([](const Frame &f) {
+    if (f.kind != Frame::RF || f.dir != Frame::TX || !ready) return;
+    xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus (display/SD too)
+    int tst = radio.transmit((uint8_t *)f.payload, f.len);
+    radio.startReceive();
+    xSemaphoreGive(spiLock());
+    if (tst != RADIOLIB_ERR_NONE) logf("radio: tx err %d", tst);
+  });
+
+  logf("radio: " RADIO_NAME " up, %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
+}
+
+void radioLoop() {
+  if (!ready || !rxFlag) return;
+  rxFlag = false;
+
+  uint8_t buf[256];
+  xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus
+  size_t len = radio.getPacketLength();
+  if (len == 0 || len > sizeof(buf)) {
+    radio.startReceive();
+    xSemaphoreGive(spiLock());
+    return;
+  }
+  int st = radio.readData(buf, len);
+  int16_t rssi = (int16_t)radio.getRSSI();
+  float snr = radio.getSNR();
+  radio.startReceive();
+  xSemaphoreGive(spiLock());  // release SPI before publishing to subscribers
+
+  if (st == RADIOLIB_ERR_NONE) {
+    Frame f;
+    f.dir = Frame::RX;
+    f.timestampMs = millis();
+    f.rssi = rssi;
+    f.snr = snr;
+    f.frequency = (uint32_t)(radioFreqMHz(config.region, config.modem) * 1e6f);
+    f.preset = config.modem;
+    GpsFix fix = gpsFix();  // geotag for wardriving (0 if no fix)
+    f.lat = fix.lat;
+    f.lon = fix.lon;
+    f.payload = buf;
+    f.len = len;
+    bus.publish(f);
+  }
+}
+
+}  // namespace hm

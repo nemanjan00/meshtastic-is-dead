@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hackmesh</title>
+<style>
+/*__QRP_CSS__*/
+
+/* --- Dracula palette --- */
+:root{
+  --bg:#282a36; --bg2:#21222c; --panel:#1e1f29; --line:#191a21;
+  --fg:#f8f8f2; --dim:#6272a4; --sel:#44475a;
+  --cyan:#8be9fd; --green:#50fa7b; --orange:#ffb86c; --pink:#ff79c6;
+  --purple:#bd93f9; --red:#ff5555; --yellow:#f1fa8c;
+  --mono:"SFMono-Regular",ui-monospace,"JetBrains Mono","Fira Code",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:13px;line-height:1.45}
+#app{height:100vh;display:flex;flex-direction:column}
+button{font-family:inherit;font-size:12px}
+
+/* --- topbar --- */
+.topbar{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.brand{color:var(--purple);font-weight:700;letter-spacing:.5px}
+.tagline{color:var(--dim)}
+.link{margin-left:auto;font-size:12px}
+.link-connected{color:var(--green)}
+.link-connecting{color:var(--yellow)}
+.link-disconnected{color:var(--red)}
+
+/* --- layout --- */
+.layout{flex:1;display:flex;min-height:0}
+.sidebar{width:240px;flex:none;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+
+.pane-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;color:var(--dim);border-bottom:1px solid var(--line);text-transform:uppercase;font-size:11px;letter-spacing:.5px}
+.btn{background:var(--sel);color:var(--fg);border:none;padding:2px 8px;cursor:pointer}
+.btn:hover{background:var(--purple);color:var(--bg)}
+
+/* --- packet list --- */
+.packet-list{flex:1;overflow:auto}
+.packet{display:flex;gap:8px;align-items:center;padding:3px 10px;cursor:pointer;border-left:2px solid transparent;white-space:nowrap}
+.packet:hover{background:var(--bg2)}
+.packet.sel{background:var(--sel);border-left-color:var(--purple)}
+.packet.sample .pk-dir{opacity:.6}
+.pk-dir{width:22px;font-weight:700}
+.dir-RX{color:var(--green)} .dir-TX{color:var(--orange)} .dir-x{color:var(--dim)}
+.pk-len{color:var(--cyan);width:44px}
+.pk-rssi{color:var(--dim);margin-left:auto}
+
+/* --- tabs --- */
+.tabbar{display:flex;background:var(--bg2);border-bottom:1px solid var(--line)}
+.tab{background:transparent;color:var(--dim);border:none;border-right:1px solid var(--line);padding:6px 14px;cursor:pointer}
+.tab:hover{color:var(--fg)}
+.tab.active{color:var(--fg);background:var(--bg);border-bottom:2px solid var(--purple)}
+.tabbody{flex:1;overflow:auto;padding:12px}
+
+/* --- analyzer --- */
+.section-title{color:var(--pink);font-size:11px;letter-spacing:1px;margin:14px 0 6px;border-bottom:1px solid var(--line);padding-bottom:3px}
+.section-title:first-child{margin-top:0}
+.empty,.todo{color:var(--dim)}
+.todo{margin-top:10px}
+.warn{color:var(--red)}
+
+.hexdump{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;line-height:1.8}
+.hx{padding:0 2px;border-radius:2px;color:var(--dim)}
+.hx-pay{color:var(--sel)}
+.hx-f0{background:rgba(139,233,253,.18);color:var(--cyan)}
+.hx-f1{background:rgba(80,250,123,.18);color:var(--green)}
+.hx-f2{background:rgba(255,184,108,.18);color:var(--orange)}
+.hx-f3{background:rgba(255,121,198,.18);color:var(--pink)}
+.hx-f4{background:rgba(189,147,249,.18);color:var(--purple)}
+.hx-f5{background:rgba(241,250,140,.18);color:var(--yellow)}
+
+.fields{border-collapse:collapse;width:100%;max-width:560px}
+.fields td{padding:2px 8px;border-bottom:1px solid var(--line)}
+.f-off{color:var(--dim);width:64px}
+.f-name{width:120px}
+.f-val{color:var(--fg)}
+.f-f0 .f-name{color:var(--cyan)} .f-f1 .f-name{color:var(--green)} .f-f2 .f-name{color:var(--orange)}
+.f-f3 .f-name{color:var(--pink)} .f-f4 .f-name{color:var(--purple)} .f-f5 .f-name{color:var(--yellow)}
+.bitrow td{border-bottom:none;padding-top:0;padding-bottom:0}
+.bitrow .f-name,.bitrow .f-off{color:var(--dim)}
+.enc{color:var(--dim);margin-top:8px}
+.enc-hex{color:var(--red);word-break:break-all;margin-top:2px}
+
+/* --- json tree --- */
+.j-node{padding-left:0}
+.j-children{padding-left:16px;border-left:1px solid var(--line)}
+.j-row{white-space:nowrap}
+.j-toggle{cursor:pointer;color:var(--dim)}
+.j-key{color:var(--cyan)}
+.j-str{color:var(--yellow)}
+.j-num{color:var(--purple)}
+.j-null{color:var(--red)}
+.j-bytes{color:var(--orange);word-break:break-all;white-space:normal}
+.j-brace,.j-fold{color:var(--dim)}
+
+/* --- meshtastic data --- */
+.keyrow{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.keylbl{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.keyin{background:var(--bg2);color:var(--fg);border:1px solid var(--line);padding:2px 6px;font-family:inherit;font-size:12px;width:240px}
+.keyin:focus{outline:none;border-color:var(--purple)}
+.dim{color:var(--dim)}
+.badge{display:inline-block;font-size:10px;letter-spacing:.5px;padding:1px 6px;margin-bottom:6px;text-transform:uppercase}
+.badge-schema{background:rgba(80,250,123,.15);color:var(--green)}
+.badge-raw{background:rgba(255,184,108,.15);color:var(--orange)}
+
+/* --- node blast --- */
+.blast-names{width:100%;background:var(--bg2);color:var(--fg);border:1px solid var(--line);font-family:inherit;font-size:12px;padding:6px;resize:vertical}
+.blast-names:focus{outline:none;border-color:var(--purple)}
+.blast-row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.blast-in{background:var(--bg2);color:var(--fg);border:1px solid var(--line);padding:2px 6px;font-family:inherit;font-size:12px}
+.blast-in.sm{width:96px}
+.btn.go.on{background:var(--green);color:var(--bg)}
+.blast-stat{color:var(--dim)}
+.blast-stat.on{color:var(--green)}
+
+/* --- log --- */
+.logview pre{margin:0;white-space:pre-wrap;color:var(--green)}
+
+/* --- responsive: stack sidebar above main on narrow screens (phones) --- */
+@media (max-width:640px){
+  .layout{flex-direction:column}
+  .sidebar{width:100%;max-height:38vh;border-right:none;border-bottom:1px solid var(--line)}
+  .blast-in,.keyin{width:100%}
+  .blast-row{gap:6px}
+  .fields{max-width:100%}
+  .hexdump{gap:2px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+/*__APP_JS__*/
+</script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package hackmesh;
+
+// Direction of a frame on the packet bus.
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_RX = 1;  // received off the air
+  DIRECTION_TX = 2;  // transmitted (or queued to transmit)
+}
+
+// A single raw RF frame on the bus, streamed over the WebSocket in both
+// directions.
+//
+// `payload` is the COMPLETE, OPAQUE PHY payload. hackmesh imposes no structure
+// on it: no node identity, no reserved fields, no validation. The packet
+// generator owns every bit; the radio transmits it verbatim. Everything else
+// here is observed radio metadata, meaningful for RX and best-effort for TX.
+message Frame {
+  Direction direction = 1;
+  uint32 timestamp_ms = 2;  // device millis() when seen/sent
+  bytes payload = 3;        // raw bytes, entirely up for grabs
+  sint32 rssi = 4;          // dBm (RX)
+  float snr = 5;            // dB (RX)
+  uint32 frequency = 6;     // Hz
+  uint32 preset = 7;        // modem index this frame used
+  float lat = 8;            // receiver location at capture (wardriving), 0 = no fix
+  float lon = 9;
+}
+
+// Settings — two knobs. Indices into the region / modem tables.
+message Config {
+  uint32 region = 1;
+  uint32 modem = 2;
+}
+
+// A named key (PSK). Decryption tries EVERY key against EVERY message — no
+// clever matching, we have CPU to spare.
+message Key {
+  uint32 id = 1;
+  string name = 2;
+  bytes psk = 3;  // 0/1/16/32 bytes
+}
+
+message Keys {
+  repeated Key keys = 1;
+}
+
+// A channel references a key by id; `hash` is the header byte (a label/hint,
+// not used to gate decryption).
+message Channel {
+  string name = 1;
+  uint32 hash = 2;
+  uint32 key_id = 3;
+}
+
+message Channels {
+  repeated Channel channels = 1;
+}
+
+// --- our own tiny, wire-compatible mirrors of the meshtastic messages we craft.
+// Field numbers match the meshtastic wire format so real nodes parse them; we
+// deliberately do NOT pull in the bloated upstream schema.
+message MeshUser {
+  string id = 1;
+  string long_name = 2;
+  string short_name = 3;
+  bytes macaddr = 4;    // 6 bytes — the poisoning lever (foreign MAC ≠ victim's)
+  uint32 hw_model = 5;  // HardwareModel enum
+}
+
+message MeshData {
+  uint32 portnum = 1;  // 4 = NODEINFO_APP
+  bytes payload = 2;
+}
+
+// node-blast command — the REST body (protobuf, not JSON). Cycles through a
+// customizable list of node names; each name gets a stable spoofed id (from +
+// index) so the mesh sees them as distinct nodes.
+message NodeBlast {
+  repeated string names = 1;  // long_names to cycle (e.g. rickroll lyrics)
+  string short_name = 2;
+  uint32 from = 3;            // base source node id (0 = random)
+  int32 count = 4;           // total frames, 0 = continuous
+  uint32 interval_ms = 5;
+  bool stop = 6;
+  bytes key = 7;             // channel PSK (raw: empty/1/16/32 bytes; empty=default)
+  uint32 channel = 8;        // channel hash byte for the header (0 => 0x08)
+}
+
+// Actual logs — first-class, typed, not loose text frames.
+enum LogLevel {
+  LOG_INFO = 0;
+  LOG_WARN = 1;
+  LOG_ERROR = 2;
+}
+message Log {
+  uint32 timestamp_ms = 1;  // device millis (ordering)
+  LogLevel level = 2;
+  string text = 3;
+  uint32 epoch = 4;         // real wall-clock (from RTC), 0 if unset
+}
+
+// WebSocket transport — every message is a typed Envelope (the "packet type on
+// socket"). No untyped text frames, no JSON. Dispatch on the oneof tag.
+message Envelope {
+  oneof msg {
+    Frame frame = 1;
+    Config config = 2;
+    Log log = 3;
+    Channels channels = 4;
+    Keys keys = 5;
+  }
+}

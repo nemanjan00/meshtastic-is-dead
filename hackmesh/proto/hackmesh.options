@@ -1,0 +1,16 @@
+# nanopb field options — static allocation, no heap, bounded (no overflow).
+hackmesh.Frame.payload max_size:256
+hackmesh.MeshUser.id max_size:16
+hackmesh.MeshUser.long_name max_size:40
+hackmesh.MeshUser.short_name max_size:8
+hackmesh.MeshUser.macaddr max_size:6
+hackmesh.MeshData.payload max_size:256
+hackmesh.NodeBlast.names max_count:64 max_size:40
+hackmesh.NodeBlast.short_name max_size:8
+hackmesh.NodeBlast.key max_size:32
+hackmesh.Log.text max_size:160
+hackmesh.Key.name max_size:16
+hackmesh.Key.psk max_size:32
+hackmesh.Keys.keys max_count:16
+hackmesh.Channel.name max_size:16
+hackmesh.Channels.channels max_count:16

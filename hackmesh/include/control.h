@@ -1,0 +1,40 @@
+#pragma once
+//
+// Control plane — commands from the web (AsyncTCP task) and the on-screen UI
+// (ui task) funnel here and execute on the loop task. Kept OFF the bus so
+// commands are never captured/replayed. Optional per-call reply (semaphore +
+// caller buffer) gives synchronous RPC where needed; setters are
+// fire-and-forget.
+
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
+
+namespace hm {
+
+// The one command set. Every front-end (serial / web / display) can issue any
+// of these — serial carries them generically (type-3 frame + CmdType), web via
+// an endpoint each, display via a menu. Add a feature = add a CmdType + a
+// dispatch case; all three transports then reach it.
+enum CmdType : uint8_t {
+  CMD_SET_CONFIG, CMD_TX_FRAME, CMD_NODEBLAST, CMD_SET_CHANNELS, CMD_SET_KEYS,
+  CMD_REBOOT, CMD_SHUTDOWN
+};
+
+struct Command {
+  CmdType type;
+  uint8_t *data = nullptr;   // heap request body; the consumer frees it
+  uint16_t len = 0;
+  uint8_t *resp = nullptr;   // caller-owned reply buffer (not freed here)
+  uint16_t respCap = 0;
+  uint16_t *respLen = nullptr;
+  SemaphoreHandle_t done = nullptr;  // null = fire-and-forget
+};
+
+void controlBegin();
+bool controlPost(const Command &c);                                   // enqueue by value
+bool controlPostBody(CmdType type, const uint8_t *body, uint16_t len);  // heap-copy, fire-and-forget
+bool controlReceive(Command *out, uint32_t toMs);                     // loop drains
+
+}  // namespace hm

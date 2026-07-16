@@ -1,0 +1,5 @@
+# hackmesh T-Pager — 16 MB, no OTA. Single factory app + large data partition.
+# Name,     Type, SubType,  Offset,    Size
+nvs,        data, nvs,      0x9000,    0x5000
+factory,    app,  factory,  0x10000,   0x400000
+storage,    data, spiffs,   0x410000,  0xBF0000

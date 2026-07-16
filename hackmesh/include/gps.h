@@ -1,0 +1,21 @@
+#pragma once
+//
+// GPS (u-blox MIA-M10Q, UART). Minimal NMEA parse for a lat/lon fix used to
+// geotag captured frames (wardriving). Safe with no module (no fix → valid
+// stays false, lat/lon 0).
+
+#include <Arduino.h>
+
+namespace hm {
+
+struct GpsFix {
+  bool valid = false;
+  float lat = 0.0f;
+  float lon = 0.0f;
+};
+
+void gpsBegin();
+void gpsLoop();      // call from loop(): drain UART, parse
+GpsFix gpsFix();
+
+}  // namespace hm

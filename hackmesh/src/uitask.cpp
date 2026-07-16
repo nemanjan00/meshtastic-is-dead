@@ -1,0 +1,114 @@
+#include "uitask.h"
+
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/ringbuf.h>
+#include <freertos/task.h>
+#include <string.h>
+
+#include "eink_log.h"
+#include "hm_log.h"
+#include "screen.h"
+
+namespace hm {
+
+// Compact wire header for the IN ring (one item per bus event, copied).
+struct __attribute__((packed)) WireHdr {
+  uint8_t kind;
+  uint8_t dir;
+  int16_t rssi;
+  float snr;
+  uint32_t freq;
+  uint8_t preset;
+  uint8_t level;
+  uint32_t ts;
+  uint16_t len;
+};
+
+static RingbufHandle_t inRing;
+
+// Bus subscriber (runs under the bus lock, on the publisher's task): copy the
+// event into the UI's ring. Non-blocking — drop if the UI is behind.
+static void onBusEvent(const Frame &f) {
+  if (!(f.kind == Frame::RF || f.kind == Frame::LOG)) return;  // UI shows these
+  uint8_t tmp[sizeof(WireHdr) + 256];
+  WireHdr *h = (WireHdr *)tmp;
+  h->kind = f.kind;
+  h->dir = f.dir;
+  h->rssi = f.rssi;
+  h->snr = f.snr;
+  h->freq = f.frequency;
+  h->preset = f.preset;
+  h->level = f.level;
+  h->ts = f.timestampMs;
+  size_t n = f.len < 256 ? f.len : 256;
+  h->len = n;
+  if (n && f.payload) memcpy(tmp + sizeof(WireHdr), f.payload, n);
+  xRingbufferSend(inRing, tmp, sizeof(WireHdr) + n, 0);
+}
+
+static void uiTask(void *) {
+#ifdef HAS_SCREEN
+  screenBegin();
+#endif
+#ifdef HAS_EINK
+  einkBegin();  // core-0 workload: visible dual-core proof on the Heltec e-ink
+#endif
+  // No blocking RPC: the UI never *asks* for state. Config/keys/channels arrive
+  // as bus events on the ring (snapshot-on-change) and are cached here; the UI
+  // only ever POSTs commands. Same contract as the web front-end.
+
+  uint32_t frames = 0, logs = 0, last = 0;
+  for (;;) {
+    size_t len = 0;
+    // Short wait so the display stays responsive.
+    void *item = xRingbufferReceive(inRing, &len, pdMS_TO_TICKS(5));
+    if (item) {
+      if (len >= sizeof(WireHdr)) {
+        WireHdr *h = (WireHdr *)item;
+        const uint8_t *payload = (const uint8_t *)item + sizeof(WireHdr);
+        bool isLog = h->kind == Frame::LOG;
+        if (isLog) logs++; else frames++;
+        // Build one text line, feed whichever display is compiled.
+        char line[81];
+        if (isLog) {
+          size_t n = h->len < sizeof(line) - 1 ? h->len : sizeof(line) - 1;
+          memcpy(line, payload, n);
+          line[n] = 0;
+        } else {
+          snprintf(line, sizeof(line), "%s %uB %ddBm", h->dir == Frame::TX ? "TX" : "RX",
+                   (unsigned)h->len, (int)h->rssi);
+        }
+        (void)line;
+#ifdef HAS_SCREEN
+        screenPush(isLog ? 1 : 0, line);
+#endif
+#ifdef HAS_EINK
+        einkPush(line);
+#endif
+      }
+      vRingbufferReturnItem(inRing, item);
+    }
+#ifdef HAS_SCREEN
+    screenService();
+#endif
+#ifdef HAS_EINK
+    einkService();
+#endif
+    uint32_t now = millis();
+    if (now - last > 5000) {
+      last = now;
+      logf("ui: ring rx frames=%u logs=%u", (unsigned)frames, (unsigned)logs);
+    }
+  }
+}
+
+void uiBegin(PacketBus &bus) {
+  inRing = xRingbufferCreate(8192, RINGBUF_TYPE_NOSPLIT);
+  bus.subscribe(onBusEvent);
+  // Pin to core 0 (Arduino loop() runs on core 1): LVGL rendering runs in
+  // parallel with radio/protocol work. Bigger stack for LVGL.
+  xTaskCreatePinnedToCore(uiTask, "ui", 8192, nullptr, 1, nullptr, 0);
+}
+
+}  // namespace hm
