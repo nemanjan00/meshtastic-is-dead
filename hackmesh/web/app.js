@@ -4,7 +4,7 @@
 // streaming packets, and a main area of tool tabs. First tool: the packet
 // analyzer — Kaitai-style RF-wrapper dissection + a JSON-tree protobuf viewer.
 
-import { state, el, mount, when, list } from "@nemanjan00/qrp";
+import { state, el, mount, when, list, effect } from "@nemanjan00/qrp";
 import { dissect } from "./src/rfwrapper.js";
 import { jsonTree } from "./src/jsontree.js";
 import { hexView } from "./src/hexview.js";
@@ -31,18 +31,24 @@ const ui = state({
 // is schema-decoded (named fields); on failure we fall back to the schema-less
 // raw decoder, then to bytes. Encrypted frames we can't decode still keep their
 // fully-dissected header — nothing is dropped.
+// Decode results, keyed `${packetId}:${channelKey}`. WRITTEN only by the async
+// decoder, READ only by the render (dataView). `started` is a plain (untracked)
+// set guarding in-flight/done decodes — so nothing writes a tracked key during
+// the render that reads it (SHARP-EDGES: no write-during-read).
 const decodeCache = state({});
+const started = new Set();
 
-export function ensureDecode(p, d) {
-  if (!d.ok) return { status: "nohdr" };
-  const ck = `${p.id}:${ui.key}`;
-  if (decodeCache[ck]) return decodeCache[ck];
-
-  decodeCache[ck] = { status: "pending" };
+function startDecode(p, ck, key) {
+  started.add(ck);
+  const d = dissect(p.payload);
+  if (!d.ok) {
+    decodeCache[ck] = { status: "error", error: d.reason || "no header" };
+    return;
+  }
   const hdr = Object.fromEntries(d.header.map((f) => [f.name, f.value]));
   (async () => {
     try {
-      const plain = await decrypt(d.encrypted, { id: hdr.id, from: hdr.from }, ui.key);
+      const plain = await decrypt(d.encrypted, { id: hdr.id, from: hdr.from }, key);
       let data;
       let mode;
       try {
@@ -62,17 +68,62 @@ export function ensureDecode(p, d) {
       decodeCache[ck] = { status: "error", error: String(e) };
     }
   })();
-  return decodeCache[ck];
+}
+
+// id -> packet, so selected() is O(1) and reacts only to selectedId (not to the
+// packets array churning on every frame). No cap: packets are tiny and list()
+// reconciles keyed, so history can grow.
+const byId = new Map();
+
+// The sidebar renders only the newest RENDER_WINDOW rows — render cost is bounded
+// by this, NOT by capture depth. Storage (byId + ui.packets) is RAM-bounded;
+// the list() source is a small tail slice, never a full-array reverse-copy.
+// (True scroll-through-all-history virtualization — a renderable-protocol
+// virtualList windowing on scrollTop — is the next step; this bounds the hot
+// path today.)
+const RENDER_WINDOW = 500;
+
+// Batch ingest: a burst of frames (replay, serial flood) becomes ONE reassign +
+// ONE render instead of one per packet. byId + selection update immediately so
+// the analyzer sees a just-selected packet before the flush.
+let inbox = [];
+let flushScheduled = false;
+function scheduleFlush() {
+  if (flushScheduled) return;
+  flushScheduled = true;
+  const run = () => {
+    flushScheduled = false;
+    if (!inbox.length) return;
+    ui.packets = ui.packets.concat(inbox); // one O(n) copy per frame, not per packet
+    inbox = [];
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  else queueMicrotask(run);
 }
 
 export function addFrame(frame, meta) {
   const p = { id: ++seq, ...frame, ...(meta || {}) };
-  ui.packets = [...ui.packets.slice(-499), p];
+  byId.set(p.id, p);
+  inbox.push(p);
   if (ui.selectedId === null) ui.selectedId = p.id;
+  scheduleFlush();
   return p;
 }
 
-const selected = () => ui.packets.find((p) => p.id === ui.selectedId) || null;
+const selected = () => byId.get(ui.selectedId) || null;
+
+// Producer: start a decode when the selection or key changes — OUTSIDE any
+// render region. Reads reactive selectedId/key + the untracked Map; the render
+// only reads decodeCache.
+effect(() => {
+  const id = ui.selectedId;
+  const key = ui.key;
+  if (id == null) return;
+  const p = byId.get(id);
+  if (!p) return;
+  const ck = `${id}:${key}`;
+  if (!started.has(ck)) startDecode(p, ck, key);
+});
 
 export { ui };
 export { Envelope, NodeBlast } from "./src/meshschema.js"; // re-export for headless tests
@@ -137,7 +188,7 @@ function sidebar() {
       "div",
       { class: "packet-list" },
       list(
-        () => [...ui.packets].reverse(),
+        () => ui.packets.slice(-RENDER_WINDOW).reverse(), // O(window), newest first
         (p) => p.id,
         (p) =>
           el(
@@ -217,9 +268,9 @@ function analyzerTab() {
 // The decrypted + decoded Meshtastic Data (schema-named), with graceful
 // fallback to the schema-less tree, then raw bytes.
 function dataView(p, d) {
-  const dec = ensureDecode(p, d);
-  if (dec.status === "nohdr") return el("p", { class: "warn" }, "no header to decrypt");
-  if (dec.status === "pending") return el("p", { class: "dim" }, "decrypting…");
+  if (!d.ok) return el("p", { class: "warn" }, "no header to decrypt");
+  const dec = decodeCache[`${p.id}:${ui.key}`];  // read-only; the effect produces it
+  if (!dec) return el("p", { class: "dim" }, "decrypting…");
   if (dec.status === "error") return el("p", { class: "warn" }, dec.error);
   if (dec.mode === "bytes" || !dec.data)
     return el("div", {}, [

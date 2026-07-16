@@ -232,6 +232,12 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
   schema + client.js ready, tab UI unbuilt. Consider refactoring app.js onto
   client.js so UI and lib share one path.
 - Wire the analyzer's wildcard/keyring decode to the key list (try every key).
+- Sidebar renders only the newest `RENDER_WINDOW` (500) rows and batches ingest;
+  storage is RAM-bounded, render is window-bounded. TRUE scroll-virtualization
+  over the full history (a renderable-protocol virtualList windowing on
+  scrollTop) is the next step to browse deep captures, not just the tail.
+  (Decode is producer/consumer: an effect starts it, render only reads
+  decodeCache — no write-during-read.)
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.
 - SD append-only capture sink (RF+LOG) + replay from SD (bus leg #4).
 - Point Node Blast at a stored channel/key by id instead of raw fields.
