@@ -231,14 +231,19 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
 - Web Settings tab (keys/channels + region/modem + reboot/shutdown buttons) —
   schema + client.js ready, tab UI unbuilt. Consider refactoring app.js onto
   client.js so UI and lib share one path.
-Packet list (web) — final model: **decode-at-ingest**, full decode stored on the
-packet (`p.dec`), no cache/eviction (~120 MB worst case, fine on target); on key
-change every packet is re-decoded (sub-second at mesh scale). Filters are
-**SELECT DISTINCT** (two presence sets — seen portnums, seen node ids — populated
-on decode; dropdowns render their keys, no counts). A NodeInfo→name registry
-labels nodes. Sidebar is **scroll-virtualized** (fixed row height, one derived
-`filteredView`, windowed by scrollTop → render ~viewport rows, scroll to all
-history). Batched ingest. No write-during-read (producer effects, render reads).
+Packet list (web) — final model: **decode-at-ingest**, full decode kept in
+**tracked state** (`dec` keyed by id — NOT plain fields; qrp doesn't track
+Map/Set or post-assign mutation, so reads must go through the proxy). No
+cache/eviction (~120 MB worst case, fine on target). **keyGen token**: on key
+change every packet re-decodes; stale-key async decodes bail before writing, so
+the sweep workflow can't stripe the distinct sets with mixed-key results.
+Filters are **SELECT DISTINCT** (`seen` presence sets → dropdowns, no counts).
+`nodes` (tracked) is the NodeInfo→name registry. Sidebar is **scroll-virtualized**
+(fixed row height, one derived pass → tracked `view.list`, windowed by scrollTop;
+top spacer + window share `winFirst()` so rows align with the scrollbar). Batched
+ingest. Reactivity is by construction: producers are effects, the render reads
+tracked state — no version-counter hacks, no side-channel between effects.
+WS auto-reconnects (onclose → retry 1 s). See qrp docs/SHARP-EDGES.md.
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.
 - SD append-only capture sink (RF+LOG) + replay from SD (bus leg #4).
 - Point Node Blast at a stored channel/key by id instead of raw fields.

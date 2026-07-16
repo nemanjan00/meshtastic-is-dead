@@ -1,14 +1,18 @@
 // hackmesh dashboard — Meshtastic multitool.
 //
-// Layout: topbar, a left sidebar of live streaming packets (filterable +
-// scroll-virtualized), and a main area of tool tabs. Packet analyzer first.
-//
-// Data flow: decode-at-ingest. Each arriving frame is dissected (header) and
-// decoded (decrypt+protobuf) once; the result (hdr, portnum, decoded) is stored
-// ON the packet, and NodeInfo populates a node-name registry. Filtering is a
-// SINGLE derived pass (one effect → filteredView), never per-row. The sidebar
-// windows filteredView by scrollTop (true virtualization): render ~viewport
-// rows, scroll to all of history.
+// Data flow (reactivity correct by construction, not convention):
+//   * Decode at ingest. Each frame is dissected (header, plain immutable) and
+//     decoded; the decode result lives in TRACKED state (`dec` keyed by id), so
+//     any read (rows, analyzer, filter) subscribes naturally — no version-counter
+//     hacks. NodeInfo populates a tracked `nodes` registry.
+//   * Filtering is ONE derived pass writing the tracked `view.list`, which the
+//     list() source reads directly. Distinct value sets (`seen`) drive dropdowns
+//     (SELECT DISTINCT, not counts).
+//   * Sidebar is scroll-virtualized: window `view.list` by scrollTop over
+//     fixed-height rows (top/bottom spacers share the same offset as the window).
+//   * Key change bumps a keyGen token and re-derives every packet; stale-key
+//     async decodes bail before writing, so the sweep workflow can't stripe the
+//     sets with mixed-key results.
 
 import { state, el, mount, when, list, effect } from "@nemanjan00/qrp";
 import { dissect } from "./src/rfwrapper.js";
@@ -21,6 +25,7 @@ import nodeBlastTool from "../tools/node_blast/ui.js";
 
 const DIR = { 1: "RX", 2: "TX" };
 const ROW_H = 22; // fixed row height — the virtual list depends on it
+const OVERSCAN = 4; // rows rendered above/below the viewport
 let seq = 0;
 
 const ui = state({
@@ -32,63 +37,68 @@ const ui = state({
   region: null,
   modem: null,
   logs: [],
-  // filters (single derived pass, not per-row)
   filterFrom: "",
   filterChannel: "",
-  filterType: "", // portnum substring (needs decode)
-  filterQ: "", // free text over from/to hex + node name
-  viewCount: 0, // size of filteredView (reactive signal it changed)
-  decodeVersion: 0, // bumped when decodes land / new packets flush
+  filterType: "",
+  filterQ: "",
 });
 
-const byId = new Map(); // id -> packet (O(1) selection, no array scan)
-const nodes = new Map(); // fromId -> { long, short } from NodeInfo (name registry)
+// Tracked decode results — reads subscribe, writes notify. No decodeVersion.
+const dec = state({}); // id -> { mode, data?, plain? }  (full decode; stored, not cached)
+const nodes = state({}); // fromId -> { long, short }  (name registry from NodeInfo)
+const seen = state({ portnums: {}, nodes: {} }); // distinct value sets for dropdowns
+const view = state({ list: [] }); // the filtered, newest-first view the list renders
+const byId = new Map(); // id -> packet (O(1) selection)
 
-// Distinct value sets seen decode under the current key — SELECT DISTINCT, not
-// GROUP BY COUNT. Presence maps; the filter dropdowns render from their keys.
-// Reassigned only on first sighting of a value (bounded number of reassigns).
-const seen = state({ portnums: {}, nodes: {} });
+let keyGen = 0; // bumped on key change; async decodes bail if theirs is stale
 
 const hv = (d, name) => {
   const f = d.header.find((x) => x.name === name);
   return f ? f.value : 0;
 };
-
 const nodeIdStr = (id) => "!" + (id >>> 0).toString(16).padStart(8, "0");
+const nodeLabel = (id) => {
+  const n = nodes[id >>> 0];
+  return n ? n.short || n.long : nodeIdStr(id);
+};
+const nodeName = (nid) => {
+  const n = nodes[parseInt(nid.slice(1), 16) >>> 0];
+  return n ? `${n.short || n.long} ${nid}` : nid;
+};
 
-// Decode a packet and store EVERYTHING on it — full decode included (p.dec).
-// No cache, no eviction, no key-staleness: the decode is just a field. Worst
-// case ~120 MB of packets, fine on target. Also populate the distinct value
-// sets + name registry. Undecodable-under-key contributes nothing to the sets.
-async function decodePacket(p, d, key) {
+// Decode a packet under `key`; write the full result into tracked `dec`, plus the
+// distinct sets + name registry. `gen` guards against stale-key writes when the
+// key is swept faster than decrypts resolve.
+async function decodePacket(p, d, key, gen) {
+  let result;
   try {
     const plain = await decrypt(d.encrypted, { id: hv(d, "id"), from: hv(d, "from") }, key);
+    if (gen !== keyGen) return; // a newer key won — drop this result entirely
     try {
-      p.dec = { mode: "schema", data: decodeData(plain) };
+      result = { mode: "schema", data: decodeData(plain) };
     } catch {
       try {
-        p.dec = { mode: "raw", data: decodeRaw(plain) };
+        result = { mode: "raw", data: decodeRaw(plain) };
       } catch {
-        p.dec = { mode: "bytes", plain };
+        result = { mode: "bytes", plain };
       }
     }
-    const pn = p.dec.data && typeof p.dec.data.portnum === "string" ? p.dec.data.portnum : null;
-    p.portnum = pn;
-    if (pn) {
-      if (!seen.portnums[pn]) seen.portnums = { ...seen.portnums, [pn]: 1 };
-      if (pn === "NODEINFO_APP" && p.dec.data.payload && p.dec.data.payload.long_name)
-        nodes.set(hv(d, "from") >>> 0, { long: p.dec.data.payload.long_name, short: p.dec.data.payload.short_name });
-    }
-    const nid = nodeIdStr(hv(d, "from"));
-    if (!seen.nodes[nid]) seen.nodes = { ...seen.nodes, [nid]: 1 };
   } catch {
-    p.dec = { mode: "enc" }; // no matching key
-    p.portnum = null;
+    if (gen !== keyGen) return;
+    result = { mode: "enc" }; // no matching key
   }
-  scheduleFlush();
+  dec[p.id] = result;
+  const pn = result.data && typeof result.data.portnum === "string" ? result.data.portnum : null;
+  if (pn) {
+    if (!seen.portnums[pn]) seen.portnums = { ...seen.portnums, [pn]: 1 };
+    if (pn === "NODEINFO_APP" && result.data.payload && result.data.payload.long_name)
+      nodes[hv(d, "from") >>> 0] = { long: result.data.payload.long_name, short: result.data.payload.short_name };
+  }
+  const nid = nodeIdStr(hv(d, "from"));
+  if (!seen.nodes[nid]) seen.nodes = { ...seen.nodes, [nid]: 1 };
 }
 
-// Batch ingest: a burst becomes one reassign + one bump, not one per packet.
+// Batch ingest: a burst is one array reassign, not one per packet.
 let inbox = [];
 let flushScheduled = false;
 function scheduleFlush() {
@@ -96,18 +106,16 @@ function scheduleFlush() {
   flushScheduled = true;
   const run = () => {
     flushScheduled = false;
-    if (inbox.length) {
-      ui.packets = ui.packets.concat(inbox);
-      inbox = [];
-    }
-    ui.decodeVersion++;
+    if (!inbox.length) return;
+    ui.packets = ui.packets.concat(inbox);
+    inbox = [];
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
   else queueMicrotask(run);
 }
 
 export function addFrame(frame, meta) {
-  const p = { id: ++seq, ...frame, ...(meta || {}), portnum: null };
+  const p = { id: ++seq, ...frame, ...(meta || {}) };
   byId.set(p.id, p);
   const d = dissect(p.payload);
   p.hdr = d.ok
@@ -116,33 +124,23 @@ export function addFrame(frame, meta) {
   inbox.push(p);
   if (ui.selectedId === null) ui.selectedId = p.id;
   scheduleFlush();
-  if (d.ok) decodePacket(p, d, ui.key); // full decode stored on p; d not stored
+  if (d.ok) decodePacket(p, d, ui.key, keyGen);
   return p;
 }
 
 const selected = () => byId.get(ui.selectedId) || null;
-const nodeLabel = (id) => {
-  const n = nodes.get(id >>> 0);
-  return n ? n.short || n.long : nodeIdStr(id);
-};
-const nodeName = (nid) => {
-  const n = nodes.get(parseInt(nid.slice(1), 16) >>> 0);
-  return n ? `${n.short || n.long} ${nid}` : nid;
-};
+const portnumOf = (p) => (dec[p.id] ? dec[p.id].data && dec[p.id].data.portnum : undefined);
 
 export { ui };
 export { Envelope, NodeBlast } from "./src/meshschema.js"; // re-export for headless tests
 
-// --- filtering: ONE derived pass -> filteredView (newest-first) ---------------
-let filteredView = [];
+// --- filtering: ONE derived pass -> tracked view.list (newest-first) ----------
 effect(() => {
   const pkts = ui.packets;
   const from = ui.filterFrom.trim();
   const ch = ui.filterChannel.trim();
   const type = ui.filterType.trim().toLowerCase();
   const q = ui.filterQ.trim().toLowerCase();
-  const dv = ui.decodeVersion; // dep: re-filter as decodes land
-  void dv;
   const wf = from ? parseInt(from.replace(/^!/, ""), 16) >>> 0 : null;
   const wc = ch !== "" ? parseInt(ch) : null;
   const out = [];
@@ -151,31 +149,34 @@ effect(() => {
     const h = p.hdr;
     if (wf !== null && (!h.ok || (h.from >>> 0) !== wf)) continue;
     if (wc !== null && !Number.isNaN(wc) && (!h.ok || (h.channel | 0) !== wc)) continue;
-    if (type && !(p.portnum || "").toLowerCase().includes(type)) continue;
+    if (type) {
+      const pn = portnumOf(p); // reads tracked dec[id] -> re-filters when decode lands
+      if (!(pn || "").toLowerCase().includes(type)) continue;
+    }
     if (q) {
       const s = h.ok ? (h.from >>> 0).toString(16) + " " + (h.to >>> 0).toString(16) : "";
-      const nn = h.ok ? (nodes.get(h.from >>> 0)?.long || "").toLowerCase() : "";
+      const nn = h.ok ? (nodes[h.from >>> 0]?.long || "").toLowerCase() : "";
       if (!s.includes(q) && !nn.includes(q)) continue;
     }
     out.push(p);
   }
-  filteredView = out;
-  ui.viewCount = out.length;
+  view.list = out;
 });
 
-// Key change ⇒ re-derive every packet's fields under the new key (sub-second at
-// mesh scale). Clear the distinct sets; decodePacket refills them + p.dec.
+// --- key change: bump keyGen, clear derived state, re-derive every packet ------
 let curKey = ui.key;
 effect(() => {
   const k = ui.key;
   if (k === curKey) return;
   curKey = k;
+  keyGen++;
   seen.portnums = {};
   seen.nodes = {};
-  nodes.clear();
+  for (const id of Object.keys(dec)) delete dec[id];
+  for (const id of Object.keys(nodes)) delete nodes[id];
   for (const p of byId.values()) {
     const d = dissect(p.payload);
-    if (d.ok) decodePacket(p, d, k);
+    if (d.ok) decodePacket(p, d, k, keyGen);
   }
 });
 
@@ -216,7 +217,6 @@ function connect() {
 }
 if (typeof location !== "undefined") connect(); // browser only; headless tests skip
 
-// decode.js sample so the analyzer is usable before a radio is wired.
 function loadSample() {
   const hex = "FFFFFFFF6DE3CE51EDCAC8AD631F006D24566D2A6F94A1D91DAD";
   const bytes = new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)));
@@ -228,8 +228,8 @@ function loadSample() {
 
 // --- sidebar: filtered + scroll-virtualized packet list ----------------------
 const vp = state({ top: 0, h: 400 });
-const winFirst = () => Math.max(0, Math.floor(vp.top / ROW_H) - 4);
-const winCount = () => Math.ceil((vp.h || 400) / ROW_H) + 8;
+const winFirst = () => Math.max(0, Math.floor(vp.top / ROW_H) - OVERSCAN);
+const winCount = () => Math.ceil((vp.h || 400) / ROW_H) + OVERSCAN * 2;
 
 function packetRow(p) {
   return el(
@@ -240,10 +240,11 @@ function packetRow(p) {
     },
     [
       el("span", { class: "pk-dir dir-" + (DIR[p.direction] || "x") }, DIR[p.direction] || "?"),
-      el("span", { class: "pk-node" }, () => (ui.decodeVersion, p.hdr.ok ? nodeLabel(p.hdr.from) : "?")),
-      el("span", { class: "pk-type" }, () =>
-        (ui.decodeVersion, p.portnum ? p.portnum.replace("_APP", "") : p.hdr.ok ? "enc" : "—")
-      ),
+      el("span", { class: "pk-node" }, () => (p.hdr.ok ? nodeLabel(p.hdr.from) : "?")),
+      el("span", { class: "pk-type" }, () => {
+        const pn = portnumOf(p);
+        return pn ? pn.replace("_APP", "") : dec[p.id] ? "enc" : "…";
+      }),
       el("span", { class: "pk-rssi" }, p.rssi + "dBm"),
     ]
   );
@@ -252,17 +253,17 @@ function packetRow(p) {
 function sidebar() {
   return el("div", { class: "sidebar" }, [
     el("div", { class: "pane-head" }, [
-      el("span", {}, () => `pkts ${ui.viewCount}/${ui.packets.length}`),
+      el("span", {}, () => `pkts ${view.list.length}/${ui.packets.length}`),
       el("button", { class: "btn", onclick: loadSample }, "sample"),
     ]),
     el("div", { class: "filterbar" }, [
-      // SELECT DISTINCT: options are the values actually seen decode, not counts.
+      // SELECT DISTINCT: options are values seen decode, not counts.
       el("select", { class: "filt", value: () => ui.filterFrom, onchange: (e) => (ui.filterFrom = e.target.value) }, () => [
-        (ui.decodeVersion, el("option", { value: "" }, "node…")),
+        el("option", { value: "" }, "node…"),
         ...Object.keys(seen.nodes).map((n) => el("option", { value: n }, nodeName(n))),
       ]),
       el("select", { class: "filt", value: () => ui.filterType, onchange: (e) => (ui.filterType = e.target.value) }, () => [
-        (ui.decodeVersion, el("option", { value: "" }, "type…")),
+        el("option", { value: "" }, "type…"),
         ...Object.keys(seen.portnums).map((pn) => el("option", { value: pn }, pn.replace("_APP", ""))),
       ]),
       el("input", { class: "filt sm", placeholder: "ch", bind: [ui, "filterChannel"] }),
@@ -278,21 +279,17 @@ function sidebar() {
         },
       },
       [
-        el("div", { style: () => `height:${(ui.viewCount, winFirst()) * ROW_H}px` }),
+        // top spacer + window start share winFirst() -> rows align with scroll.
+        el("div", { style: () => `height:${winFirst() * ROW_H}px` }),
         list(
-          () => {
-            const f = winFirst();
-            const _ = ui.viewCount; // dep: view changed
-            return filteredView.slice(f, f + winCount());
-          },
+          () => view.list.slice(winFirst(), winFirst() + winCount()),
           (p) => p.id,
           packetRow
         ),
         el("div", {
           style: () => {
-            const f = winFirst();
-            const rendered = Math.min(winCount(), Math.max(0, ui.viewCount - f));
-            return `height:${Math.max(0, (ui.viewCount - f - rendered)) * ROW_H}px`;
+            const shown = Math.min(winCount(), Math.max(0, view.list.length - winFirst()));
+            return `height:${Math.max(0, view.list.length - winFirst() - shown) * ROW_H}px`;
           },
         }),
       ]
@@ -354,17 +351,17 @@ function analyzerTab() {
   });
 }
 
-// Reads the decode stored on the packet (produced at ingest / on key change).
+// Reads the tracked decode for this packet — subscribes, so it updates when the
+// decode lands or the key changes. No version counter.
 function dataView(p) {
-  void ui.decodeVersion; // re-render when the decode lands
-  const dec = p.dec;
-  if (!dec) return el("p", { class: "dim" }, "decrypting…");
-  if (dec.mode === "enc") return el("p", { class: "warn" }, "encrypted — no matching key");
-  if (dec.mode === "bytes")
-    return el("div", {}, [el("p", { class: "dim" }, "raw plaintext:"), jsonTree(dec.plain)]);
+  const r = dec[p.id];
+  if (!r) return el("p", { class: "dim" }, "decrypting…");
+  if (r.mode === "enc") return el("p", { class: "warn" }, "encrypted — no matching key");
+  if (r.mode === "bytes")
+    return el("div", {}, [el("p", { class: "dim" }, "raw plaintext:"), jsonTree(r.plain)]);
   return el("div", {}, [
-    el("div", { class: "badge badge-" + dec.mode }, dec.mode === "schema" ? "schema" : "schema-less"),
-    jsonTree(dec.data),
+    el("div", { class: "badge badge-" + r.mode }, r.mode === "schema" ? "schema" : "schema-less"),
+    jsonTree(r.data),
   ]);
 }
 
@@ -375,7 +372,6 @@ function logTab() {
   );
 }
 
-// Tool panels live with their device code in tools/<name>/ui.js.
 const TOOLS = [nodeBlastTool];
 
 const TABS = {
