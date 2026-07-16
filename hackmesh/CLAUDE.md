@@ -4,6 +4,18 @@ A Swiss-army multitool for Meshtastic debugging/hacking (BalCCon demo). ESP32-S3
 LoRa, WiFi AP + web dashboard, on-screen UI (LilyGo T-Pager). Demonstrates the
 NodeDB-poisoning / identity-wipe research (see ../why-id-changed.md).
 
+## >>> READ FIRST: qrp SHARP-EDGES <<<
+
+Before writing or changing ANY dashboard/qrp code, read
+`web/node_modules/@nemanjan00/qrp/docs/SHARP-EDGES.md` (and API.md). It is not
+optional — the reactivity model has traps that look fine and rot silently:
+`state()` does NOT track `Map`/`Set` or post-assign mutation (store decode state
+as tracked plain objects, never a Map); a function child/prop `() =>` is reactive
+while a bare value is a frozen snapshot; never write tracked state during a render
+that reads it; async writes that resolve later must guard their own dependency
+(the keyGen pattern). This file's packet path was rebuilt around these rules —
+don't reintroduce a version-counter hack or a plain-mutable decode field.
+
 ## Build
 
 - **Fresh clone: `git clone --recursive <repo>`** (or `git submodule update
