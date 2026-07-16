@@ -6,6 +6,11 @@ NodeDB-poisoning / identity-wipe research (see ../why-id-changed.md).
 
 ## Build
 
+- **Fresh clone: `git clone --recursive <repo>`** (or `git submodule update
+  --init`). The web proto-gen reads `../../protobufs` (a submodule); that's the
+  only external build dep. `firmware`/`meshtastic-js` are reference submodules.
+  `device-ui` is NOT vendored — its LGFX config is copied into
+  `include/lgfx_pager.h`; clone it to /tmp only if re-checking the e-ink panel.
 - Envs: **`tlora-pager`** (default; LR1121 + LVGL screen), **`heltec-paper`**
   (SX1262 + e-ink, headless — FIRST REAL HARDWARE, see bring-up plan below),
   **`esp32-s3`** (devkit fallback, SX1276 stub, boots radio-less).
