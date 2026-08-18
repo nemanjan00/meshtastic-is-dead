@@ -19,5 +19,7 @@ uint32_t dfAgeMs();     // ms since last heard (large if never / stale)
 uint32_t dfTarget();    // current target node id
 void dfSetHop(uint8_t h);
 uint8_t dfHop();
+void dfSetProbe(bool on);  // active traceroute probes (default OFF; can crash buggy nodes)
+bool dfProbe();
 
 }  // namespace hm

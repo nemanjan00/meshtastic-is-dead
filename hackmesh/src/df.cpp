@@ -24,7 +24,9 @@ static bool s_active = false;
 static volatile int s_rssi = -999;
 static volatile uint32_t s_seen = 0;
 static uint32_t s_last = 0;
-static uint8_t s_hop = 1;  // 1 = direct only; bump if the target won't reply
+static uint8_t s_hop = 1;   // 1 = direct only; bump if the target won't reply
+static bool s_probe = false;  // OFF by default: active traceroute can crash buggy
+                              // nodes (2.7.x watchdogs replying to an unknown id)
 
 static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -87,8 +89,11 @@ static void txTraceroute() {
   s_bus->publish(f);
 }
 
+void dfSetProbe(bool on) { s_probe = on; }
+bool dfProbe() { return s_probe; }
+
 void dfTick() {
-  if (!s_active) return;
+  if (!s_active || !s_probe) return;  // passive unless the probe is explicitly on
   uint32_t now = millis();
   if (now - s_last >= 5000) {
     s_last = now;

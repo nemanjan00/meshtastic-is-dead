@@ -779,6 +779,8 @@ static void openDFView() {
   if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
   fieldLabel(page, nm);
   dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
+  infoRow(page, dfProbe() ? "probe ON (may crash target!)" : "passive (ambient RSSI)");
+  addBtn(page, dfProbe() ? "probe: ON" : "probe: OFF", [](lv_event_t *) { dfSetProbe(!dfProbe()); openDFView(); });
   char h[20];
   snprintf(h, sizeof(h), "hop limit: %u", dfHop());
   addBtn(page, h, [](lv_event_t *) { dfSetHop(dfHop() >= 3 ? 1 : dfHop() + 1); openDFView(); });
