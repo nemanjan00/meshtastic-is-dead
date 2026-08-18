@@ -3,6 +3,7 @@
 #ifdef HAS_SCREEN
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <Wire.h>
 #include <WiFi.h>
 #include <lvgl.h>
@@ -158,10 +159,20 @@ static const unsigned char kbMap[31][3] = {
 #define MOD_SHIFT 0x01
 #define MOD_SYM 0x02
 
+// Backlight level, persisted in NVS so it survives reboots.
+static uint8_t s_brightness = 200;
+static void brightnessLoad() {
+  Preferences p;
+  if (p.begin("hm-scr", true)) { s_brightness = p.getUChar("bl", 200); p.end(); }
+}
+static void brightnessSave() {
+  Preferences p;
+  if (p.begin("hm-scr", false)) { p.putUChar("bl", s_brightness); p.end(); }
+}
 static void toggleBacklight() {
-  static uint8_t lvl = 200;
-  lvl = lvl == 200 ? 60 : (lvl == 60 ? 0 : 200);  // bright -> dim -> off -> ...
-  gfx.setBrightness(lvl);
+  s_brightness = s_brightness >= 200 ? 60 : (s_brightness >= 60 ? 0 : 200);  // bright->dim->off->
+  gfx.setBrightness(s_brightness);
+  brightnessSave();
 }
 
 // Map a keymap value to what LVGL should receive. In a text field printable
@@ -368,6 +379,7 @@ static void openKeys(lv_event_t *);
 static void openChannels(lv_event_t *);
 static void editKey(int idx);
 static void editChannel(int idx);
+static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
   killPage();
@@ -661,6 +673,13 @@ static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
 static void openSystem(lv_event_t *) {
   page = newPage();
+  char l[64];
+  snprintf(l, sizeof(l), "heap: %u / %u KB free", (unsigned)(ESP.getFreeHeap() / 1024),
+           (unsigned)(ESP.getHeapSize() / 1024));
+  infoRow(page, l);
+  snprintf(l, sizeof(l), "psram: %u / %u KB free", (unsigned)(ESP.getFreePsram() / 1024),
+           (unsigned)(ESP.getPsramSize() / 1024));
+  infoRow(page, l);
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
   addBtn(page, "Back", onBack);
@@ -678,7 +697,8 @@ void screenBegin() {
   kbBegin();
 
   gfx.init();
-  gfx.setBrightness(200);
+  brightnessLoad();
+  gfx.setBrightness(s_brightness);
   int W = gfx.width(), H = gfx.height();
   const int lines = 40;
   buf1 = (lv_color_t *)heap_caps_malloc(W * lines * sizeof(lv_color_t),

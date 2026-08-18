@@ -135,7 +135,10 @@ const numDec = (s) => { const v = parseInt(String(s), 10); return Number.isNaN(v
 
 // Tracked decode results — reads subscribe, writes notify. No decodeVersion.
 const dec = state({}); // id -> { mode, data?, plain? }  (full decode; stored, not cached)
-const nodes = state({}); // fromId -> { long, short }  (name registry from NodeInfo)
+const NODES_KEY = "hm-nodes";
+const loadNodes = () => { try { return JSON.parse(localStorage.getItem(NODES_KEY)) || {}; } catch { return {}; } };
+const nodes = state(loadNodes()); // fromId -> { long, short }  (persisted NodeInfo registry)
+const saveNodes = () => { try { localStorage.setItem(NODES_KEY, JSON.stringify(nodes)); } catch { /* quota */ } };
 const seen = state({ portnums: {}, nodes: {}, channels: {} }); // distinct value sets for dropdowns
 const view = state({ list: [] }); // the filtered, newest-first view the list renders
 const byId = new Map(); // id -> packet (O(1) selection)
@@ -181,8 +184,10 @@ async function decodePacket(p, d, key, gen) {
   const pn = result.data && typeof result.data.portnum === "string" ? result.data.portnum : null;
   if (pn) {
     if (!seen.portnums[pn]) seen.portnums = { ...seen.portnums, [pn]: 1 };
-    if (pn === "NODEINFO_APP" && result.data.payload && result.data.payload.long_name)
+    if (pn === "NODEINFO_APP" && result.data.payload && result.data.payload.long_name) {
       nodes[hv(d, "from") >>> 0] = { long: result.data.payload.long_name, short: result.data.payload.short_name };
+      saveNodes();  // persist across reloads
+    }
   }
   const nid = nodeIdStr(hv(d, "from"));
   if (!seen.nodes[nid]) seen.nodes = { ...seen.nodes, [nid]: 1 };
