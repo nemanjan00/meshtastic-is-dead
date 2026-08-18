@@ -779,11 +779,20 @@ static void openDFView() {
   if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
   fieldLabel(page, nm);
   dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
-  infoRow(page, dfProbe() ? "probe ON (may crash target!)" : "passive (ambient RSSI)");
-  addBtn(page, dfProbe() ? "probe: ON" : "probe: OFF", [](lv_event_t *) { dfSetProbe(!dfProbe()); openDFView(); });
+  // Relabel in place (never rebuild the page) so the encoder keeps its focus.
+  addBtn(page, dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)", [](lv_event_t *e) {
+    dfSetProbe(!dfProbe());
+    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0),
+                      dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)");
+  });
   char h[20];
   snprintf(h, sizeof(h), "hop limit: %u", dfHop());
-  addBtn(page, h, [](lv_event_t *) { dfSetHop(dfHop() >= 3 ? 1 : dfHop() + 1); openDFView(); });
+  addBtn(page, h, [](lv_event_t *e) {
+    dfSetHop(dfHop() >= 3 ? 1 : dfHop() + 1);
+    char hh[20];
+    snprintf(hh, sizeof(hh), "hop limit: %u", dfHop());
+    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
+  });
   addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); openDF(nullptr); });
   addBtn(page, "Back", [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
   lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 2));  // Stop
@@ -825,6 +834,11 @@ static void openDF(lv_event_t *) {
   lv_group_add_obj(group, ddDfSrc);
   taDfId = txtField(page, "manual id (hex)", "f115aa60");
   taDfChan = txtField(page, "channel hash (hex)", "23");
+  addBtn(page, dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)", [](lv_event_t *e) {
+    dfSetProbe(!dfProbe());
+    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0),
+                      dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)");
+  });
   addBtn(page, "Start", dfStartCb);
   addBtn(page, "Back", appsBackCb);
   lv_group_focus_obj(ddDf);

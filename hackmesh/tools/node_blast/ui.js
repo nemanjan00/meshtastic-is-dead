@@ -8,26 +8,10 @@ import { http } from "../../web/src/client.js";
 
 const api = http(""); // same-origin
 
-// Name-list presets — pick one to fill the names box. { names, short }.
-const PRESETS = {
-  Rickroll: {
-    short: "RICK",
-    names:
-      "Never gonna give you up\nNever gonna let you down\nNever gonna run around and desert you\n" +
-      "Never gonna make you cry\nNever gonna say goodbye\nNever gonna tell a lie and hurt you",
-  },
-  "NATO alphabet": {
-    short: "NATO",
-    names: "Alpha\nBravo\nCharlie\nDelta\nEcho\nFoxtrot\nGolf\nHotel\nIndia\nJuliett\nKilo\nLima\nMike\nNovember\nOscar\nPapa\nQuebec\nRomeo\nSierra\nTango",
-  },
-  "Numbered nodes": {
-    short: "NODE",
-    names: Array.from({ length: 24 }, (_, i) => "node-" + (i + 1)).join("\n"),
-  },
-};
-
 const nb = state({
-  names: PRESETS.Rickroll.names,
+  names:
+    "Never gonna give you up\nNever gonna let you down\nNever gonna run around and desert you\n" +
+    "Never gonna make you cry\nNever gonna say goodbye\nNever gonna tell a lie and hurt you",
   short: "RICK",
   interval: 500,
   from: "",
@@ -77,11 +61,6 @@ function view() {
   return el("div", { class: "blast" }, [
     el("div", { class: "section-title" }, "NODE BLAST"),
     el("p", { class: "dim" }, "one node name per line — each is a distinct spoofed NodeInfo"),
-    el("div", { class: "blast-row" }, [
-      el("span", { class: "keylbl" }, "preset"),
-      el("select", { class: "blast-in", onchange: (e) => { const p = PRESETS[e.target.value]; if (p) { nb.names = p.names; nb.short = p.short; } } },
-        Object.keys(PRESETS).map((k) => el("option", { value: k }, k))),
-    ]),
     el("textarea", { class: "blast-names", rows: "8", spellcheck: "false", bind: [nb, "names"] }),
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "short"),

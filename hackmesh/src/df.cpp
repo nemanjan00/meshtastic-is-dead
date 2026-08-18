@@ -63,31 +63,45 @@ uint32_t dfTarget() { return s_target; }
 void dfSetHop(uint8_t h) { s_hop = h ? h : 1; }
 uint8_t dfHop() { return s_hop; }
 
-// A 1-hop traceroute request to the target — Data{portnum=TRACEROUTE_APP=70,
-// want_response=true}, encrypted with the default channel key. hop_limit==
-// hop_start==1 (fresh, direct) + want_ack, matching real traceroutes.
+// A 1-hop traceroute request to the target, byte-for-byte like a real one:
+// Data{ portnum=TRACEROUTE_APP=70, want_response=true, dest=target(fixed32),
+// bitfield=3 }, encrypted with the default channel key. Header carries want_ack
+// too (bit3) — safe now that `from` is a real spoofed node the target can route
+// its reply/ack back to.
 static void txTraceroute() {
   if (!s_bus || !s_target) return;
-  const uint8_t data[] = {0x08, 0x46, 0x18, 0x01};  // portnum=70, want_response=true
+  uint8_t data[11];
+  int n = 0;
+  data[n++] = 0x08; data[n++] = 0x46;                 // portnum = TRACEROUTE_APP(70)
+  data[n++] = 0x18; data[n++] = 0x01;                 // want_response = true
+  data[n++] = 0x25;                                   // dest (field 4, fixed32) = target
+  data[n++] = (uint8_t)(s_target);
+  data[n++] = (uint8_t)(s_target >> 8);
+  data[n++] = (uint8_t)(s_target >> 16);
+  data[n++] = (uint8_t)(s_target >> 24);
+  data[n++] = 0x48; data[n++] = 0x03;                 // bitfield = 3 (field 9)
   uint32_t id = esp_random();
-  uint8_t enc[8];
-  meshCrypt(meshDefaultKey(), 16, id, DF_FROM, data, enc, sizeof(data));
+  uint8_t enc[sizeof(data)];
+  meshCrypt(meshDefaultKey(), 16, id, s_from, data, enc, n);
   MeshHeader h;
   h.to = s_target;
-  h.from = DF_FROM;
+  h.from = s_from;
   h.id = id;
-  h.flags = (s_hop & 0x07) | ((s_hop & 0x07) << 5);  // hop_limit, hop_start (no want_ack)
+  h.flags = (s_hop & 0x07) | ((s_hop & 0x07) << 5) | 0x08;  // hop_limit, hop_start, want_ack
   h.channel = s_chan;
-  h.next_hop = 0;
-  h.relay_node = 0;
+  // Next-hop routing hints, like a real traceroute: next_hop = target's last
+  // byte (deliver directly to it), relay_node = origin's last byte. A node using
+  // next-hop routing can ignore a request with these zeroed.
+  h.next_hop = (uint8_t)(s_target & 0xff);
+  h.relay_node = (uint8_t)(s_from & 0xff);
   uint8_t pkt[16 + sizeof(data)];
   memcpy(pkt, &h, 16);
-  memcpy(pkt + 16, enc, sizeof(data));
+  memcpy(pkt + 16, enc, n);
   Frame f;
   f.dir = Frame::TX;
   f.timestampMs = millis();
   f.payload = pkt;
-  f.len = 16 + sizeof(data);
+  f.len = 16 + n;
   s_bus->publish(f);
 }
 

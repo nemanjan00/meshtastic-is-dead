@@ -86,7 +86,7 @@ static void streamFrame(const Frame &f) {
     return;  // CONTROL is internal; not forwarded to clients
   }
 
-  uint8_t buf[320];
+  uint8_t buf[512];  // a max 256B payload encodes to ~305B; headroom so encode never fails
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_Envelope_fields, &env)) ws.binaryAll(buf, os.bytes_written);
 }

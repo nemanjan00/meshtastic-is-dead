@@ -141,29 +141,51 @@ void radioBegin() {
     uint32_t t0 = millis();
     int tst = radio.transmit((uint8_t *)f.payload, f.len);
     uint32_t took = millis() - t0;
-    // Fully re-arm RX. transmit() leaves the LR1121 in standby with the DIO
-    // mapped to TxDone and the RF switch on the TX path; just calling
-    // startReceive() sometimes left it deaf until a HARD power cycle (a soft
-    // reboot doesn't reset the separate radio chip). Force standby, re-attach
-    // the RX action, then startReceive so the DIO/rfswitch flip back to RX.
+    // Re-arm RX. The LR11x0 needs its PREAMBLE LENGTH re-applied after a transmit
+    // or RX silently fails — this is the real cause of "deaf after TX". Meshtastic's
+    // LR11x0Interface::startReceive() does exactly this ("Solve RX ack fail after
+    // direct message sent. Not sure why this is needed."). A full begin() only
+    // "fixed" it because begin() re-sets the preamble too; setFrequency/BW/SF/CR
+    // alone did not. This is the minimal, correct re-arm — no reset, no calibration.
     radio.standby();
+    radio.setPreambleLength(LORA_PREAMBLE);
     radio.setPacketReceivedAction(onRx);
+    // Re-open the gate BEFORE arming RX. If we cleared txing *after* startReceive,
+    // a real packet arriving in that window would fire onRx while txing was still
+    // set — onRx would ignore it, but the LR1121 latches the IRQ and holds DIO
+    // high, so no further edge ever comes and RX goes permanently deaf (until a
+    // reset). Clearing first means any post-arm edge correctly sets rxFlag.
+    rxFlag = false;  // drop the stale TxDone edge our guard swallowed
+    txing = false;   // gate open; onRx will honour the next real RxDone
     int rst = radio.startReceive();
     if (rst != RADIOLIB_ERR_NONE) logf("radio: startReceive after TX err %d", rst);
-    rxFlag = false;  // drop any edge the guard couldn't (belt & suspenders)
-    txing = false;
     xSemaphoreGive(spiLock());
     // transmit() blocks until the SX1262 TX-done IRQ (DIO1) fires; ERR_NONE means
     // the PA actually keyed and completed — i.e. RF really went out on-air.
-    if (tst != RADIOLIB_ERR_NONE) logf("radio: TX err %d", tst);
-    else logf("radio: TX %u B on-air (%u ms)", (unsigned)f.len, (unsigned)took);
+    if (tst != RADIOLIB_ERR_NONE) {
+      logf("radio: TX err %d", tst);
+    } else {
+      uint32_t txto = f.len >= 4 ? (uint32_t)f.payload[0] | ((uint32_t)f.payload[1] << 8) |
+                                       ((uint32_t)f.payload[2] << 16) | ((uint32_t)f.payload[3] << 24)
+                                 : 0;
+      uint32_t txfr = f.len >= 8 ? (uint32_t)f.payload[4] | ((uint32_t)f.payload[5] << 8) |
+                                       ((uint32_t)f.payload[6] << 16) | ((uint32_t)f.payload[7] << 24)
+                                 : 0;
+      uint8_t txfl = f.len >= 13 ? f.payload[12] : 0;
+      uint8_t txch = f.len >= 14 ? f.payload[13] : 0;
+      uint8_t txnh = f.len >= 15 ? f.payload[14] : 0;
+      uint8_t txrl = f.len >= 16 ? f.payload[15] : 0;
+      logf("radio: TX %uB to=%08x from=%08x hop=%u ch=%02x nh=%02x rl=%02x (%u ms)",
+           (unsigned)f.len, (unsigned)txto, (unsigned)txfr, txfl & 0x07, txch, txnh, txrl,
+           (unsigned)took);
+    }
   });
 
   logf("radio: " RADIO_NAME " up, %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
 }
 
 void radioLoop() {
-  if (!ready || !rxFlag) return;
+  if (!ready || !rxFlag) return;  // interrupt-driven: only touch SPI on a real RX
   rxFlag = false;
 
   uint8_t buf[256];
