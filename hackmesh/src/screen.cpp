@@ -15,6 +15,7 @@
 #include "hackmesh.pb.h"
 #include "hwlock.h"
 #include "lgfx_pager.h"
+#include "meshcrypto.h"
 #include "power.h"
 #include "presets.h"
 #include "radio.h"
@@ -744,11 +745,88 @@ void screenBegin() {
   showMenu();  // start on the menu (hides the log view)
 }
 
-void screenPush(unsigned char kind, const char *text) {
+// ---- packet preview: click an RF log row to inspect it ----------------------
+// Raw bytes are copied onto the row button (freed on delete); clicking opens a
+// detail page (header, decrypted portnum/text with the default key, hex dump).
+struct PktInfo { int rssi; float snr; uint16_t len; uint8_t bytes[256]; };
+static uint32_t rd32le(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static bool decodePkt(const uint8_t *pkt, size_t len, uint32_t *portOut, char *text, size_t cap) {
+  if (len <= 16 || len > 256) return false;
+  uint32_t from = rd32le(pkt + 4), id = rd32le(pkt + 8);
+  uint8_t dec[256];
+  size_t elen = len - 16;
+  meshCrypt(meshDefaultKey(), 16, id, from, pkt + 16, dec, elen);
+  const uint8_t *t = nullptr; size_t tl = 0;
+  for (size_t i = 0; i < elen;) {
+    uint8_t tag = dec[i++], field = tag >> 3, wire = tag & 7;
+    if (wire == 0) { uint32_t v = 0; int s = 0; while (i < elen) { uint8_t b = dec[i++]; v |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; } if (field == 1) *portOut = v; }
+    else if (wire == 2) { uint32_t n = 0; int s = 0; while (i < elen) { uint8_t b = dec[i++]; n |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; } if (i + n > elen) return false; if (field == 2) { t = dec + i; tl = n; } i += n; }
+    else if (wire == 5) i += 4; else if (wire == 1) i += 8; else return false;
+  }
+  if (t && tl) { size_t n = tl < cap - 1 ? tl : cap - 1; memcpy(text, t, n); text[n] = 0; } else text[0] = 0;
+  return true;
+}
+static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_obj_set_width(l, LV_PCT(100));
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_label_set_text(l, txt);
+  return l;
+}
+static void pktBackCb(lv_event_t *) { openLog(nullptr); }
+static void openPacket(PktInfo *pi) {
+  if (!pi) return;
+  page = newPage();
+  const uint8_t *b = pi->bytes;
+  uint16_t n = pi->len;
+  char line[96];
+  if (n >= 16) {
+    snprintf(line, sizeof(line), "from %08X  to %08X", (unsigned)rd32le(b + 4), (unsigned)rd32le(b));
+    infoRow(page, line);
+    snprintf(line, sizeof(line), "id %08X  ch 0x%02X", (unsigned)rd32le(b + 8), b[13]);
+    infoRow(page, line);
+  }
+  snprintf(line, sizeof(line), "len %u  rssi %d dBm  snr %.1f", n, pi->rssi, pi->snr);
+  infoRow(page, line);
+  uint32_t port = 0; char text[80];
+  if (decodePkt(b, n, &port, text, sizeof(text))) {
+    snprintf(line, sizeof(line), "port %u (default key)", (unsigned)port);
+    infoRow(page, line);
+    if (text[0]) { snprintf(line, sizeof(line), "text: %s", text); infoRow(page, line); }
+  } else {
+    infoRow(page, "payload: encrypted / not default key");
+  }
+  String hex;
+  for (int i = 0; i < n && i < 64; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", b[i]); hex += x; }
+  if (n > 64) hex += "...";
+  infoRow(page, hex.c_str());
+  addBtn(page, "Back", pktBackCb);
+  lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 1));  // focus Back
+}
+static void pktFreeCb(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_target(e))); }
+static void pktRowCb(lv_event_t *e) {
+  openPacket((PktInfo *)lv_obj_get_user_data(lv_event_get_current_target(e)));
+}
+
+void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
+                unsigned rawLen, int rssi, float snr) {
   if (!logList) return;
   String s = (kind == 1 ? "L " : "R ");
   s += text;
   lv_obj_t *btn = lv_list_add_btn(logList, NULL, s.c_str());
+  if (kind == 0 && raw && rawLen) {  // RF row -> attach raw bytes + open-detail
+    PktInfo *pi = (PktInfo *)malloc(sizeof(PktInfo));
+    if (pi) {
+      pi->rssi = rssi; pi->snr = snr;
+      pi->len = rawLen < sizeof(pi->bytes) ? rawLen : sizeof(pi->bytes);
+      memcpy(pi->bytes, raw, pi->len);
+      lv_obj_set_user_data(btn, pi);
+      lv_obj_add_event_cb(btn, pktFreeCb, LV_EVENT_DELETE, NULL);
+      lv_obj_add_event_cb(btn, pktRowCb, LV_EVENT_CLICKED, NULL);
+    }
+  }
   if (logActive) lv_group_add_obj(group, btn);  // scrollable via the wheel while viewing
   while (lv_obj_get_child_cnt(logList) > 60) lv_obj_del(lv_obj_get_child(logList, 0));
   lv_obj_scroll_to_view(lv_obj_get_child(logList, lv_obj_get_child_cnt(logList) - 1), LV_ANIM_OFF);

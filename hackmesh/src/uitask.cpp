@@ -132,7 +132,8 @@ static void uiTask(void *) {
         }
         (void)line;
 #ifdef HAS_SCREEN
-        screenPush(isLog ? 1 : 0, line);
+        screenPush(isLog ? 1 : 0, line, isLog ? nullptr : payload, isLog ? 0 : h->len,
+                   (int)h->rssi, h->snr);  // RF rows carry raw bytes for the preview
 #endif
 #ifdef HAS_EINK
         einkPush(line);
