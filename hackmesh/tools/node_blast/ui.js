@@ -20,6 +20,22 @@ const nb = state({
   running: false,
 });
 
+// Channel/key registry for the picker — fetched from the device (same store the
+// Channels/Keys editors use), so picking a channel prefills its hash + key.
+const picker = state({ channels: [], keys: [] });
+function loadPicker() {
+  api.getChannels().then((c) => (picker.channels = c.channels || [])).catch(() => {});
+  api.getKeys().then((k) => (picker.keys = k.keys || [])).catch(() => {});
+}
+loadPicker();
+function pickChannel(idx) {
+  const c = picker.channels[idx];
+  if (!c) return; // "(custom)"
+  nb.channel = c.hash || 0;
+  const key = picker.keys.find((k) => k.id === c.key_id);
+  nb.key = key && key.psk && key.psk.length ? btoa(String.fromCharCode(...key.psk)) : "AQ==";
+}
+
 async function start() {
   // Firmware nanopb caps names at 40 chars / 64 entries.
   const names = nb.names.split("\n").map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 64);
@@ -54,6 +70,14 @@ function view() {
       el("span", { class: "keylbl" }, "base id hex"),
       el("input", { class: "blast-in sm", placeholder: "random", bind: [nb, "from"] }),
     ]),
+    el("div", {}, () => el("div", { class: "blast-row" }, [
+      el("span", { class: "keylbl" }, "channel"),
+      el("select", { class: "blast-in", onchange: (e) => pickChannel(+e.target.value) }, [
+        el("option", { value: "-1" }, "(custom)"),
+        ...picker.channels.map((c, i) => el("option", { value: String(i) }, c.name || "(unnamed)")),
+      ]),
+      el("button", { class: "btn", onclick: loadPicker, title: "reload channels" }, "↻"),
+    ])),
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel hash"),
       el("input", { class: "blast-in sm", bind: [nb, "channel"] }),

