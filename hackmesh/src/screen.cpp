@@ -399,6 +399,10 @@ static void openChannels(lv_event_t *);
 static void editKey(int idx);
 static void editChannel(int idx);
 static void openNetworking(lv_event_t *);
+static void openApps(lv_event_t *);
+static void appsBackCb(lv_event_t *) { openApps(nullptr); }
+static void openMesh(lv_event_t *);
+static void meshBackCb(lv_event_t *) { openMesh(nullptr); }
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
@@ -592,7 +596,7 @@ static void openBlast(lv_event_t *) {
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
-  addBtn(page, "Back", onBack);
+  addBtn(page, "Back", appsBackCb);
   lv_group_focus_obj(taBlNames);
 }
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
@@ -647,7 +651,7 @@ static void openKeys(lv_event_t *) {
     lv_obj_set_user_data(b, (void *)(intptr_t)i);
   }
   addBtn(page, LV_SYMBOL_PLUS " Add key", addKeyCb);
-  addBtn(page, "Back", onBack);
+  addBtn(page, "Back", meshBackCb);
 }
 
 // ---- Channels editor (name + header hash + a key reference) ------------------
@@ -712,7 +716,7 @@ static void openChannels(lv_event_t *) {
     lv_obj_set_user_data(b, (void *)(intptr_t)i);
   }
   addBtn(page, LV_SYMBOL_PLUS " Add channel", addChCb);
-  addBtn(page, "Back", onBack);
+  addBtn(page, "Back", meshBackCb);
 }
 
 static void openTime(lv_event_t *);
@@ -755,6 +759,20 @@ static void openBingo(lv_event_t *) {
   snprintf(v, sizeof(v), "%d", s_bingoThresh);
   taBingoT = txtField(page, "threshold dBm (e.g. -50)", v);
   addBtn(page, "Apply", bingoApplyCb);
+  addBtn(page, "Back", appsBackCb);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
+}
+static void openApps(lv_event_t *) {
+  page = newPage();
+  addBtn(page, "Node Blast", openBlast);
+  addBtn(page, "BINGO", openBingo);
+  addBtn(page, "Back", onBack);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
+}
+static void openMesh(lv_event_t *) {
+  page = newPage();
+  addBtn(page, "Channels", openChannels);
+  addBtn(page, "Keys", openKeys);
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -864,8 +882,7 @@ void screenBegin() {
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
   struct { const char *t; lv_event_cb_t cb; } items[] = {
       {"Log", openLog}, {"Radio", openRadio}, {"Networking", openNetworking},
-      {"Channels", openChannels}, {"Keys", openKeys},
-      {"GPS/Time", openTime}, {"Node Blast", openBlast}, {"BINGO", openBingo},
+      {"Meshtastic", openMesh}, {"GPS/Time", openTime}, {"Apps", openApps},
       {"System", openSystem},
   };
   for (auto &it : items)
