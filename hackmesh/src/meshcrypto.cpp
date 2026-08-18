@@ -45,6 +45,17 @@ void meshNonce(uint8_t iv[16], uint32_t id, uint32_t from) {
   iv[11] = (from >> 24) & 0xff;
 }
 
+uint8_t meshChannelHash(const char *name, const uint8_t *rawKey, size_t rawLen) {
+  uint8_t h = 0;
+  for (const char *p = name; p && *p; ++p) h ^= (uint8_t)*p;
+  if (rawLen) {  // unencrypted (no key) => name only, like the browser's null key
+    uint8_t exp[32];
+    size_t klen = meshExpandKey(rawKey, rawLen, exp);
+    for (size_t i = 0; i < klen; i++) h ^= exp[i];
+  }
+  return h;
+}
+
 void meshCrypt(const uint8_t *key, size_t keyBytes, uint32_t id, uint32_t from,
                const uint8_t *in, uint8_t *out, size_t len) {
   mbedtls_aes_context ctx;

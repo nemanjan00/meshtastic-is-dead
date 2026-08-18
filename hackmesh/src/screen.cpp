@@ -657,7 +657,7 @@ static void blastStartCb(lv_event_t *) {
   strlcpy(nb.short_name, lv_textarea_get_text(taBlShort), sizeof(nb.short_name));
   nb.interval_ms = atoi(lv_textarea_get_text(taBlInt));
   nb.count = atoi(lv_textarea_get_text(taBlCount));
-  nb.channel = (uint8_t)atoi(lv_textarea_get_text(taBlChan));
+  nb.channel = (uint8_t)strtoul(lv_textarea_get_text(taBlChan), nullptr, 16);
   nb.key.size = b64decode(lv_textarea_get_text(taBlKey), nb.key.bytes, sizeof(nb.key.bytes));
   uint8_t buf[512];  // names can be large — own buffer, not the 160B postCmd one
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
@@ -677,7 +677,7 @@ static void blChanPickCb(lv_event_t *) {
   if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
   const hackmesh_Channel &c = g_chans.channels[sel - 1];
   char h[8];
-  snprintf(h, sizeof(h), "%u", (unsigned)c.hash);
+  snprintf(h, sizeof(h), "0x%02X", (unsigned)c.hash);
   lv_textarea_set_text(taBlChan, h);
   char b64[48] = "";
   for (int i = 0; i < (int)g_keys.keys_count; i++)
@@ -711,7 +711,7 @@ static void openBlast(lv_event_t *) {
   fullWidth(ddBlChan);
   lv_obj_add_event_cb(ddBlChan, blChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddBlChan);
-  taBlChan = numField(page, "channel hash", "8");
+  taBlChan = txtField(page, "channel hash (hex)", "0x08");
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
@@ -783,7 +783,7 @@ static void chSaveCb(lv_event_t *) {
     g_chans.channels[idx] = hackmesh_Channel_init_zero;
   }
   strlcpy(g_chans.channels[idx].name, lv_textarea_get_text(taChName), sizeof(g_chans.channels[idx].name));
-  g_chans.channels[idx].hash = atoi(lv_textarea_get_text(taChHash));
+  g_chans.channels[idx].hash = (uint8_t)strtoul(lv_textarea_get_text(taChHash), nullptr, 16);
   int sel = lv_dropdown_get_selected(ddChKey);  // 0 = (none), else key index+1
   g_chans.channels[idx].key_id =
       (sel > 0 && sel - 1 < (int)g_keys.keys_count) ? g_keys.keys[sel - 1].id : 0;
@@ -800,14 +800,30 @@ static void chDeleteCb(lv_event_t *) {
   openChannels(nullptr);
 }
 static void chBackCb(lv_event_t *) { openChannels(nullptr); }
+// Compute the header hash from the current name + selected key (XOR name ^ XOR
+// expanded PSK) — same as the web ⚙, so a channel built on-device gets the
+// correct hash instead of a hand-typed guess.
+static void chComputeCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddChKey);  // 0 = (none) -> unencrypted
+  const uint8_t *psk = nullptr;
+  size_t plen = 0;
+  if (sel > 0 && sel - 1 < (int)g_keys.keys_count) {
+    psk = g_keys.keys[sel - 1].psk.bytes;
+    plen = g_keys.keys[sel - 1].psk.size;
+  }
+  uint8_t hh = meshChannelHash(lv_textarea_get_text(taChName), psk, plen);
+  char b[8];
+  snprintf(b, sizeof(b), "0x%02X", hh);
+  lv_textarea_set_text(taChHash, b);
+}
 static void editChannel(int idx) {
   g_editIdx = idx;
   keysGet(&g_keys);  // populate the key dropdown from the current key store
   page = newPage();
   taChName = txtField(page, "channel name", idx >= 0 ? g_chans.channels[idx].name : "");
-  char h[8] = "0";
-  if (idx >= 0) snprintf(h, sizeof(h), "%u", (unsigned)g_chans.channels[idx].hash);
-  taChHash = numField(page, "channel hash", h);
+  char h[8] = "0x00";
+  if (idx >= 0) snprintf(h, sizeof(h), "0x%02X", (unsigned)g_chans.channels[idx].hash);
+  taChHash = txtField(page, "channel hash (hex)", h);
   fieldLabel(page, "key");
   ddChKey = lv_dropdown_create(page);
   { String o = "(none)";
@@ -819,6 +835,7 @@ static void editChannel(int idx) {
   lv_dropdown_set_selected(ddChKey, selSel);
   fullWidth(ddChKey);
   focusable(ddChKey);
+  addBtn(page, LV_SYMBOL_SETTINGS " Compute hash", chComputeCb);
   addBtn(page, LV_SYMBOL_SAVE " Save", chSaveCb);
   if (idx >= 0) addBtn(page, LV_SYMBOL_TRASH " Delete", chDeleteCb);
   addBack(page, chBackCb);

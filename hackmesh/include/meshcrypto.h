@@ -20,4 +20,9 @@ size_t meshExpandKey(const uint8_t *raw, size_t rawLen, uint8_t out[32]);
 void meshCrypt(const uint8_t *key, size_t keyBytes, uint32_t id, uint32_t from,
                const uint8_t *in, uint8_t *out, size_t len);
 
+// Meshtastic header channel-hash byte = XOR(name bytes) ^ XOR(EXPANDED PSK).
+// rawLen==0 => unencrypted channel (name only, no key XOR). Matches the firmware
+// and the browser's channelHash(); e.g. ("LongFast","AQ==") -> 0x08.
+uint8_t meshChannelHash(const char *name, const uint8_t *rawKey, size_t rawLen);
+
 }  // namespace hm
