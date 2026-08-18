@@ -272,17 +272,22 @@ static lv_obj_t *newPage() {
   lv_obj_set_size(p, lv_obj_get_width(menuList), lv_obj_get_height(menuList));
   lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -2);
   lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(p, 6, 0);  // even spacing between stacked controls
   lv_group_remove_all_objs(group);
   return p;
 }
 static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
   lv_obj_t *b = lv_btn_create(parent);
+  lv_obj_set_width(b, LV_PCT(100));  // uniform full-width controls
   lv_obj_t *l = lv_label_create(b);
   lv_label_set_text(l, txt);
+  lv_obj_center(l);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
   lv_group_add_obj(group, b);
   return b;
 }
+// Full-width form control (dropdown/textarea) so pages line up cleanly.
+static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
 
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
@@ -312,10 +317,12 @@ static void openRadio(lv_event_t *) {
   ddRegion = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < REGION_COUNT; i++) { if (i) o += "\n"; o += REGIONS[i].name; } lv_dropdown_set_options(ddRegion, o.c_str()); }
   lv_dropdown_set_selected(ddRegion, config.region);
+  fullWidth(ddRegion);
   lv_group_add_obj(group, ddRegion);
   ddModem = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < MODEM_COUNT; i++) { if (i) o += "\n"; o += MODEMS[i].name; } lv_dropdown_set_options(ddModem, o.c_str()); }
   lv_dropdown_set_selected(ddModem, config.modem);
+  fullWidth(ddModem);
   lv_group_add_obj(group, ddModem);
   addBtn(page, "Apply", applyRadioCb);
   addBtn(page, "Back", onBack);
@@ -346,21 +353,25 @@ static void openWifi(lv_event_t *) {
   ddMode = lv_dropdown_create(page);
   lv_dropdown_set_options(ddMode, "AP only\nSTA\nAP+STA");
   lv_dropdown_set_selected(ddMode, w.mode);
+  fullWidth(ddMode);
   lv_group_add_obj(group, ddMode);
   addBtn(page, LV_SYMBOL_WIFI " Scan", scanCb);
   ddScan = lv_dropdown_create(page);
   lv_dropdown_set_options(ddScan, "(scan)");
+  fullWidth(ddScan);
   lv_obj_add_event_cb(ddScan, ssidPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   lv_group_add_obj(group, ddScan);
   taSsid = lv_textarea_create(page);
   lv_textarea_set_one_line(taSsid, true);
   lv_textarea_set_placeholder_text(taSsid, "join SSID");
   lv_textarea_set_text(taSsid, w.sta_ssid);
+  fullWidth(taSsid);
   lv_group_add_obj(group, taSsid);
   taPass = lv_textarea_create(page);
   lv_textarea_set_one_line(taPass, true);
   lv_textarea_set_password_mode(taPass, true);
   lv_textarea_set_placeholder_text(taPass, "join pass (blank = keep)");
+  fullWidth(taPass);
   lv_group_add_obj(group, taPass);
   addBtn(page, "Apply", applyWifiCb);
   addBtn(page, "Back", onBack);
