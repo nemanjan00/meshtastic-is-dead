@@ -76,6 +76,7 @@ static lv_obj_t *dfRssiLbl = nullptr, *dfBar = nullptr;  // live DF readout
 static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
 static lv_obj_t *taBingoT = nullptr;
 static uint32_t bingoUntil = 0;
+static bool bingoDismiss = false;  // set by any UI input while the overlay is up
 static bool s_bingoOn = false;  // off by default
 static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 
@@ -162,8 +163,15 @@ static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   int32_t d = encAccum;
   encAccum = 0;
   interrupts();
+  bool press = digitalRead(ROTARY_PRESS) == LOW;
+  if (bingoOverlay) {  // BINGO up: any wheel turn/press dismisses it; don't leak to the page
+    if (d || press) bingoDismiss = true;
+    data->enc_diff = 0;
+    data->state = LV_INDEV_STATE_RELEASED;
+    return;
+  }
   data->enc_diff = (int16_t)d;
-  data->state = digitalRead(ROTARY_PRESS) == LOW ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  data->state = press ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 // ---- TCA8418 keyboard (LVGL KEYPAD) -----------------------------------------
@@ -283,7 +291,11 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     bool down = ev & 0x80;
     uint8_t idx = (ev & 0x7F) - 1;  // key number -> keymap index
     if (down) {
-      if (idx == KB_SYM_IDX) {
+      if (bingoOverlay) {  // BINGO up: any key dismisses it; don't leak to the page behind
+        bingoDismiss = true;
+        kbKey = 0;
+        kbPressed = false;
+      } else if (idx == KB_SYM_IDX) {
         // Defer: a TAP (press+release, no key between) latches symbol mode; a HOLD
         // (yellow held while another key is pressed) is a chord (stock behaviour).
         symDown = true;
@@ -477,7 +489,10 @@ static void b64encode(const uint8_t *in, size_t n, char *out, size_t cap) {
 // Keys/Channels can hold 16 entries — too big for postCmd's 160B buffer.
 template <typename T>
 static void postCmdBig(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
-  uint8_t b[768];
+  // 944 = hackmesh_Keys_size (largest user; Channels=496). The old 768 was < 944,
+  // so a full 16-key set silently failed to encode and never saved. static: off
+  // the 8 KB UI-task stack, and postCmdBig is only ever called from UI callbacks.
+  static uint8_t b[hackmesh_Keys_size];
   pb_ostream_t os = pb_ostream_from_buffer(b, sizeof(b));
   if (pb_encode(&os, fields, &msg)) controlPostBody(type, b, os.bytes_written);
 }
@@ -661,7 +676,10 @@ static void blastStartCb(lv_event_t *) {
   nb.count = atoi(lv_textarea_get_text(taBlCount));
   nb.channel = (uint8_t)strtoul(lv_textarea_get_text(taBlChan), nullptr, 16);
   nb.key.size = b64decode(lv_textarea_get_text(taBlKey), nb.key.bytes, sizeof(nb.key.bytes));
-  uint8_t buf[512];  // names can be large — own buffer, not the 160B postCmd one
+  // 512 was far below hackmesh_NodeBlast_size (2698): a long 64-name list failed
+  // to encode and the blast silently never started. Size to the worst case.
+  // static: off the 8 KB UI-task stack (UI callbacks are single-threaded).
+  static uint8_t buf[hackmesh_NodeBlast_size];
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_NodeBlast_fields, &nb)) controlPostBody(CMD_NODEBLAST, buf, os.bytes_written);
 }
@@ -1322,10 +1340,11 @@ static void showBingo(uint32_t from, int rssi) {
 }
 
 void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
-                unsigned rawLen, int rssi, float snr) {
+                unsigned rawLen, int rssi, float snr, unsigned char dir) {
   if (!logList) return;
-  // BINGO: strong + DIRECT (hop_limit == hop_start, i.e. not relayed) RF frame.
-  if (kind == 0 && s_bingoOn && raw && rawLen > 12 && rssi >= s_bingoThresh) {
+  // BINGO: strong + DIRECT (hop_limit == hop_start, not relayed) RF frame we RECEIVED.
+  // Our own TX (dir==2) must never trigger it — the blast crafts hop 3/3 (looks direct).
+  if (kind == 0 && dir != 2 && s_bingoOn && raw && rawLen > 12 && rssi >= s_bingoThresh) {
     uint8_t flags = raw[12];
     static uint32_t lastBingo = 0;
     if ((flags & 0x07) == ((flags >> 5) & 0x07) && millis() - lastBingo > 3000) {
@@ -1415,7 +1434,11 @@ void screenService() {
     updateBattery();
   }
   powerServiceRtc();  // flush a queued RTC chip write on this (I2C-owning) task
-  if (bingoOverlay && now > bingoUntil) { lv_obj_del(bingoOverlay); bingoOverlay = nullptr; }
+  if (bingoOverlay && (bingoDismiss || now > bingoUntil)) {  // dismissed by input, or timed out
+    lv_obj_del(bingoOverlay);
+    bingoOverlay = nullptr;
+    bingoDismiss = false;
+  }
   static uint32_t lastDf = 0;
   if (dfRssiLbl && now - lastDf >= 250) {  // live DF readout
     lastDf = now;

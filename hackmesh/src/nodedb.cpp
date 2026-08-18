@@ -18,6 +18,16 @@ static Node s_nodes[MAX_NODES];
 static int s_count = 0;
 static volatile bool s_dirty = false;
 
+// The table is written on the loop task (onFrame -> upsert, which memmoves on
+// eviction) and read on the UI task (nodeDbName/Count/At for the DF + Node DB
+// pages). Guard both sides so a UI iteration can't observe a half-moved array or
+// a torn s_count. Scoped RAII take/give so early returns can't leak the lock.
+static SemaphoreHandle_t s_lock = nullptr;
+struct NdbLock {
+  NdbLock() { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
+  ~NdbLock() { if (s_lock) xSemaphoreGive(s_lock); }
+};
+
 static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
@@ -34,6 +44,7 @@ static uint32_t rvarint(const uint8_t *b, size_t len, size_t &i) {
 }
 
 static void upsert(uint32_t num, const char *lng, const char *sht, uint8_t chan) {
+  NdbLock g;
   int idx = -1;
   for (int i = 0; i < s_count; i++)
     if (s_nodes[i].num == num) { idx = i; break; }
@@ -92,9 +103,13 @@ static void onFrame(const Frame &f) {
   if (port == 4 && pl && pll) parseUser(pl, pll, from, f.payload[13]);  // NODEINFO_APP
 }
 
-void nodeDbBegin(PacketBus &bus) { bus.subscribe(onFrame); }
+void nodeDbBegin(PacketBus &bus) {
+  s_lock = xSemaphoreCreateMutex();
+  bus.subscribe(onFrame);
+}
 
 void nodeDbFill(hackmesh_NodeDb *out) {
+  NdbLock g;
   int n = s_count < MAX_NODES ? s_count : MAX_NODES;
   out->nodes_count = n;
   for (int i = 0; i < n; i++) {
@@ -111,6 +126,7 @@ bool nodeDbTakeDirty() {
 }
 
 bool nodeDbName(uint32_t num, char *out, size_t cap) {
+  NdbLock g;
   for (int i = 0; i < s_count; i++)
     if (s_nodes[i].num == num) {
       const char *n = s_nodes[i].lng[0] ? s_nodes[i].lng : s_nodes[i].sht;
@@ -121,6 +137,7 @@ bool nodeDbName(uint32_t num, char *out, size_t cap) {
 
 int nodeDbCount() { return s_count; }
 bool nodeDbAt(int i, uint32_t *num, char *name, size_t cap, uint8_t *chan) {
+  NdbLock g;
   if (i < 0 || i >= s_count) return false;
   const Node &n = s_nodes[i];
   if (num) *num = n.num;

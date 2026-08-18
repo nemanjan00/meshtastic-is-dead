@@ -15,8 +15,8 @@ namespace hm {
 
 static PacketBus *s_bus = nullptr;
 static bool s_present = false;
-static bool s_capturing = false;
-static bool s_replaying = false;
+static volatile bool s_capturing = false;  // toggled by UI task, read by loop task
+static volatile bool s_replaying = false;
 static File s_wfile, s_rfile;
 static uint32_t s_count = 0;
 static uint16_t s_seq = 0;
@@ -43,9 +43,14 @@ static void onFrame(const Frame &f) {
   CapRec r{f.timestampMs, (uint8_t)f.dir,  f.rssi,        f.snr,
            f.frequency,   f.lat,           f.lon,         (uint16_t)f.len};
   xSemaphoreTake(spiLock(), portMAX_DELAY);
-  s_wfile.write((const uint8_t *)&r, sizeof(r));
-  s_wfile.write(f.payload, f.len);
-  if (((++s_count) & 0x0F) == 0) s_wfile.flush();
+  // Re-check under the lock: sdcapStopCapture() (UI task) clears s_capturing
+  // BEFORE taking spiLock to close s_wfile, so if we raced its stop we now see
+  // false here and must NOT write to the just-closed file.
+  if (s_capturing) {
+    s_wfile.write((const uint8_t *)&r, sizeof(r));
+    s_wfile.write(f.payload, f.len);
+    if (((++s_count) & 0x0F) == 0) s_wfile.flush();
+  }
   xSemaphoreGive(spiLock());
 }
 

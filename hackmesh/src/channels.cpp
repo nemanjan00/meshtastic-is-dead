@@ -45,6 +45,7 @@ static bool loadBlob(const char *k, const pb_msgdesc_t *fields, T *out) {
   size_t n = prefs.getBytesLength(k);
   if (!n) return false;
   uint8_t *buf = (uint8_t *)malloc(n);
+  if (!buf) return false;  // heap exhaustion -> keep defaults, don't null-deref in getBytes
   prefs.getBytes(k, buf, n);
   pb_istream_t is = pb_istream_from_buffer(buf, n);
   bool ok = pb_decode(&is, fields, out);
