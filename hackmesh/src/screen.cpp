@@ -46,6 +46,7 @@ static lv_disp_draw_buf_t drawBuf;
 static lv_disp_drv_t dispDrv;
 static lv_color_t *buf1 = nullptr;
 static lv_group_t *group = nullptr;
+static lv_obj_t *titleLbl = nullptr;  // persistent "hackmesh" brand (top-left)
 static lv_obj_t *statusLbl = nullptr;
 static lv_obj_t *battLbl = nullptr;   // top-right battery icon + percentage
 static lv_obj_t *menuList = nullptr;  // root menu (always present)
@@ -699,10 +700,15 @@ void screenBegin() {
 
   lv_obj_t *scr = lv_scr_act();
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x282a36), 0);
+  // persistent "hackmesh" brand, with the rotating status line beside it
+  titleLbl = lv_label_create(scr);
+  lv_obj_set_style_text_color(titleLbl, lv_color_hex(0xff79c6), 0);
+  lv_label_set_text(titleLbl, "hackmesh");
+  lv_obj_align(titleLbl, LV_ALIGN_TOP_LEFT, 4, 2);
   statusLbl = lv_label_create(scr);
   lv_obj_set_style_text_color(statusLbl, lv_color_hex(0xbd93f9), 0);
-  lv_label_set_text(statusLbl, "hackmesh");
-  lv_obj_align(statusLbl, LV_ALIGN_TOP_LEFT, 4, 2);
+  lv_label_set_text(statusLbl, "");
+  lv_obj_align_to(statusLbl, titleLbl, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
 
   // top-right battery: icon + percentage, refreshed in screenService()
   battLbl = lv_label_create(scr);
