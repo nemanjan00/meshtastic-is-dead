@@ -452,6 +452,10 @@ static void openNetStatus(lv_event_t *) {
     infoRow(page, l);
     snprintf(l, sizeof(l), "SSID: %s  %ddBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
     infoRow(page, l);
+    snprintf(l, sizeof(l), "gateway: %s", WiFi.gatewayIP().toString().c_str());
+    infoRow(page, l);
+    snprintf(l, sizeof(l), "DNS: %s", WiFi.dnsIP().toString().c_str());
+    infoRow(page, l);
   }
   snprintf(l, sizeof(l), "AP IP: %s", WiFi.softAPIP().toString().c_str());
   infoRow(page, l);
