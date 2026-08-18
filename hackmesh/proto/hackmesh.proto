@@ -138,6 +138,27 @@ message Log {
   uint32 epoch = 4;         // real wall-clock (from RTC), 0 if unset
 }
 
+// GPS + RTC status — pushed on the WS periodically and on connect.
+message GpsRtc {
+  bool gps_present = 1;
+  bool gps_fix = 2;
+  float lat = 3;
+  float lon = 4;
+  uint32 sats = 5;
+  bool gps_time_valid = 6;
+  bool rtc_present = 7;
+  uint32 epoch = 8;          // device clock, UTC seconds
+  sint32 tz_offset_min = 9;  // display timezone offset (persisted)
+}
+
+// Set the clock and/or the display timezone (CMD_SET_TIME).
+message SetTime {
+  uint32 epoch = 1;          // UTC seconds
+  sint32 tz_offset_min = 2;
+  bool set_clock = 3;        // apply epoch to system clock + RTC
+  bool set_tz = 4;           // apply tz_offset_min
+}
+
 // WebSocket transport — every message is a typed Envelope (the "packet type on
 // socket"). No untyped text frames, no JSON. Dispatch on the oneof tag.
 message Envelope {
@@ -149,5 +170,6 @@ message Envelope {
     Keys keys = 5;
     WifiConfig wifi = 6;
     WifiStatus wifi_status = 7;
+    GpsRtc gps_rtc = 8;
   }
 }

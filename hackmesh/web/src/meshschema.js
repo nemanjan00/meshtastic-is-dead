@@ -26,6 +26,8 @@ export const Keys = root.lookupType("hackmesh.Keys");
 export const Frame = root.lookupType("hackmesh.Frame");
 export const WifiConfig = root.lookupType("hackmesh.WifiConfig");
 export const WifiStatus = root.lookupType("hackmesh.WifiStatus");
+export const GpsRtc = root.lookupType("hackmesh.GpsRtc");
+export const SetTime = root.lookupType("hackmesh.SetTime");
 
 // portnum enum name -> concrete payload message type
 const PAYLOAD_TYPES = {

@@ -12,6 +12,7 @@
 
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
+#include <Preferences.h>
 #include <WiFi.h>
 
 #include <pb_decode.h>
@@ -212,12 +213,43 @@ static size_t encodeWifiStatusEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
+// Display timezone offset (minutes) — persisted; the device clock stays UTC.
+static int32_t g_tzOffsetMin = 0;
+static void tzLoad() {
+  Preferences p;
+  if (p.begin("hm-tz", true)) { g_tzOffsetMin = p.getInt("tz", 0); p.end(); }
+}
+static void tzSave() {
+  Preferences p;
+  if (p.begin("hm-tz", false)) { p.putInt("tz", g_tzOffsetMin); p.end(); }
+}
+
+static size_t encodeGpsRtcEnvelope(uint8_t *buf, size_t cap) {
+  hackmesh_Envelope env = hackmesh_Envelope_init_zero;
+  env.which_msg = hackmesh_Envelope_gps_rtc_tag;
+  hackmesh_GpsRtc &g = env.msg.gps_rtc;
+  GpsFix fx = gpsFix();
+#ifdef HAS_GPS
+  g.gps_present = true;
+#endif
+  g.gps_fix = fx.valid;
+  g.lat = fx.lat;
+  g.lon = fx.lon;
+  g.sats = fx.sats;
+  g.gps_time_valid = fx.timeValid;
+  g.rtc_present = powerRtcPresent();
+  g.epoch = (uint32_t)time(nullptr);
+  g.tz_offset_min = g_tzOffsetMin;
+  pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+  return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
+}
+
 using EnvEncoder = size_t (*)(uint8_t *, size_t);
 
 // The device's mutable state, in the order a fresh client should receive it.
 static EnvEncoder const kStateEncoders[] = {
     encodeConfigEnvelope, encodeChannelsEnvelope, encodeKeysEnvelope,
-    encodeWifiEnvelope, encodeWifiStatusEnvelope,
+    encodeWifiEnvelope, encodeWifiStatusEnvelope, encodeGpsRtcEnvelope,
 };
 
 static void broadcast(EnvEncoder enc) {
@@ -311,6 +343,16 @@ static void drainCommands() {
         }
         break;
       }
+      case CMD_SET_TIME: {
+        hackmesh_SetTime st = hackmesh_SetTime_init_zero;
+        pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
+        if (pb_decode(&is, hackmesh_SetTime_fields, &st)) {
+          if (st.set_clock) powerSetTime((time_t)st.epoch);  // system clock + queued RTC write
+          if (st.set_tz) { g_tzOffsetMin = st.tz_offset_min; tzSave(); }
+          broadcast(encodeGpsRtcEnvelope);
+        }
+        break;
+      }
     }
     if (c.data) free(c.data);
     if (c.done) xSemaphoreGive(c.done);
@@ -333,6 +375,7 @@ void setup() {
   spiLock();         // create the shared-SPI mutex before the ui task starts
   controlBegin();    // RPC queue
   storeBegin();      // key + channel store (NVS; survives app reflash)
+  tzLoad();          // display timezone offset (NVS)
   powerBegin();      // RTC -> system time (real log timestamps) + battery
   gpsBegin();        // GPS for wardriving geotags
   logf("hackmesh booting — meshtastic multitool");
@@ -399,6 +442,10 @@ void setup() {
   });
   api.put("/api/wifi", [](Req &req, Res &res) {
     controlPostBody(CMD_SET_WIFI, (const uint8_t *)req.body().c_str(), req.body().length());
+    res.status(202, "queued");
+  });
+  api.put("/api/time", [](Req &req, Res &res) {
+    controlPostBody(CMD_SET_TIME, (const uint8_t *)req.body().c_str(), req.body().length());
     res.status(202, "queued");
   });
   api.get("/api/wifi/status", [](Req &, Res &res) {
@@ -469,6 +516,15 @@ void setup() {
   logf("hackmesh ready");
 }
 
+// Push GPS/RTC status to connected clients so the tab stays live.
+static void gpsRtcTick() {
+  static uint32_t last = 0;
+  if (ws.count() && millis() - last > 2000) {
+    last = millis();
+    broadcast(encodeGpsRtcEnvelope);
+  }
+}
+
 void loop() {
   radioLoop();
   gpsLoop();
@@ -477,4 +533,5 @@ void loop() {
   ws.cleanupClients();
   tools.tickAll();
   wifiStatusTick();  // periodic RSSI refresh (esp_wifi read on the loop task)
+  gpsRtcTick();      // periodic GPS/RTC status push
 }

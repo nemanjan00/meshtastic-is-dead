@@ -67,6 +67,13 @@ const net = state({
   saved: false, scanning: false, scanResults: [],
 });
 
+// GPS + RTC status (fed by the WS gps_rtc Envelope) + the manual set-time form.
+const gps = state({
+  present: false, fix: false, lat: 0, lon: 0, sats: 0, timeValid: false,
+  rtcPresent: false, epoch: 0, tz: 0,
+});
+const timeform = state({ dt: "", tz: -new Date().getTimezoneOffset() });
+
 // Key + channel store (mirrors the device NVS), fed by the WS keys/channels
 // envelopes; edited in Settings and pushed back via setKeys/setChannels.
 const store = state({ keys: [], channels: [] });
@@ -276,6 +283,7 @@ function connect() {
   ws.onopen = () => {
     ui.status = "connected";
     reconnectDelay = 1000;
+    pushBrowserTime();  // seed the device clock from the browser (once per load)
   };
   ws.onclose = () => {
     ui.status = "disconnected";
@@ -327,6 +335,12 @@ function connect() {
         store.keys = (env.keys.keys || []).map((k) => ({ id: k.id, name: k.name || "", psk: k.psk || new Uint8Array(0) }));
       } else if (env.channels) {
         store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
+      } else if (env.gps_rtc) {
+        const g = env.gps_rtc;
+        gps.present = !!g.gps_present; gps.fix = !!g.gps_fix;
+        gps.lat = g.lat || 0; gps.lon = g.lon || 0; gps.sats = g.sats || 0;
+        gps.timeValid = !!g.gps_time_valid; gps.rtcPresent = !!g.rtc_present;
+        gps.epoch = g.epoch || 0; gps.tz = g.tz_offset_min || 0;
       } else if (env.log) {
         const l = env.log;
         ui.logs = [...ui.logs.slice(-499), { id: ++logSeq, epoch: l.epoch || 0, ms: l.timestamp_ms || 0, lvl: typeof l.level === "number" ? l.level : 0, text: l.text || "" }];
@@ -827,12 +841,68 @@ function settingsTab() {
   ]);
 }
 
+// --- GPS & RTC ---------------------------------------------------------------
+let timePushed = false;
+// Seed the device clock from the browser once per page load (browser-on-connect).
+// Once-only so a WS reconnect can't clobber a manual correction.
+function pushBrowserTime() {
+  if (timePushed) return;
+  timePushed = true;
+  const tz = -new Date().getTimezoneOffset();
+  http("").setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true }).catch(() => {});
+}
+function syncBrowser() {
+  const tz = -new Date().getTimezoneOffset();
+  http("").setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true });
+}
+function applyManualTime() {
+  if (!timeform.dt) return;
+  const tz = parseInt(timeform.tz, 10) || 0;
+  const wallMs = Date.parse(timeform.dt + ":00Z"); // datetime-local read as device-LOCAL wall time
+  if (isNaN(wallMs)) return;
+  const epoch = Math.floor(wallMs / 1000) - tz * 60; // local = utc + tz  ->  utc = local - tz
+  http("").setTime({ epoch, tz_offset_min: tz, set_clock: true, set_tz: true });
+}
+const isoShort = (ms) => new Date(ms).toISOString().replace("T", " ").replace(/\..+/, "");
+const fmtUtc = (e) => (e ? isoShort(e * 1000) + " UTC" : "—");
+const fmtLocal = (e, tz) => (e ? isoShort((e + tz * 60) * 1000) : "—");
+const tzLabel = (tz) => { const a = Math.abs(tz); return `UTC${tz < 0 ? "-" : "+"}${String((a / 60) | 0).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`; };
+const grid = (rows) => el("div", { class: "netgrid" }, rows.flatMap(([k, v]) => [el("div", { class: "ng-k" }, k), el("div", {}, v)]));
+
+function gpsRtcTab() {
+  return el("div", { class: "settings" }, [
+    el("div", { class: "section-title" }, "GPS"),
+    el("div", {}, () => grid([
+      ["module", gps.present ? "present" : "absent"],
+      ["fix", gps.fix ? "yes" : "no"],
+      ["satellites", String(gps.sats)],
+      ["latitude", gps.fix ? gps.lat.toFixed(6) : "—"],
+      ["longitude", gps.fix ? gps.lon.toFixed(6) : "—"],
+      ["GPS UTC time", gps.timeValid ? "valid" : "—"],
+    ])),
+    el("div", { class: "section-title" }, "RTC / CLOCK"),
+    el("div", {}, () => grid([
+      ["RTC chip", gps.rtcPresent ? "present" : "absent"],
+      ["device UTC", fmtUtc(gps.epoch)],
+      ["device local", gps.epoch ? fmtLocal(gps.epoch, gps.tz) + "  " + tzLabel(gps.tz) : "—"],
+    ])),
+    el("div", { class: "section-title" }, "CORRECT"),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "date/time (local)"), el("input", { class: "keyin", type: "datetime-local", bind: [timeform, "dt"] })]),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "tz offset (min)"), el("input", { class: "keyin", type: "number", bind: [timeform, "tz"] })]),
+    el("div", { class: "keyrow" }, [
+      el("button", { class: "btn go", onclick: applyManualTime }, "set clock + tz"),
+      el("button", { class: "btn", onclick: syncBrowser }, "sync from browser"),
+    ]),
+  ]);
+}
+
 const TOOLS = [nodeBlastTool];
 
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },
   ...Object.fromEntries(TOOLS.map((t) => [t.id, { label: t.label, view: t.view }])),
   settings: { label: "settings", view: settingsTab },
+  gps: { label: "gps & rtc", view: gpsRtcTab },
   log: { label: "log", view: logTab },
 };
 
