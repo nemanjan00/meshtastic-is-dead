@@ -438,7 +438,7 @@ static void fieldLabel(lv_obj_t *parent, const char *txt) {
 
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
-static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan;
+static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
 
 // Minimal base64 decoder for PSK entry (matches the web's AQ== convention).
 static size_t b64decode(const char *in, uint8_t *out, size_t cap) {
@@ -663,6 +663,14 @@ static void blastStartCb(lv_event_t *) {
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_NodeBlast_fields, &nb)) controlPostBody(CMD_NODEBLAST, buf, os.bytes_written);
 }
+// Picking a preset fills the names + short-name fields (still editable after).
+static void blPresetPickCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddBlPreset);  // 0 = (custom) -> leave fields
+  if (sel <= 0 || sel - 1 >= (int)BLAST_PRESET_COUNT) return;
+  const BlastPreset &p = BLAST_PRESETS[sel - 1];
+  lv_textarea_set_text(taBlNames, p.names);
+  lv_textarea_set_text(taBlShort, p.shortName);
+}
 // Picking a stored channel prefills the blast's hash + key (from its key ref).
 static void blChanPickCb(lv_event_t *) {
   int sel = lv_dropdown_get_selected(ddBlChan);  // 0 = (custom) -> leave fields
@@ -683,6 +691,14 @@ static void openBlast(lv_event_t *) {
   keysGet(&g_keys);
   blastStatus = lv_label_create(page);  // live running/idle indicator (screenService)
   lv_label_set_text(blastStatus, "");
+  fieldLabel(page, "preset (fills names + short)");
+  ddBlPreset = lv_dropdown_create(page);
+  { String o = "(custom)";
+    for (uint8_t i = 0; i < BLAST_PRESET_COUNT; i++) { o += "\n"; o += BLAST_PRESETS[i].label; }
+    lv_dropdown_set_options(ddBlPreset, o.c_str()); }
+  fullWidth(ddBlPreset);
+  lv_obj_add_event_cb(ddBlPreset, blPresetPickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(ddBlPreset);
   taBlNames = txtField(page, "names (comma-sep)", "hackmesh");
   taBlShort = txtField(page, "short name", "HAX");
   taBlInt = numField(page, "interval ms", "500");

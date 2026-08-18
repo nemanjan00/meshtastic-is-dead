@@ -38,6 +38,27 @@ class NodeBlast : public Tool {
   uint8_t channel_ = 0x08;  // channel hash byte
 };
 
+// Canned name-lists for the on-screen blast picker — so the flood can be set up
+// on the device without thumb-typing a comma list on the T-Pager keyboard. Each
+// preset fills the "names" + "short name" fields; the operator can still edit.
+// (No rickroll: the demo names are neutral/plausible, not song lyrics.)
+struct BlastPreset {
+  const char *label;      // dropdown entry
+  const char *shortName;  // short-name field
+  const char *names;      // comma-separated long names
+};
+static const BlastPreset BLAST_PRESETS[] = {
+    {"Decoy grid", "DCY",
+     "node-01,node-02,node-03,node-04,node-05,node-06,node-07,node-08"},
+    {"Ghost mesh", "GHST",
+     "Wanderer,Nomad,BaseCamp,RiverBend,HillTop,OldMill,LongShot,Drifter"},
+    {"Repeater spoof", "RPT",
+     "Repeater,Relay,Gateway,Router,Backbone,Uplink,Mirror,Echo"},
+    {"BalCCon", "BCC",
+     "BalCCon,packet-fox,rf-kid,mesh-goblin,0xDEAD,noisyneighbor,solder-smoke,antenna-gremlin"},
+};
+static const uint8_t BLAST_PRESET_COUNT = sizeof(BLAST_PRESETS) / sizeof(BLAST_PRESETS[0]);
+
 // Is a Node Blast currently active? (UI status indicator; reads the singleton.)
 bool nodeBlastRunning();
 
