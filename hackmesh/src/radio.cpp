@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <RadioLib.h>
+#include <SPI.h>
 
 #include "config.h"
 #include "frame.h"
@@ -34,10 +35,22 @@ namespace hm {
 #define LORA_PREAMBLE 16
 #define LORA_TX_POWER 17
 
+// SPI bus for the radio. When a board pins the LoRa SPI explicitly (LORA_SCK…)
+// we give the radio its OWN SPIClass (HSPI/SPI3 on the S3) begun on those pins —
+// otherwise RadioLib falls back to the core's default S3 pins and begin() hangs.
+// On the Heltec Paper this also keeps the radio bus separate from the e-ink,
+// which owns the global SPI (FSPI/SPI2). Boards without LORA_SCK use global SPI.
+#if defined(LORA_SCK)
+static SPIClass radioSPI(HSPI);
+#define HM_RADIO_SPI radioSPI
+#else
+#define HM_RADIO_SPI SPI
+#endif
+
 #if defined(HACKMESH_RADIO_LR1121)
 // LilyGo T-Pager: LR1121, DIO1=IRQ, DIO2=BUSY, DIO2/DIO3 handled by the RF
 // switch table + TCXO. Pins/table lifted from the Meshtastic tlora-pager variant.
-static LR1121 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY);
+static LR1121 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY, HM_RADIO_SPI);
 static const uint32_t rfswitch_dio_pins[] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6, RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC};
 static const Module::RfSwitchMode_t rfswitch_table[] = {
@@ -50,18 +63,21 @@ static const Module::RfSwitchMode_t rfswitch_table[] = {
 #elif defined(HACKMESH_RADIO_SX1262)
 // Heltec Wireless Paper V2: SX1262, DIO1=IRQ, DIO2=BUSY, DIO2-as-RF-switch,
 // TCXO 1.8 V. Pins from the meshtastic heltec_wireless_paper variant.
-static SX1262 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY);
+static SX1262 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY, HM_RADIO_SPI);
 #define LORA_TCXO_V 1.8f
 #define RADIO_NAME "SX1262"
 #else
-static SX1276 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1);
+static SX1276 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1, HM_RADIO_SPI);
 #define RADIO_NAME "SX1276"
 #endif
 
 static volatile bool rxFlag = false;
+static volatile bool txing = false;  // true across transmit()+re-arm
 static bool ready = false;
 
-static void IRAM_ATTR onRx() { rxFlag = true; }
+// DIO1 is shared for RxDone and TxDone. While transmitting (and re-arming RX),
+// ignore the edge so our own TxDone can't masquerade as a received packet.
+static void IRAM_ATTR onRx() { if (!txing) rxFlag = true; }
 
 bool radioReady() { return ready; }
 
@@ -81,6 +97,9 @@ void radioApplyConfig() {
 void radioBegin() {
   const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
   const float freq = radioFreqMHz(config.region, config.modem);
+#if defined(LORA_SCK)
+  radioSPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);  // dedicated LoRa bus
+#endif
 #if defined(HACKMESH_RADIO_LR1121)
   int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER,
                        LORA_PREAMBLE, LORA_TCXO_V);
@@ -105,10 +124,18 @@ void radioBegin() {
   bus.subscribe([](const Frame &f) {
     if (f.kind != Frame::RF || f.dir != Frame::TX || !ready) return;
     xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus (display/SD too)
+    txing = true;  // gate onRx across TX + re-arm (shared DIO1 TxDone/RxDone)
+    uint32_t t0 = millis();
     int tst = radio.transmit((uint8_t *)f.payload, f.len);
+    uint32_t took = millis() - t0;
     radio.startReceive();
+    rxFlag = false;  // drop any edge the guard couldn't (belt & suspenders)
+    txing = false;
     xSemaphoreGive(spiLock());
-    if (tst != RADIOLIB_ERR_NONE) logf("radio: tx err %d", tst);
+    // transmit() blocks until the SX1262 TX-done IRQ (DIO1) fires; ERR_NONE means
+    // the PA actually keyed and completed — i.e. RF really went out on-air.
+    if (tst != RADIOLIB_ERR_NONE) logf("radio: TX err %d", tst);
+    else logf("radio: TX %u B on-air (%u ms)", (unsigned)f.len, (unsigned)took);
   });
 
   logf("radio: " RADIO_NAME " up, %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);

@@ -14,3 +14,12 @@ hackmesh.Key.psk max_size:32
 hackmesh.Keys.keys max_count:16
 hackmesh.Channel.name max_size:16
 hackmesh.Channels.channels max_count:16
+hackmesh.WifiConfig.ap_ssid max_size:32
+hackmesh.WifiConfig.ap_pass max_size:64
+hackmesh.WifiConfig.sta_ssid max_size:32
+hackmesh.WifiConfig.sta_pass max_size:64
+hackmesh.WifiStatus.sta_ssid max_size:32
+hackmesh.WifiStatus.sta_ip max_size:16
+hackmesh.WifiStatus.ap_ip max_size:16
+hackmesh.WifiStatus.gateway max_size:16
+hackmesh.WifiStatus.dns max_size:16

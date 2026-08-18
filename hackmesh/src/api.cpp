@@ -7,9 +7,13 @@ namespace hm {
 // assembled body to the user handler in the onRequest callback (which fires
 // after the body is complete, or immediately for bodyless methods like GET).
 void Api::route(WebRequestMethodComposite method, const char *path, Handler h) {
+  // Exact URI match, not the library default (BackwardCompatible = prefix): a
+  // prefix match lets "/api/wifi" swallow "/api/wifi/status". Exact keeps nested
+  // REST paths independent.
   server_.on(
-      path, method,
+      AsyncURIMatcher::exact(path), method,
       [h](AsyncWebServerRequest *req) {
+        req->client()->setNoDelay(true);  // no Nagle stall on larger bodies
         auto *buf = static_cast<String *>(req->_tempObject);
         Req rq(req, buf ? *buf : String());
         Res rs(req);

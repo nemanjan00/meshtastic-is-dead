@@ -7,12 +7,12 @@
 //   await http("http://192.168.4.1").setConfig({ region: 1, modem: 0 });
 //   port.write(serial.command(CMD.REBOOT));            // over USB serial
 
-import { Config, NodeBlast, Keys, Channels, Frame, Envelope } from "./meshschema.js";
+import { Config, NodeBlast, Keys, Channels, Frame, Envelope, WifiConfig, WifiStatus } from "./meshschema.js";
 
 // Must match the C CmdType enum order (control.h).
 export const CMD = {
   SET_CONFIG: 0, TX_FRAME: 1, NODEBLAST: 2, SET_CHANNELS: 3, SET_KEYS: 4,
-  REBOOT: 5, SHUTDOWN: 6,
+  REBOOT: 5, SHUTDOWN: 6, SET_WIFI: 7,
 };
 
 // --- protobuf command bodies -------------------------------------------------
@@ -21,6 +21,7 @@ export const build = {
   nodeBlast: (o) => NodeBlast.encode(NodeBlast.create(o)).finish(),
   keys: (o) => Keys.encode(Keys.create(o)).finish(),
   channels: (o) => Channels.encode(Channels.create(o)).finish(),
+  wifi: (o) => WifiConfig.encode(WifiConfig.create(o)).finish(),
   txFrame: (payload) => Frame.encode(Frame.create({ direction: 2, payload })).finish(),
 };
 
@@ -64,6 +65,7 @@ export function http(base = "") {
     setConfig: (o) => send("PUT", "/api/config", build.config(o)),
     setKeys: (o) => send("PUT", "/api/keys", build.keys(o)),
     setChannels: (o) => send("PUT", "/api/channels", build.channels(o)),
+    setWifi: (o) => send("PUT", "/api/wifi", build.wifi(o)),
     nodeBlast: (o) => send("POST", "/api/tools/node-blast", build.nodeBlast(o)),
     tx: (payload) => send("POST", "/api/tx", build.txFrame(payload)),
     reboot: () => send("POST", "/api/reboot"),
@@ -71,6 +73,8 @@ export function http(base = "") {
     getConfig: () => send("GET", "/api/config").then((r) => r.arrayBuffer()).then((b) => Config.decode(new Uint8Array(b))),
     getKeys: () => send("GET", "/api/keys").then((r) => r.arrayBuffer()).then((b) => Keys.decode(new Uint8Array(b))),
     getChannels: () => send("GET", "/api/channels").then((r) => r.arrayBuffer()).then((b) => Channels.decode(new Uint8Array(b))),
+    getWifi: () => send("GET", "/api/wifi").then((r) => r.arrayBuffer()).then((b) => WifiConfig.decode(new Uint8Array(b))),
+    getWifiStatus: () => send("GET", "/api/wifi/status").then((r) => r.arrayBuffer()).then((b) => WifiStatus.decode(new Uint8Array(b))),
   };
 }
 

@@ -23,7 +23,14 @@ class Res {
     req_->send(code, "text/plain", body);
   }
   void proto(const uint8_t *body, size_t len, int code = 200) {
-    req_->send(req_->beginResponse(code, "application/x-protobuf", body, len));
+    // MUST copy: beginResponse(code,type,ptr,len) makes an AsyncProgmemResponse
+    // that keeps only the pointer and reads it asynchronously — a caller's stack
+    // buffer would be gone by send time (use-after-scope -> garbage). A response
+    // stream owns its bytes.
+    auto *r = req_->beginResponseStream("application/x-protobuf", len + 16);
+    r->setCode(code);
+    if (len) r->write(body, len);
+    req_->send(r);
   }
   void status(int code, const String &msg = String()) {
     req_->send(code, "text/plain", msg);

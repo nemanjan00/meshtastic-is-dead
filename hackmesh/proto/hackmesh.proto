@@ -34,6 +34,42 @@ message Config {
   uint32 modem = 2;
 }
 
+// Full WiFi config — set at runtime (persisted to NVS), from any front-end.
+// Replaces the compile-time wifi_secrets.h. `mode` picks SoftAP, station, or
+// both. STA join failure always falls back to keeping the AP up, so a bad
+// credential never locks you out (serial + AP still reach the device).
+enum WifiMode {
+  WIFI_MODE_AP = 0;      // SoftAP only (default; the 'hackmesh' AP)
+  WIFI_MODE_STA = 1;     // join an existing network only
+  WIFI_MODE_APSTA = 2;   // keep the AP up AND join a network
+}
+message WifiConfig {
+  WifiMode mode = 1;
+  string ap_ssid = 2;
+  string ap_pass = 3;   // "" = open AP
+  string sta_ssid = 4;
+  string sta_pass = 5;
+}
+
+// Live WiFi/network status — read-only, observed after wifiApply(). Passwords
+// are never included here.
+enum WifiState {
+  WIFI_STATE_AP_ONLY = 0;    // SoftAP up, not joining a network
+  WIFI_STATE_CONNECTING = 1; // STA association in progress
+  WIFI_STATE_CONNECTED = 2;  // STA joined
+  WIFI_STATE_FAILED = 3;     // STA join failed -> AP fallback
+}
+message WifiStatus {
+  WifiMode mode = 1;
+  WifiState state = 2;
+  string sta_ssid = 3;
+  string sta_ip = 4;
+  string ap_ip = 5;
+  string gateway = 6;
+  string dns = 7;
+  sint32 rssi = 8;   // STA RSSI dBm (0 if not connected)
+}
+
 // A named key (PSK). Decryption tries EVERY key against EVERY message — no
 // clever matching, we have CPU to spare.
 message Key {
@@ -75,12 +111,13 @@ message MeshData {
 }
 
 // node-blast command — the REST body (protobuf, not JSON). Cycles through a
-// customizable list of node names; each name gets a stable spoofed id (from +
-// index) so the mesh sees them as distinct nodes.
+// customizable list of node names. If `from` is pinned, each name gets a stable
+// spoofed id (from + index) so the mesh sees a fixed set of distinct nodes; if
+// `from` is 0, every frame uses a fresh random id (floods the NodeDB).
 message NodeBlast {
   repeated string names = 1;  // long_names to cycle (e.g. rickroll lyrics)
   string short_name = 2;
-  uint32 from = 3;            // base source node id (0 = random)
+  uint32 from = 3;            // base source node id (0 = fresh random per frame)
   int32 count = 4;           // total frames, 0 = continuous
   uint32 interval_ms = 5;
   bool stop = 6;
@@ -110,5 +147,7 @@ message Envelope {
     Log log = 3;
     Channels channels = 4;
     Keys keys = 5;
+    WifiConfig wifi = 6;
+    WifiStatus wifi_status = 7;
   }
 }

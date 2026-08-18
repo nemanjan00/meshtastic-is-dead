@@ -8,6 +8,8 @@
 // CTR never gates on validity, so this returns bytes for any input; whether
 // they're meaningful protobuf is the decoder's problem, not ours.
 
+import { aesCtr } from "./aes.js";
+
 const DEFAULT_PREFIX = Uint8Array.from([
   0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
   0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
@@ -34,6 +36,17 @@ export function channelKey(b64 = "AQ==") {
   throw new Error(`unsupported key length ${raw.length}`);
 }
 
+// Meshtastic channel hash = XOR(name UTF-8 bytes) ^ XOR(expanded PSK bytes).
+// This is the header `channel` byte. Uses the EXPANDED key (so "AQ==" -> the
+// 16-byte default), matching the firmware. e.g. ("LongFast","AQ==") = 0x08.
+export function channelHash(name, keyB64 = "AQ==") {
+  const key = channelKey(keyB64); // expanded 16/32 bytes, or null (unencrypted)
+  let h = 0;
+  for (const b of new TextEncoder().encode(name)) h ^= b;
+  if (key) for (const b of key) h ^= b;
+  return h & 0xff;
+}
+
 export function nonce(id, from) {
   const iv = new Uint8Array(16);
   const dv = new DataView(iv.buffer);
@@ -45,11 +58,20 @@ export function nonce(id, from) {
 export async function decrypt(ciphertext, { id, from }, keyB64 = "AQ==") {
   const raw = channelKey(keyB64); // null, 16 (AES-128) or 32 (AES-256) bytes
   if (raw === null) return new Uint8Array(ciphertext); // unencrypted channel
-  const key = await crypto.subtle.importKey("raw", raw, { name: "AES-CTR" }, false, ["decrypt"]);
-  const pt = await crypto.subtle.decrypt(
-    { name: "AES-CTR", counter: nonce(id, from), length: 128 },
-    key,
-    ciphertext
-  );
-  return new Uint8Array(pt);
+  const ct = ciphertext instanceof Uint8Array ? ciphertext : new Uint8Array(ciphertext);
+  const iv = nonce(id, from);
+  // WebCrypto is only available in a SECURE CONTEXT (https / localhost). The
+  // dashboard is served over plain http from the device, so crypto.subtle is
+  // undefined in the browser — fall back to the pure-JS AES-CTR there. (Node and
+  // https keep using the faster native path.)
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const key = await crypto.subtle.importKey("raw", raw, { name: "AES-CTR" }, false, ["decrypt"]);
+    const pt = await crypto.subtle.decrypt({ name: "AES-CTR", counter: iv, length: 128 }, key, ct);
+    return new Uint8Array(pt);
+  }
+  return aesCtr(raw, iv, ct);
 }
+
+// AES-CTR is symmetric: encrypting plaintext is the same operation as decrypting.
+// Re-crypt an edited payload by feeding the plaintext back through decrypt().
+export const encrypt = decrypt;

@@ -23,7 +23,8 @@ class NodeBlast : public Tool {
 
   PacketBus *bus_ = nullptr;
   bool active_ = false;
-  uint32_t baseFrom_ = 0;  // base spoofed id; each name uses baseFrom_ + index
+  uint32_t baseFrom_ = 0;  // pinned base spoofed id (baseFrom_ + index per name)
+  bool randomFrom_ = true; // no pinned 'from' -> fresh random node id per frame
   uint32_t last_ = 0;      // millis of last blast
   int count_ = 0;          // remaining frames (0 = continuous)
   int interval_ = 500;     // ms between frames

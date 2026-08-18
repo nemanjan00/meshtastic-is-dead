@@ -18,4 +18,10 @@ void keysSet(const hackmesh_Keys &in);
 void channelsGet(hackmesh_Channels *out);
 void channelsSet(const hackmesh_Channels &in);
 
+void wifiGet(hackmesh_WifiConfig *out);        // current WiFi config (from NVS)
+void wifiGetPublic(hackmesh_WifiConfig *out);  // same, passwords cleared (for clients)
+void wifiSet(const hackmesh_WifiConfig &in);   // persist WiFi config (empty field = keep)
+
+void configSaveNVS();  // persist region+modem so they survive reboot/reflash
+
 }  // namespace hm

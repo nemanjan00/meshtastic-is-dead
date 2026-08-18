@@ -6,8 +6,10 @@
 #include <freertos/task.h>
 #include <string.h>
 
+#include "config.h"
 #include "eink_log.h"
 #include "hm_log.h"
+#include "presets.h"
 #include "screen.h"
 
 namespace hm {
@@ -96,9 +98,19 @@ static void uiTask(void *) {
     einkService();
 #endif
     uint32_t now = millis();
-    if (now - last > 5000) {
+    (void)frames; (void)logs;  // used only by the on-screen status (below)
+    if (now - last > 2000) {
       last = now;
-      logf("ui: ring rx frames=%u logs=%u", (unsigned)frames, (unsigned)logs);
+#ifdef HAS_SCREEN
+      // Live status line — mirror the web header: current region/modem/frequency
+      // (reads the config globals directly, like the web GETs) + activity counts.
+      const Region &rg = REGIONS[config.region < REGION_COUNT ? config.region : 0];
+      const Modem &md = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
+      char st[100];
+      snprintf(st, sizeof(st), "hackmesh  %s/%s  %.3f MHz  rx %u  log %u", rg.name, md.name,
+               radioFreqMHz(config.region, config.modem), (unsigned)frames, (unsigned)logs);
+      screenSetStatus(st);
+#endif
     }
   }
 }

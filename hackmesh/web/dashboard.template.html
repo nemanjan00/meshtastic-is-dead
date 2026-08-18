@@ -17,55 +17,61 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:13px;line-height:1.45}
+/* Fluid root: the whole UI is sized in rem, so it scales with the viewport —
+   big on a 4K panel, still sane on a laptop or phone. Tune the middle term to
+   taste; everything below is rem-relative to this. */
+html{font-size:clamp(16px, 0.55vw + 12px, 30px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:1rem;line-height:1.55}
 #app{height:100vh;display:flex;flex-direction:column}
-button{font-family:inherit;font-size:12px}
+button{font-family:inherit;font-size:.9rem}
 
 /* --- topbar --- */
 .topbar{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
 .brand{color:var(--purple);font-weight:700;letter-spacing:.5px}
 .tagline{color:var(--dim)}
-.link{margin-left:auto;font-size:12px}
+.link{margin-left:auto;font-size:.82rem}
 .link-connected{color:var(--green)}
 .link-connecting{color:var(--yellow)}
 .link-disconnected{color:var(--red)}
 
 /* --- layout --- */
 .layout{flex:1;display:flex;min-height:0}
-.sidebar{width:240px;flex:none;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+.sidebar{width:clamp(260px, 24vw, 620px);flex:none;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
 
-.pane-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;color:var(--dim);border-bottom:1px solid var(--line);text-transform:uppercase;font-size:11px;letter-spacing:.5px}
-.btn{background:var(--sel);color:var(--fg);border:none;padding:2px 8px;cursor:pointer}
+.pane-head{display:flex;align-items:center;justify-content:space-between;padding:.5rem .7rem;color:var(--dim);border-bottom:1px solid var(--line);text-transform:uppercase;font-size:.75rem;letter-spacing:.5px}
+.btn{background:var(--sel);color:var(--fg);border:none;padding:.35rem .8rem;cursor:pointer;font-size:.85rem}
 .btn:hover{background:var(--purple);color:var(--bg)}
 
 /* --- filter bar --- */
 .filterbar{display:flex;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line)}
-.filt{flex:1;min-width:0;background:var(--bg2);color:var(--fg);border:1px solid var(--line);font-family:inherit;font-size:11px;padding:2px 4px}
-.filt.sm{flex:none;width:40px}
+.filt{flex:1;min-width:0;background:var(--bg2);color:var(--fg);border:1px solid var(--line);font-family:inherit;font-size:.82rem;padding:.28rem .4rem}
+.filt.sm{flex:none;width:3.4rem}
 .filt:focus{outline:none;border-color:var(--purple)}
 
 /* --- packet list (virtualized: fixed row height, position:relative) --- */
 .packet-list{flex:1;overflow:auto;position:relative}
-.packet{display:flex;gap:8px;align-items:center;padding:0 10px;height:22px;box-sizing:border-box;cursor:pointer;border-left:2px solid transparent;white-space:nowrap;overflow:hidden}
+/* Row height is rem-based (scales with the fluid root); app.js reads it back
+   (rowH()) so the virtual-window math stays exact. Keep 2.1rem in sync there. */
+.packet{display:flex;gap:.5rem;align-items:center;padding:0 .7rem;height:2.1rem;font-size:.85rem;box-sizing:border-box;cursor:pointer;border-left:2px solid transparent;white-space:nowrap;overflow:hidden}
 .packet:hover{background:var(--bg2)}
 .packet.sel{background:var(--sel);border-left-color:var(--purple)}
-.packet.sample .pk-dir{opacity:.6}
-.pk-dir{width:22px;font-weight:700;flex:none}
+.packet.imported .pk-dir{opacity:.6}
+.pk-dir{width:1.9rem;font-weight:700;flex:none}
 .dir-RX{color:var(--green)} .dir-TX{color:var(--orange)} .dir-x{color:var(--dim)}
 .pk-node{color:var(--cyan);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pk-type{color:var(--purple);width:80px;flex:none;overflow:hidden}
+.pk-type{color:var(--purple);width:5rem;flex:none;overflow:hidden}
 .pk-rssi{color:var(--dim);margin-left:auto;flex:none}
 
 /* --- tabs --- */
 .tabbar{display:flex;background:var(--bg2);border-bottom:1px solid var(--line)}
-.tab{background:transparent;color:var(--dim);border:none;border-right:1px solid var(--line);padding:6px 14px;cursor:pointer}
+.tab{background:transparent;color:var(--dim);border:none;border-right:1px solid var(--line);padding:.55rem 1.1rem;cursor:pointer;font-size:.9rem}
 .tab:hover{color:var(--fg)}
 .tab.active{color:var(--fg);background:var(--bg);border-bottom:2px solid var(--purple)}
 .tabbody{flex:1;overflow:auto;padding:12px}
 
 /* --- analyzer --- */
-.section-title{color:var(--pink);font-size:11px;letter-spacing:1px;margin:14px 0 6px;border-bottom:1px solid var(--line);padding-bottom:3px}
+.section-title{color:var(--pink);font-size:.8rem;letter-spacing:1px;margin:1rem 0 .5rem;border-bottom:1px solid var(--line);padding-bottom:.25rem}
 .section-title:first-child{margin-top:0}
 .empty,.todo{color:var(--dim)}
 .todo{margin-top:10px}
@@ -107,8 +113,8 @@ button{font-family:inherit;font-size:12px}
 
 /* --- meshtastic data --- */
 .keyrow{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.keylbl{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
-.keyin{background:var(--bg2);color:var(--fg);border:1px solid var(--line);padding:2px 6px;font-family:inherit;font-size:12px;width:240px}
+.keylbl{color:var(--dim);font-size:.78rem;text-transform:uppercase;letter-spacing:.5px;min-width:5rem}
+.keyin{background:var(--bg2);color:var(--fg);border:1px solid var(--line);padding:.35rem .5rem;font-family:inherit;font-size:.9rem;width:20rem;max-width:100%}
 .keyin:focus{outline:none;border-color:var(--purple)}
 .dim{color:var(--dim)}
 .badge{display:inline-block;font-size:10px;letter-spacing:.5px;padding:1px 6px;margin-bottom:6px;text-transform:uppercase}
@@ -125,8 +131,42 @@ button{font-family:inherit;font-size:12px}
 .blast-stat{color:var(--dim)}
 .blast-stat.on{color:var(--green)}
 
-/* --- log --- */
-.logview pre{margin:0;white-space:pre-wrap;color:var(--green)}
+/* --- analyzer editor --- */
+.ana-head{display:flex;align-items:center;gap:.6rem;margin:0 0 .5rem}
+.ana-head .section-title{margin:0;border:none;padding:0;flex:none}
+.btn.go{background:var(--green);color:var(--bg);font-weight:700}
+.btn.del{background:var(--red);color:var(--bg)}
+.hexedit{width:100%;background:var(--bg2);color:var(--orange);border:1px solid var(--line);font-family:inherit;font-size:.85rem;padding:.4rem;resize:vertical;word-break:break-all;line-height:1.5;margin-bottom:.5rem}
+.hexedit:focus{outline:none;border-color:var(--purple)}
+.payedit{color:var(--fg)}
+.fedit{background:var(--bg2);color:var(--fg);border:1px solid var(--line);font-family:inherit;font-size:.82rem;padding:.15rem .4rem;width:100%;max-width:16rem}
+.fedit.sm{width:4.5rem}
+.fedit:focus{outline:none;border-color:var(--purple)}
+.keyin.nm{width:9rem} .keyin.sm{width:5rem}
+
+/* --- network status grid --- */
+.netgrid{display:grid;grid-template-columns:auto 1fr;gap:.2rem 1.2rem;font-size:.88rem;max-width:32rem}
+.ng-k{color:var(--dim);text-transform:uppercase;letter-spacing:.5px;font-size:.72rem;align-self:center}
+.ng-v{color:var(--fg)}
+
+/* --- console log (devtools-style) --- */
+.console{flex:1;overflow:auto;background:var(--bg2);padding:.3rem 0;font-size:.82rem;line-height:1.55}
+.logline{display:flex;gap:.7rem;padding:.06rem .8rem;white-space:pre-wrap;word-break:break-word;border-bottom:1px solid rgba(255,255,255,.03);color:var(--fg)}
+.logline:hover{background:rgba(255,255,255,.04)}
+.log-ts{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+.log-lvl{flex:none;width:2.8rem;font-weight:700;color:var(--cyan)}
+.log-warn{color:var(--yellow)} .log-warn .log-lvl{color:var(--yellow)}
+.log-err{color:var(--red)} .log-err .log-lvl{color:var(--red)}
+.log-msg{flex:1;min-width:0}
+
+/* --- packet time column --- */
+.pk-ts{color:var(--dim);flex:none;font-variant-numeric:tabular-nums;font-size:.78rem}
+
+/* --- modal (import) --- */
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:100}
+.modal{background:var(--panel);border:1px solid var(--purple);border-radius:6px;padding:1rem 1.2rem;width:min(92vw,40rem);box-shadow:0 .5rem 2.5rem rgba(0,0,0,.5)}
+.modal .section-title{margin-top:0}
+.modal .keyrow{margin-top:.7rem}
 
 /* --- responsive: stack sidebar above main on narrow screens (phones) --- */
 @media (max-width:640px){

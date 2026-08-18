@@ -19,7 +19,7 @@ namespace hm {
 // dispatch case; all three transports then reach it.
 enum CmdType : uint8_t {
   CMD_SET_CONFIG, CMD_TX_FRAME, CMD_NODEBLAST, CMD_SET_CHANNELS, CMD_SET_KEYS,
-  CMD_REBOOT, CMD_SHUTDOWN
+  CMD_REBOOT, CMD_SHUTDOWN, CMD_SET_WIFI
 };
 
 struct Command {

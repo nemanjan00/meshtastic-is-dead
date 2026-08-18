@@ -14,19 +14,34 @@
 //     async decodes bail before writing, so the sweep workflow can't stripe the
 //     sets with mixed-key results.
 
-import { state, el, mount, when, list, effect } from "@nemanjan00/qrp";
+import { state, el, mount, when, list, effect, scoped } from "@nemanjan00/qrp";
+import { portal, dismissable, trapFocus } from "@nemanjan00/qrp/behaviors";
 import { dissect } from "./src/rfwrapper.js";
 import { jsonTree } from "./src/jsontree.js";
 import { hexView } from "./src/hexview.js";
-import { decrypt } from "./src/meshcrypto.js";
-import { decodeData, Envelope } from "./src/meshschema.js";
+import { decrypt, encrypt, channelHash } from "./src/meshcrypto.js";
+import { decodeData, encodeData, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
+import { http } from "./src/client.js";
 import nodeBlastTool from "../tools/node_blast/ui.js";
 
 const DIR = { 1: "RX", 2: "TX" };
-const ROW_H = 22; // fixed row height — the virtual list depends on it
+// Row height is rem-based in the CSS (.packet: 2.1rem) so it scales with the
+// fluid root font; read the resolved px back so the virtual-window math is exact
+// at any viewport/zoom. Keep the 2.1 multiplier in sync with the stylesheet.
+// Cached: getComputedStyle is too costly to call per scroll frame (winFirst/
+// winCount run on every scroll). Recomputed only on layout/resize via measureRowH.
+let rowHpx = 16 * 2.1;
+const rowH = () => rowHpx;
+function measureRowH() {
+  const px = (typeof document !== "undefined" && typeof getComputedStyle === "function")
+    ? parseFloat(getComputedStyle(document.documentElement).fontSize)
+    : 16;
+  rowHpx = (px || 16) * 2.1; // matches .packet height: 2.1rem
+}
 const OVERSCAN = 4; // rows rendered above/below the viewport
 let seq = 0;
+let logSeq = 0; // monotonic id for keyed log rendering
 
 const ui = state({
   status: "connecting",
@@ -43,10 +58,78 @@ const ui = state({
   filterQ: "",
 });
 
+// WiFi config (editable form fields) + live network status, fed by the WS
+// Envelope (wifi / wifi_status). Flat cells so form inputs bind to stable keys
+// (reassigning a nested object would orphan the bound inputs — see qrp SHARP-EDGES).
+const net = state({
+  mode: 0, ap_ssid: "", ap_pass: "", sta_ssid: "", sta_pass: "",
+  st_state: "", st_ssid: "", st_ip: "", ap_ip: "", gw: "", dns: "", rssi: 0,
+  saved: false,
+});
+
+// Key + channel store (mirrors the device NVS), fed by the WS keys/channels
+// envelopes; edited in Settings and pushed back via setKeys/setChannels.
+const store = state({ keys: [], channels: [] });
+const b64enc = (u8) => btoa(String.fromCharCode(...u8));
+const b64dec = (s) => { try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return null; } };
+
+// Packet editor/crafter: the analyzer preview edits this one working buffer
+// (raw hex), and TX replays it verbatim. Header fields, the hex box, and (soon)
+// the decoded payload all read/write these bytes.
+const editor = state({ hex: "", status: "" });
+const bytesToHex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, "0")).join(" ");
+const hexToBytes = (s) => {
+  const h = s.replace(/[^0-9a-fA-F]/g, "");
+  if (h.length === 0 || h.length % 2) return null;
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+const hx = (n, w) => (n >>> 0).toString(16).toUpperCase().padStart(w, "0");
+const editorBytes = () => hexToBytes(editor.hex) || new Uint8Array(0);
+// Write `len` little-endian bytes at `off`, then push back to editor.hex (the
+// single source of truth — fields and hex box both derive from it).
+function writeField(off, len, val) {
+  const b = editorBytes();
+  if (b.length < off + len) return;
+  val = val >>> 0;
+  for (let i = 0; i < len; i++) { b[off + i] = val & 0xff; val = Math.floor(val / 256); }
+  editor.hex = bytesToHex(b);
+}
+function writeFlagBits(mask, shift, val) {  // flags byte @12 is bit-packed
+  const b = editorBytes();
+  if (b.length < 13) return;
+  b[12] = (b[12] & ~mask) | ((val << shift) & mask);
+  editor.hex = bytesToHex(b);
+}
+// id and from feed the AES nonce (id‖from), so changing them would break the
+// existing ciphertext. Preserve the payload: decrypt with the OLD nonce, write
+// the new 4-byte LE value, re-encrypt with the NEW nonce. (`len` is always 4;
+// kept for a uniform writer signature.)
+async function writeNonceField(off, len, val) {
+  const b = editorBytes();
+  if (b.length < 16) { writeField(off, len, val); return; }
+  const d = dissect(b);
+  let plain;
+  try { plain = await decrypt(d.encrypted, { id: hv(d, "id"), from: hv(d, "from") }, ui.key); }
+  catch { writeField(off, len, val); return; } // no key: can't preserve, just set bytes
+  const nb = b.slice();
+  let v = val >>> 0;
+  for (let i = 0; i < 4; i++) { nb[off + i] = v & 0xff; v = Math.floor(v / 256); }
+  const nd = dissect(nb);
+  const ct = await encrypt(plain, { id: hv(nd, "id"), from: hv(nd, "from") }, ui.key);
+  const out = new Uint8Array(16 + ct.length);
+  out.set(nb.slice(0, 16));
+  out.set(ct, 16);
+  editor.hex = bytesToHex(out);
+}
+const numFromHex = (s) => { const v = parseInt(String(s).replace(/^0x/i, ""), 16); return Number.isNaN(v) ? null : v; };
+const numDec = (s) => { const v = parseInt(String(s), 10); return Number.isNaN(v) ? 0 : v; };
+
 // Tracked decode results — reads subscribe, writes notify. No decodeVersion.
 const dec = state({}); // id -> { mode, data?, plain? }  (full decode; stored, not cached)
 const nodes = state({}); // fromId -> { long, short }  (name registry from NodeInfo)
-const seen = state({ portnums: {}, nodes: {} }); // distinct value sets for dropdowns
+const seen = state({ portnums: {}, nodes: {}, channels: {} }); // distinct value sets for dropdowns
 const view = state({ list: [] }); // the filtered, newest-first view the list renders
 const byId = new Map(); // id -> packet (O(1) selection)
 
@@ -121,6 +204,7 @@ export function addFrame(frame, meta) {
   p.hdr = d.ok
     ? { ok: true, from: hv(d, "from"), to: hv(d, "to"), channel: hv(d, "channel") }
     : { ok: false };
+  if (p.hdr.ok && !seen.channels[p.hdr.channel]) seen.channels = { ...seen.channels, [p.hdr.channel]: 1 };
   inbox.push(p);
   if (ui.selectedId === null) ui.selectedId = p.id;
   scheduleFlush();
@@ -212,12 +296,40 @@ function connect() {
           snr: f.snr,
           frequency: f.frequency,
           preset: f.preset,
-        });
+        }, { at: Date.now() }); // browser arrival time (device has no wall clock)
       } else if (env.config) {
         ui.region = env.config.region;
         ui.modem = env.config.modem;
+      } else if (env.wifi) {
+        const w = env.wifi;
+        const MODENUM = { WIFI_MODE_AP: 0, WIFI_MODE_STA: 1, WIFI_MODE_APSTA: 2 };
+        net.mode = typeof w.mode === "number" ? w.mode : (MODENUM[w.mode] ?? 0);
+        net.ap_ssid = w.ap_ssid || "";
+        net.ap_pass = w.ap_pass || "";
+        net.sta_ssid = w.sta_ssid || "";
+        net.sta_pass = w.sta_pass || "";
+      } else if (env.wifi_status) {
+        const s = env.wifi_status;
+        // enum may decode as a number (browser) or name (some paths) — normalize.
+        const STATES = {
+          0: "AP only", 1: "connecting", 2: "connected", 3: "join failed → AP",
+          WIFI_STATE_AP_ONLY: "AP only", WIFI_STATE_CONNECTING: "connecting",
+          WIFI_STATE_CONNECTED: "connected", WIFI_STATE_FAILED: "join failed → AP",
+        };
+        net.st_state = STATES[s.state] ?? String(s.state ?? "");
+        net.st_ssid = s.sta_ssid || "";
+        net.st_ip = s.sta_ip || "";
+        net.ap_ip = s.ap_ip || "";
+        net.gw = s.gateway || "";
+        net.dns = s.dns || "";
+        net.rssi = s.rssi || 0;
+      } else if (env.keys) {
+        store.keys = (env.keys.keys || []).map((k) => ({ id: k.id, name: k.name || "", psk: k.psk || new Uint8Array(0) }));
+      } else if (env.channels) {
+        store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
       } else if (env.log) {
-        ui.logs = [...ui.logs.slice(-299), env.log.text];
+        const l = env.log;
+        ui.logs = [...ui.logs.slice(-499), { id: ++logSeq, epoch: l.epoch || 0, ms: l.timestamp_ms || 0, lvl: typeof l.level === "number" ? l.level : 0, text: l.text || "" }];
       }
     } catch {
       /* malformed envelope: ignore */
@@ -226,28 +338,20 @@ function connect() {
 }
 if (typeof location !== "undefined") connect(); // browser only; headless tests skip
 
-function loadSample() {
-  const hex = "FFFFFFFF6DE3CE51EDCAC8AD631F006D24566D2A6F94A1D91DAD";
-  const bytes = new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)));
-  addFrame(
-    { direction: 1, timestampMs: 0, payload: bytes, rssi: -42, snr: 6.5, frequency: 869525000, preset: 0 },
-    { sample: true }
-  );
-}
-
 // --- sidebar: filtered + scroll-virtualized packet list ----------------------
 const vp = state({ top: 0, h: 400 });
-const winFirst = () => Math.max(0, Math.floor(vp.top / ROW_H) - OVERSCAN);
-const winCount = () => Math.ceil((vp.h || 400) / ROW_H) + OVERSCAN * 2;
+const winFirst = () => Math.max(0, Math.floor(vp.top / rowH()) - OVERSCAN);
+const winCount = () => Math.ceil((vp.h || 400) / rowH()) + OVERSCAN * 2;
 
 function packetRow(p) {
   return el(
     "div",
     {
-      class: () => "packet" + (p.id === ui.selectedId ? " sel" : "") + (p.sample ? " sample" : ""),
+      class: () => "packet" + (p.id === ui.selectedId ? " sel" : "") + (p.imported ? " imported" : ""),
       onclick: () => (ui.selectedId = p.id),
     },
     [
+      el("span", { class: "pk-ts" }, p.at ? new Date(p.at).toLocaleTimeString() : ""),
       el("span", { class: "pk-dir dir-" + (DIR[p.direction] || "x") }, DIR[p.direction] || "?"),
       el("span", { class: "pk-node" }, () => (p.hdr.ok ? nodeLabel(p.hdr.from) : "?")),
       el("span", { class: "pk-type" }, () => {
@@ -263,7 +367,7 @@ function sidebar() {
   return el("div", { class: "sidebar" }, [
     el("div", { class: "pane-head" }, [
       el("span", {}, () => `pkts ${view.list.length}/${ui.packets.length}`),
-      el("button", { class: "btn", onclick: loadSample }, "sample"),
+      el("button", { class: "btn", onclick: openImportModal }, "import"),
     ]),
     el("div", { class: "filterbar" }, [
       // SELECT DISTINCT: options are values seen decode, not counts.
@@ -275,7 +379,17 @@ function sidebar() {
         el("option", { value: "" }, "type…"),
         ...Object.keys(seen.portnums).map((pn) => el("option", { value: pn }, pn.replace("_APP", ""))),
       ]),
-      el("input", { class: "filt sm", placeholder: "ch", bind: [ui, "filterChannel"] }),
+      // channel dropdown — matches on the header hash byte. Options = channels
+      // configured in Settings (named) PLUS any hash actually seen on-air but not
+      // configured (SELECT DISTINCT, like the node/type filters) so an unknown
+      // observed channel is still filterable.
+      el("select", { class: "filt", value: () => ui.filterChannel, onchange: (e) => (ui.filterChannel = e.target.value) }, () => {
+        const opts = [el("option", { value: "" }, "channel…")];
+        const named = new Set();
+        for (const c of store.channels) { opts.push(el("option", { value: String(c.hash) }, (c.name || "?") + " (0x" + hx(c.hash, 2) + ")")); named.add(c.hash); }
+        for (const h of Object.keys(seen.channels).map(Number)) if (!named.has(h)) opts.push(el("option", { value: String(h) }, "0x" + hx(h, 2)));
+        return opts;
+      }),
       el("input", { class: "filt", placeholder: "search", bind: [ui, "filterQ"] }),
     ]),
     el(
@@ -289,7 +403,7 @@ function sidebar() {
       },
       [
         // top spacer + window start share winFirst() -> rows align with scroll.
-        el("div", { style: () => `height:${winFirst() * ROW_H}px` }),
+        el("div", { style: () => `height:${winFirst() * rowH()}px` }),
         list(
           () => view.list.slice(winFirst(), winFirst() + winCount()),
           (p) => p.id,
@@ -298,7 +412,7 @@ function sidebar() {
         el("div", {
           style: () => {
             const shown = Math.min(winCount(), Math.max(0, view.list.length - winFirst()));
-            return `height:${Math.max(0, view.list.length - winFirst() - shown) * ROW_H}px`;
+            return `height:${Math.max(0, view.list.length - winFirst() - shown) * rowH()}px`;
           },
         }),
       ]
@@ -306,79 +420,358 @@ function sidebar() {
   ]);
 }
 
-// --- tool: packet analyzer ---------------------------------------------------
+// --- tool: packet analyzer (editable in place) -------------------------------
+// The RF-wrapper preview IS the editor: the hex box on top and every header
+// field are inputs that write back to one working buffer (editor.hex), two-way.
+// A TX button replays the edited bytes verbatim. editor.hex is seeded from the
+// selected packet; editing id/from re-runs the live decrypt below.
+effect(() => { const p = selected(); if (p) editor.hex = bytesToHex(p.payload); });
+
+// Live decode of the working buffer. Editing id/from changes the AES nonce, so
+// the decode re-runs. Token-guarded so a stale async decrypt can't clobber a
+// newer edit (the keyGen pattern from the packet list).
+const editDec = state({ r: null, json: "" });
+let editGen = 0;
+effect(() => {
+  const b = editorBytes();
+  const key = ui.key;
+  const d = dissect(b);
+  if (!d.ok) { editDec.r = { mode: "runt" }; editDec.json = ""; return; }
+  const id = hv(d, "id"), from = hv(d, "from");
+  const gen = ++editGen;
+  decrypt(d.encrypted, { id, from }, key)
+    .then((plain) => {
+      if (gen !== editGen) return;
+      try {
+        const d = decodeData(plain, true); // decode once; base64 bytes round-trip through JSON
+        editDec.r = { mode: "schema", data: d };
+        editDec.json = JSON.stringify(d, null, 2);
+      } catch {
+        try { editDec.r = { mode: "raw", data: decodeRaw(plain) }; editDec.json = ""; }
+        catch { editDec.r = { mode: "bytes", plain }; editDec.json = ""; }
+      }
+    })
+    .catch(() => { if (gen === editGen) { editDec.r = { mode: "enc" }; editDec.json = ""; } });
+});
+
+// Edit the decoded payload as JSON -> re-encode protobuf -> re-encrypt with the
+// current header's id/from + channel key -> splice back over the packet payload.
+async function applyPayloadJson(str) {
+  const b = editorBytes();
+  const d = dissect(b);
+  if (!d.ok) { editor.status = "no header"; return; }
+  let obj;
+  try { obj = JSON.parse(str); } catch { editor.status = "bad JSON"; return; }
+  let plain;
+  try { plain = encodeData(obj); } catch (e) { editor.status = "encode: " + e.message; return; }
+  try {
+    const ct = await encrypt(plain, { id: hv(d, "id"), from: hv(d, "from") }, ui.key);
+    const nb = new Uint8Array(16 + ct.length);
+    nb.set(b.slice(0, 16));
+    nb.set(ct, 16);
+    editor.hex = bytesToHex(nb);
+    editor.status = "re-encrypted ✓";
+  } catch (e) { editor.status = "encrypt: " + (e.message || e); }
+  setTimeout(() => (editor.status = ""), 2500);
+}
+
 function analyzerTab() {
   return el("div", { class: "analyzer" }, () => {
-    const p = selected();
-    if (!p) return el("p", { class: "empty" }, "select a packet");
-    const d = dissect(p.payload); // one dissect for the selected packet (hex view)
-
+    const b = editorBytes();
+    if (!b.length) return el("p", { class: "empty" }, "select a packet to inspect / edit");
+    const d = dissect(b);
     return el("div", {}, [
-      el("div", { class: "section-title" }, "RF WRAPPER"),
+      el("div", { class: "ana-head" }, [
+        el("div", { class: "section-title" }, "RF WRAPPER — editable"),
+        el("button", { class: "btn", onclick: copyHex }, "copy"),
+        el("button", { class: "btn del", onclick: deletePacket }, "delete"),
+        el("button", { class: "btn go", onclick: replayTx }, "TX"),
+        el("span", { class: () => "blast-stat" + (editor.status.includes("✓") ? " on" : "") }, () => editor.status),
+      ]),
+      // hex on top — two-way with the fields (onchange = commit, so no focus loss)
+      el("textarea", {
+        class: "hexedit", rows: "2", spellcheck: "false", value: editor.hex,
+        onchange: (e) => { const nb = hexToBytes(e.target.value); if (nb) editor.hex = bytesToHex(nb); else editor.status = "bad hex"; },
+      }),
       d.ok
-        ? el("div", {}, [
-            hexView(d.bytes, d.header),
-            el("table", { class: "fields" }, [
-              el(
-                "tbody",
-                {},
-                d.header.flatMap((f, i) => {
-                  const rows = [
-                    el("tr", { class: "f-f" + (i % 6) }, [
-                      el("td", { class: "f-off" }, "@" + f.off),
-                      el("td", { class: "f-name" }, f.name),
-                      el("td", { class: "f-val" }, f.fmt ? f.fmt(f.value) : String(f.value)),
-                    ]),
-                  ];
-                  if (f.bits)
-                    f.bits.forEach((b) =>
-                      rows.push(
-                        el("tr", { class: "bitrow" }, [
-                          el("td", { class: "f-off" }, "[" + b.range + "]"),
-                          el("td", { class: "f-name" }, "· " + b.name),
-                          el("td", { class: "f-val" }, String(b.value)),
-                        ])
-                      )
-                    );
-                  return rows;
-                })
-              ),
-            ]),
-            el("div", { class: "enc" }, `encrypted payload · ${d.encrypted.length}B`),
-            el("div", { class: "enc-hex" }, d.encryptedHex || "∅"),
-          ])
-        : el("p", { class: "warn" }, d.reason),
-
+        ? el("div", {}, [hexView(d.bytes, d.header), editableFields(d)])
+        : el("p", { class: "warn" }, d.reason + " — need ≥16 B"),
       el("div", { class: "section-title" }, "MESHTASTIC DATA"),
       el("div", { class: "keyrow" }, [
         el("span", { class: "keylbl" }, "channel key"),
         el("input", { class: "keyin", spellcheck: "false", bind: [ui, "key"] }),
       ]),
-      dataView(p),
-      el("p", { class: "todo" }, "// edit · craft · replay: next"),
+      el("div", {}, () => editDecView()),
     ]);
   });
 }
 
-// Reads the tracked decode for this packet — subscribes, so it updates when the
-// decode lands or the key changes. No version counter.
-function dataView(p) {
-  const r = dec[p.id];
+// Header fields as inputs — each maps back to its byte offset via writeField.
+// onchange (commit), not oninput, so editing doesn't re-render mid-type.
+function editableFields(d) {
+  const f = (n) => d.header.find((x) => x.name === n);
+  // `write` defaults to the plain byte writer; id/from use writeNonceField so
+  // the payload is re-encrypted under the new nonce instead of breaking.
+  const u = (name, len, cls, write = writeField) => el("tr", { class: cls }, [
+    el("td", { class: "f-off" }, "@" + f(name).off),
+    el("td", { class: "f-name" }, name),
+    el("td", { class: "f-val" }, [el("input", {
+      class: "fedit", spellcheck: "false", value: "0x" + hx(f(name).value, len * 2),
+      onchange: (e) => { const v = numFromHex(e.target.value); if (v !== null) write(f(name).off, len, v); },
+    })]),
+  ]);
+  const flags = editorBytes()[12] || 0;
+  const bit = (label, mask, shift) => el("tr", { class: "bitrow" }, [
+    el("td", { class: "f-off" }, ""),
+    el("td", { class: "f-name" }, "· " + label),
+    el("td", { class: "f-val" }, [el("input", {
+      class: "fedit sm", spellcheck: "false", value: String((flags & mask) >> shift),
+      onchange: (e) => writeFlagBits(mask, shift, numDec(e.target.value)),
+    })]),
+  ]);
+  return el("table", { class: "fields" }, [el("tbody", {}, [
+    u("to", 4, "f-f0"), u("from", 4, "f-f1", writeNonceField), u("id", 4, "f-f2", writeNonceField),
+    el("tr", { class: "f-f3" }, [
+      el("td", { class: "f-off" }, "@12"), el("td", { class: "f-name" }, "flags"),
+      el("td", { class: "f-val" }, "0x" + hx(flags, 2) + " · 0b" + flags.toString(2).padStart(8, "0")),
+    ]),
+    bit("hopLimit", 0x07, 0), bit("wantAck", 0x08, 3), bit("viaMqtt", 0x10, 4), bit("hopStart", 0xe0, 5),
+    u("channel", 1, "f-f4"), u("nextHop", 1, "f-f5"), u("relayNode", 1, "f-f0"),
+  ])]);
+}
+
+function editDecView() {
+  const r = editDec.r;
   if (!r) return el("p", { class: "dim" }, "decrypting…");
+  if (r.mode === "runt") return el("p", { class: "dim" }, "runt — no payload");
   if (r.mode === "enc") return el("p", { class: "warn" }, "encrypted — no matching key");
   if (r.mode === "bytes")
     return el("div", {}, [el("p", { class: "dim" }, "raw plaintext:"), jsonTree(r.plain)]);
   return el("div", {}, [
     el("div", { class: "badge badge-" + r.mode }, r.mode === "schema" ? "schema" : "schema-less"),
     jsonTree(r.data),
+    // schema frames are re-encodable: edit the JSON -> re-encode + re-encrypt.
+    r.mode === "schema"
+      ? el("div", {}, [
+          el("div", { class: "keylbl", style: "margin-top:.6rem" }, "edit payload (JSON) → re-encode + re-encrypt"),
+          el("textarea", { class: "hexedit payedit", rows: "8", spellcheck: "false", value: editDec.json, onchange: (e) => applyPayloadJson(e.target.value) }),
+        ])
+      : el("p", { class: "dim" }, "schema-less — edit raw bytes in the hex box above"),
   ]);
 }
 
-// --- tool: log ---------------------------------------------------------------
-function logTab() {
-  return el("div", { class: "logview" }, () =>
-    ui.logs.length ? el("pre", {}, () => ui.logs.join("\n")) : el("p", { class: "empty" }, "no logs")
+// TX the (edited) working buffer verbatim — the device transmits it as-is.
+async function replayTx() {
+  const bytes = editorBytes();
+  if (!bytes.length) { editor.status = "empty"; return; }
+  if (bytes.length > 256) { editor.status = "too long (>256 B)"; return; }
+  try {
+    await http("").tx(bytes);
+    editor.status = `sent ${bytes.length} B ✓`;
+  } catch (e) {
+    editor.status = "tx failed: " + (e && e.status ? e.status : e);
+  }
+  setTimeout(() => (editor.status = ""), 2500);
+}
+
+// Remove the selected packet from the list + derived state; select the newest
+// remaining (or clear the editor if none left).
+function deletePacket() {
+  const id = ui.selectedId;
+  if (id == null) return;
+  ui.packets = ui.packets.filter((p) => p.id !== id);
+  byId.delete(id);
+  if (dec[id]) delete dec[id];
+  const rest = ui.packets;
+  ui.selectedId = rest.length ? rest[rest.length - 1].id : null;
+  if (ui.selectedId == null) editor.hex = "";
+}
+
+function copyHex() {
+  const text = editorBytes().length ? bytesToHex(editorBytes()) : "";
+  const done = () => { editor.status = "copied ✓"; setTimeout(() => (editor.status = ""), 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => (editor.status = "copy failed")); return; }
+  // insecure-context (plain http) fallback: navigator.clipboard is unavailable
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    document.execCommand("copy"); document.body.removeChild(ta); done();
+  } catch { editor.status = "copy failed"; }
+}
+
+const SAMPLE_HEX = "FFFFFFFF6DE3CE51EDCAC8AD631F006D24566D2A6F94A1D91DAD";
+
+// Import a hex packet — works with zero packets (reachable from the sidebar).
+// Modal via qrp behaviors (portal + trapFocus + dismissable); built with scoped()
+// because it's opened from a click handler (no ambient owner scope otherwise).
+function openImportModal() {
+  const m = state({ hex: "", err: "" });
+  let close;
+  const doImport = () => {
+    const b = hexToBytes(m.hex);
+    if (!b || !b.length) { m.err = "empty / bad hex"; return; }
+    const p = addFrame({ direction: 1, timestampMs: 0, payload: b, rssi: 0, snr: 0, frequency: 0, preset: 0 }, { at: Date.now(), imported: true });
+    ui.selectedId = p.id;   // seed effect loads it into the editor
+    ui.tab = "analyzer";
+    close();
+  };
+  const { value: dialog, dispose } = scoped(() =>
+    el("div", { class: "modal-back" }, [
+      el("div", { class: "modal", role: "dialog", "aria-label": "import packet hex" }, [
+        el("div", { class: "section-title" }, "IMPORT PACKET HEX"),
+        el("textarea", { class: "hexedit", rows: "4", spellcheck: "false", placeholder: "paste packet hex — spaces / 0x / newlines ok", bind: [m, "hex"] }),
+        el("div", { class: "keyrow" }, [
+          el("button", { class: "btn", onclick: () => { m.hex = SAMPLE_HEX; m.err = ""; } }, "load sample"),
+          el("span", { class: "warn" }, () => m.err),
+        ]),
+        el("div", { class: "keyrow" }, [
+          el("button", { class: "btn go", onclick: doImport }, "import"),
+          el("button", { class: "btn", onclick: () => close() }, "cancel"),
+        ]),
+      ]),
+    ])
   );
+  const rm = portal(dialog);
+  const panel = dialog.querySelector(".modal");
+  const undoTrap = trapFocus(panel);
+  const undoDismiss = dismissable(panel, () => close(), { escape: true, outside: true });
+  close = () => { undoDismiss(); undoTrap(); dispose(); rm(); };
+}
+
+// --- tool: log (devtools-style console) --------------------------------------
+const LOGLVL = { 0: "log-info", 1: "log-warn", 2: "log-err" };
+const LOGTAG = { 0: "INFO", 1: "WARN", 2: "ERR" };
+function fmtLogTime(l) {
+  if (l.epoch > 0) return new Date(l.epoch * 1000).toLocaleTimeString();
+  return "+" + (l.ms / 1000).toFixed(1) + "s"; // no RTC (Heltec): show uptime
+}
+function logLine(l) {
+  return el("div", { class: "logline " + (LOGLVL[l.lvl] || "log-info") }, [
+    el("span", { class: "log-ts" }, fmtLogTime(l)),
+    el("span", { class: "log-lvl" }, LOGTAG[l.lvl] || "INFO"),
+    el("span", { class: "log-msg" }, l.text),
+  ]);
+}
+function logTab() {
+  // keyed list: only the new line is created per message (not the whole console)
+  return el("div", { class: "console" }, list(() => ui.logs.slice(-250), (l) => l.id, logLine));
+}
+// keep the console pinned to the newest line — only while the log tab is open
+effect(() => {
+  ui.logs.length;
+  if (typeof document === "undefined" || ui.tab !== "log") return;
+  const c = document.querySelector(".console");
+  if (c) c.scrollTop = c.scrollHeight;
+});
+
+// --- tool: settings (radio presets + WiFi) -----------------------------------
+// Index order must match the C tables in include/presets.h.
+const REGIONS = ["EU_868", "EU_433", "US", "ANZ", "CN", "JP", "IN"];
+const MODEMS = ["LongFast", "LongSlow", "MediumSlow", "MediumFast", "ShortSlow", "ShortFast", "ShortTurbo"];
+
+async function saveRadio() {
+  await http("").setConfig({ region: ui.region | 0, modem: ui.modem | 0 });
+}
+async function saveWifi() {
+  await http("").setWifi({
+    mode: net.mode, ap_ssid: net.ap_ssid, ap_pass: net.ap_pass,
+    sta_ssid: net.sta_ssid, sta_pass: net.sta_pass,
+  });
+  net.saved = true;
+  setTimeout(() => (net.saved = false), 2000);
+}
+// immutable list edits so a reassign re-renders (and never orphans a bound input)
+// immutable update of element i in store[arr] (reassign re-renders; never orphans a bound input)
+const updAt = (arr, i, patch) => (store[arr] = store[arr].map((x, j) => (j === i ? { ...x, ...patch } : x)));
+const saveKeys = () => http("").setKeys({ keys: store.keys.map((k) => ({ id: k.id, name: k.name, psk: k.psk })) });
+const saveChannels = () => http("").setChannels({ channels: store.channels.map((c) => ({ name: c.name, hash: c.hash, key_id: c.key_id })) });
+
+function statusGrid() {
+  const rows = [
+    ["state", net.st_state || "—"],
+    ["STA IP", net.st_ip || "—"],
+    ["SSID", net.st_ssid || "—"],
+    ["RSSI", net.rssi ? net.rssi + " dBm" : "—"],
+    ["AP IP", net.ap_ip || "—"],
+    ["gateway", net.gw || "—"],
+    ["DNS", net.dns || "—"],
+  ];
+  return el("div", { class: "netgrid" }, rows.flatMap(([k, v]) => [
+    el("div", { class: "ng-k" }, k),
+    el("div", { class: "ng-v" }, v),
+  ]));
+}
+
+function keysSection() {
+  return el("div", {}, () => [
+    ...store.keys.map((k, i) => el("div", { class: "keyrow" }, [
+      el("input", { class: "keyin nm", maxlength: "15", spellcheck: "false", value: k.name, placeholder: "name", onchange: (e) => updAt("keys", i, { name: e.target.value }) }),
+      el("input", { class: "keyin", maxlength: "44", spellcheck: "false", value: b64enc(k.psk), placeholder: "PSK base64 (AQ==)", onchange: (e) => { const b = b64dec(e.target.value); if (b && b.length <= 32) updAt("keys", i, { psk: b }); } }),
+      el("span", { class: "dim" }, "#" + k.id),
+      el("button", { class: "btn", onclick: () => (store.keys = store.keys.filter((_, j) => j !== i)) }, "✕"),
+    ])),
+    el("div", { class: "keyrow" }, [
+      el("button", { class: "btn", onclick: () => { const id = store.keys.reduce((m, k) => Math.max(m, k.id), 0) + 1; store.keys = [...store.keys, { id, name: "key" + id, psk: b64dec("AQ==") }]; } }, "+ key"),
+      el("button", { class: "btn go", onclick: saveKeys }, "save keys"),
+    ]),
+  ]);
+}
+
+function channelsSection() {
+  return el("div", {}, () => [
+    ...store.channels.map((c, i) => el("div", { class: "keyrow" }, [
+      el("input", { class: "keyin nm", maxlength: "15", spellcheck: "false", value: c.name, placeholder: "name", onchange: (e) => updAt("channels", i, { name: e.target.value }) }),
+      el("input", { class: "keyin sm", maxlength: "4", spellcheck: "false", value: "0x" + hx(c.hash, 2), placeholder: "hash", onchange: (e) => { const v = numFromHex(e.target.value); if (v !== null) updAt("channels", i, { hash: v & 0xff }); } }),
+      el("button", { class: "btn", title: "compute hash from name + key", onclick: () => { const k = store.keys.find((x) => x.id === c.key_id); updAt("channels", i, { hash: channelHash(c.name, k ? b64enc(k.psk) : "AQ==") }); } }, "⚙"),
+      el("select", { class: "keyin sm", value: String(c.key_id), onchange: (e) => updAt("channels", i, { key_id: +e.target.value }) },
+        store.keys.map((k) => el("option", { value: String(k.id) }, k.name || "#" + k.id))),
+      el("button", { class: "btn", onclick: () => (store.channels = store.channels.filter((_, j) => j !== i)) }, "✕"),
+    ])),
+    el("div", { class: "keyrow" }, [
+      el("button", { class: "btn", onclick: () => (store.channels = [...store.channels, { name: "ch" + store.channels.length, hash: 8, key_id: store.keys[0]?.id || 1 }]) }, "+ channel"),
+      el("button", { class: "btn go", onclick: saveChannels }, "save channels"),
+    ]),
+  ]);
+}
+
+function settingsTab() {
+  const modes = [["0", "AP only"], ["2", "AP + join network"], ["1", "join only"]];
+  return el("div", { class: "settings" }, [
+    el("div", { class: "section-title" }, "RADIO"),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "region"),
+      el("select", { class: "keyin", value: () => String(ui.region ?? 0), onchange: (e) => (ui.region = +e.target.value) },
+        REGIONS.map((n, i) => el("option", { value: String(i) }, n))),
+    ]),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "preset"),
+      el("select", { class: "keyin", value: () => String(ui.modem ?? 0), onchange: (e) => (ui.modem = +e.target.value) },
+        MODEMS.map((n, i) => el("option", { value: String(i) }, n))),
+    ]),
+    el("button", { class: "btn", onclick: saveRadio }, "apply radio"),
+
+    el("div", { class: "section-title" }, "NETWORK STATUS"),
+    el("div", {}, () => statusGrid()),
+
+    el("div", { class: "section-title" }, "WIFI CONFIG"),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "mode"),
+      el("select", { class: "keyin", value: () => String(net.mode), onchange: (e) => (net.mode = +e.target.value) },
+        modes.map(([v, l]) => el("option", { value: v }, l))),
+    ]),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "AP SSID"), el("input", { class: "keyin", maxlength: "31", spellcheck: "false", bind: [net, "ap_ssid"] })]),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "AP pass"), el("input", { class: "keyin", maxlength: "63", spellcheck: "false", bind: [net, "ap_pass"] })]),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join SSID"), el("input", { class: "keyin", maxlength: "31", spellcheck: "false", bind: [net, "sta_ssid"] })]),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join pass"), el("input", { class: "keyin", type: "password", maxlength: "63", spellcheck: "false", bind: [net, "sta_pass"] })]),
+    el("button", { class: "btn", onclick: saveWifi }, () => (net.saved ? "saved ✓ (applying…)" : "save & apply")),
+    el("p", { class: "todo" }, "// STA-join failure falls back to AP — you won't get locked out"),
+
+    el("div", { class: "section-title" }, "KEYS"),
+    keysSection(),
+    el("div", { class: "section-title" }, "CHANNELS"),
+    channelsSection(),
+  ]);
 }
 
 const TOOLS = [nodeBlastTool];
@@ -386,6 +779,7 @@ const TOOLS = [nodeBlastTool];
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },
   ...Object.fromEntries(TOOLS.map((t) => [t.id, { label: t.label, view: t.view }])),
+  settings: { label: "settings", view: settingsTab },
   log: { label: "log", view: logTab },
 };
 
@@ -412,3 +806,17 @@ if (root)
     ]),
     el("div", { class: "layout" }, [sidebar(), main()]),
   ]);
+
+// Keep the virtual-window height (vp.h) synced to the list's ACTUAL height —
+// otherwise it stays at the 400px default and renders too few rows until the
+// first scroll bumps it (worse the taller the screen). ResizeObserver covers
+// initial layout, window resize, and the fluid-font reflow.
+if (root && typeof ResizeObserver === "function") {
+  requestAnimationFrame(() => {
+    const pl = document.querySelector(".packet-list");
+    if (!pl) return;
+    const upd = () => { measureRowH(); vp.h = pl.clientHeight; };
+    new ResizeObserver(upd).observe(pl);
+    upd();
+  });
+}

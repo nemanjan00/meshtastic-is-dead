@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config.h"
+
 #include <pb_decode.h>
 #include <pb_encode.h>
 
@@ -11,16 +13,26 @@ namespace hm {
 
 static hackmesh_Keys g_keys = hackmesh_Keys_init_zero;
 static hackmesh_Channels g_channels = hackmesh_Channels_init_zero;
+static hackmesh_WifiConfig g_wifi = hackmesh_WifiConfig_init_zero;
 static Preferences prefs;
 
-static void seedDefaults() {
+static void seedWifi() {
+  g_wifi = hackmesh_WifiConfig_init_zero;
+  g_wifi.mode = hackmesh_WifiMode_WIFI_MODE_AP;  // SoftAP-only until told otherwise
+  strlcpy(g_wifi.ap_ssid, "hackmesh", sizeof(g_wifi.ap_ssid));
+  strlcpy(g_wifi.ap_pass, "hackmesh", sizeof(g_wifi.ap_pass));
+}
+
+static void seedKeys() {
   g_keys = hackmesh_Keys_init_zero;
   g_keys.keys_count = 1;
   g_keys.keys[0].id = 1;
   strlcpy(g_keys.keys[0].name, "default", sizeof(g_keys.keys[0].name));
   g_keys.keys[0].psk.size = 1;
   g_keys.keys[0].psk.bytes[0] = 0x01;  // "AQ==" default channel key
+}
 
+static void seedChannels() {
   g_channels = hackmesh_Channels_init_zero;
   g_channels.channels_count = 1;
   strlcpy(g_channels.channels[0].name, "LongFast", sizeof(g_channels.channels[0].name));
@@ -49,9 +61,20 @@ static void saveBlob(const char *k, const pb_msgdesc_t *fields, const T *in) {
 
 void storeBegin() {
   prefs.begin("hm", false);  // NVS; survives app reflash
-  bool haveKeys = loadBlob("keys", hackmesh_Keys_fields, &g_keys);
-  bool haveChans = loadBlob("chan", hackmesh_Channels_fields, &g_channels);
-  if (!haveKeys || !haveChans) seedDefaults();
+  // Seed + persist EACH blob independently. (The old both-or-nothing seed
+  // clobbered saved channels: keys aren't written until the user edits them, so
+  // the missing "keys" blob re-seeded and wiped the just-loaded channels.)
+  if (!loadBlob("keys", hackmesh_Keys_fields, &g_keys)) { seedKeys(); saveBlob("keys", hackmesh_Keys_fields, &g_keys); }
+  if (!loadBlob("chan", hackmesh_Channels_fields, &g_channels)) { seedChannels(); saveBlob("chan", hackmesh_Channels_fields, &g_channels); }
+  if (!loadBlob("wifi", hackmesh_WifiConfig_fields, &g_wifi)) seedWifi();
+  hackmesh_Config c;  // region + modem; absent on first boot -> keep defaults
+  if (loadBlob("cfg", hackmesh_Config_fields, &c)) configApply(c);
+}
+
+void configSaveNVS() {
+  hackmesh_Config c;
+  configFill(&c);
+  saveBlob("cfg", hackmesh_Config_fields, &c);
 }
 
 void keysGet(hackmesh_Keys *out) { *out = g_keys; }
@@ -63,6 +86,26 @@ void channelsGet(hackmesh_Channels *out) { *out = g_channels; }
 void channelsSet(const hackmesh_Channels &in) {
   g_channels = in;
   saveBlob("chan", hackmesh_Channels_fields, &g_channels);
+}
+
+void wifiGet(hackmesh_WifiConfig *out) { *out = g_wifi; }
+// Passwords never leave the device — every read path that reaches a client goes
+// through here, so the "don't expose secrets" rule lives in one place.
+void wifiGetPublic(hackmesh_WifiConfig *out) {
+  *out = g_wifi;
+  out->ap_pass[0] = 0;
+  out->sta_pass[0] = 0;
+}
+void wifiSet(const hackmesh_WifiConfig &in) {
+  // An empty field means "keep the stored value" — so a partial update (e.g.
+  // hmctl setting only STA) or a password-hiding front-end can't blank creds.
+  hackmesh_WifiConfig w = in;
+  if (!w.ap_ssid[0]) strlcpy(w.ap_ssid, g_wifi.ap_ssid, sizeof(w.ap_ssid));
+  if (!w.ap_pass[0]) strlcpy(w.ap_pass, g_wifi.ap_pass, sizeof(w.ap_pass));
+  if (!w.sta_ssid[0]) strlcpy(w.sta_ssid, g_wifi.sta_ssid, sizeof(w.sta_ssid));
+  if (!w.sta_pass[0]) strlcpy(w.sta_pass, g_wifi.sta_pass, sizeof(w.sta_pass));
+  g_wifi = w;
+  saveBlob("wifi", hackmesh_WifiConfig_fields, &g_wifi);
 }
 
 }  // namespace hm

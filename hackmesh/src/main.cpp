@@ -37,15 +37,10 @@
 
 using namespace hm;
 
-// Optional STA credentials so hackmesh ALSO joins your existing WiFi (AP+STA) —
-// reach it on the LAN while the dev machine stays on the router/internet.
-// Copy include/wifi_secrets.h.example -> include/wifi_secrets.h (gitignored).
-#if __has_include("wifi_secrets.h")
-#include "wifi_secrets.h"
-#endif
-
-static const char *AP_SSID = "hackmesh";
-static const char *AP_PASSWORD = "hackmesh";  // "" for an open AP
+// WiFi is configured at runtime (WifiConfig in NVS), set from any front-end via
+// CMD_SET_WIFI — no compile-time secrets. Defaults to the 'hackmesh' SoftAP;
+// point it at your LAN (AP+STA) over serial/web to reach the dashboard on the
+// network. See wifiApply().
 
 static AsyncWebServer server(80);
 static AsyncWebSocket ws("/ws");  // every message is a typed protobuf Envelope
@@ -117,15 +112,117 @@ static size_t encodeKeysEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
-static void broadcastChannels() {
-  uint8_t buf[512];
-  size_t n = encodeChannelsEnvelope(buf, sizeof(buf));
-  if (n) ws.binaryAll(buf, n);
+static size_t encodeWifiEnvelope(uint8_t *buf, size_t cap) {
+  hackmesh_Envelope env = hackmesh_Envelope_init_zero;
+  env.which_msg = hackmesh_Envelope_wifi_tag;
+  wifiGetPublic(&env.msg.wifi);  // passwords stripped in the store (one place)
+  pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+  return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
-static void broadcastKeys() {
-  uint8_t buf[768];
-  size_t n = encodeKeysEnvelope(buf, sizeof(buf));
+static hackmesh_WifiState g_wifiState = hackmesh_WifiState_WIFI_STATE_AP_ONLY;
+
+// Cached link status — written ONLY on the loop task and the WiFi-event task,
+// read by the HTTP/WS handlers (async task) via fillWifiStatus. This keeps live
+// esp_wifi calls off the async task, so a dashboard client connecting while
+// wifiApply() reconfigures the radio can't race the esp_wifi API.
+// The cache IS a WifiStatus (same fields as the proto) — fillWifiStatus just
+// copies it and stamps mode/state, so it can't drift from the schema.
+static hackmesh_WifiStatus g_st = hackmesh_WifiStatus_init_zero;
+static bool g_wifiEvtHooked = false;
+
+static void wifiCacheSta() {  // loop / event task only
+  strlcpy(g_st.sta_ip, WiFi.localIP().toString().c_str(), sizeof(g_st.sta_ip));
+  strlcpy(g_st.gateway, WiFi.gatewayIP().toString().c_str(), sizeof(g_st.gateway));
+  strlcpy(g_st.dns, WiFi.dnsIP().toString().c_str(), sizeof(g_st.dns));
+  strlcpy(g_st.sta_ssid, WiFi.SSID().c_str(), sizeof(g_st.sta_ssid));
+  g_st.rssi = WiFi.RSSI();
+}
+static void wifiClearSta() { g_st.sta_ip[0] = g_st.gateway[0] = g_st.dns[0] = g_st.sta_ssid[0] = 0; g_st.rssi = 0; }
+
+// Bring WiFi up from the stored config. NON-BLOCKING: the STA join runs in the
+// background and a WiFi event finishes the story (old code busy-waited up to 10s
+// on the loop task, starving RF/serial/GPS). The 'hackmesh' AP always stays up
+// while joining, so a bad credential can never lock you out.
+static void wifiApply() {
+  hackmesh_WifiConfig w;
+  wifiGet(&w);
+  const char *apSsid = w.ap_ssid[0] ? w.ap_ssid : "hackmesh";
+  const char *apPass = w.ap_pass[0] ? w.ap_pass : nullptr;  // null => open AP
+  bool wantSta = (w.mode != hackmesh_WifiMode_WIFI_MODE_AP) && w.sta_ssid[0];
+
+  if (!g_wifiEvtHooked) {  // register once — updates state/cache without blocking
+    g_wifiEvtHooked = true;
+    WiFi.onEvent([](WiFiEvent_t e) {
+      if (e == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+        wifiCacheSta();
+        g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTED;
+        logf("wifi: STA up ip=%s (reach the dashboard here)", g_st.sta_ip);
+      } else if (e == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+        wifiClearSta();
+        if (g_wifiState != hackmesh_WifiState_WIFI_STATE_AP_ONLY)
+          g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTING;  // core auto-reconnects
+      }
+    });
+  }
+
+  if (WiFi.getMode() & WIFI_MODE_STA) WiFi.disconnect(false, true);  // clear prior assoc
+  wifiClearSta();
+  if (wantSta) {
+    WiFi.mode(WIFI_AP_STA);       // keep the AP up as a safety net while joining
+    WiFi.softAP(apSsid, apPass);
+    WiFi.begin(w.sta_ssid, w.sta_pass);  // async — GOT_IP event finishes it
+    g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTING;
+    logf("wifi: joining '%s'… (AP '%s' stays up)", w.sta_ssid, apSsid);
+  } else {
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(apSsid, apPass);
+    g_wifiState = hackmesh_WifiState_WIFI_STATE_AP_ONLY;
+  }
+  WiFi.setSleep(false);  // disable WiFi modem power-save — otherwise HTTP/WS lag
+  strlcpy(g_st.ap_ip, WiFi.softAPIP().toString().c_str(), sizeof(g_st.ap_ip));
+  logf("wifi: AP '%s' ip=%s", apSsid, g_st.ap_ip);
+}
+
+// Read-only: serves the async HTTP/WS handlers from the cache (no esp_wifi here).
+static void fillWifiStatus(hackmesh_WifiStatus *s) {
+  hackmesh_WifiConfig w;
+  wifiGet(&w);
+  *s = g_st;  // cached sta_ip/ap_ip/gateway/dns/sta_ssid/rssi
+  s->mode = w.mode;
+  s->state = g_wifiState;
+  if (g_wifiState != hackmesh_WifiState_WIFI_STATE_CONNECTED && w.sta_ssid[0])
+    strlcpy(s->sta_ssid, w.sta_ssid, sizeof(s->sta_ssid));  // show configured SSID when down
+}
+
+// Refresh RSSI periodically on the loop task (keeps the esp_wifi read off async).
+static void wifiStatusTick() {
+  static uint32_t last = 0;
+  if (g_wifiState == hackmesh_WifiState_WIFI_STATE_CONNECTED && millis() - last > 3000) {
+    last = millis();
+    g_st.rssi = WiFi.RSSI();
+  }
+}
+
+static size_t encodeWifiStatusEnvelope(uint8_t *buf, size_t cap) {
+  hackmesh_Envelope env = hackmesh_Envelope_init_zero;
+  env.which_msg = hackmesh_Envelope_wifi_status_tag;
+  fillWifiStatus(&env.msg.wifi_status);
+  pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+  return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
+}
+
+using EnvEncoder = size_t (*)(uint8_t *, size_t);
+
+// The device's mutable state, in the order a fresh client should receive it.
+static EnvEncoder const kStateEncoders[] = {
+    encodeConfigEnvelope, encodeChannelsEnvelope, encodeKeysEnvelope,
+    encodeWifiEnvelope, encodeWifiStatusEnvelope,
+};
+
+static void broadcast(EnvEncoder enc) {
+  uint8_t buf[768];  // sized for the largest envelope (16 keys)
+  size_t n = enc(buf, sizeof(buf));
   if (n) ws.binaryAll(buf, n);
 }
 
@@ -133,15 +230,11 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
                       AwsEventType type, void *, uint8_t *, size_t) {
   if (type == WS_EVT_CONNECT) {
     logf("ws client %u connected", client->id());
-    uint8_t cbuf[32];
-    size_t cn = encodeConfigEnvelope(cbuf, sizeof(cbuf));  // sync new client
-    if (cn) client->binary(cbuf, cn);
-    uint8_t chbuf[512];
-    size_t chn = encodeChannelsEnvelope(chbuf, sizeof(chbuf));
-    if (chn) client->binary(chbuf, chn);
-    uint8_t kbuf[768];
-    size_t kn = encodeKeysEnvelope(kbuf, sizeof(kbuf));
-    if (kn) client->binary(kbuf, kn);
+    uint8_t buf[768];
+    for (EnvEncoder enc : kStateEncoders) {  // sync full state to the new client
+      size_t n = enc(buf, sizeof(buf));
+      if (n) client->binary(buf, n);
+    }
   } else if (type == WS_EVT_DISCONNECT) {
     logf("ws client disconnected");
   }
@@ -167,6 +260,7 @@ static void drainCommands() {
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
         if (pb_decode(&is, hackmesh_Config_fields, &cfg)) {
           configApply(cfg);
+          configSaveNVS();  // survive reboot/reflash (NVS persists across app flash)
           radioApplyConfig();
           Frame f;
           f.kind = Frame::CONFIG;  // broadcast the change to all consumers
@@ -193,7 +287,7 @@ static void drainCommands() {
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
         if (pb_decode(&is, hackmesh_Channels_fields, &ch)) {
           channelsSet(ch);       // persist to NVS
-          broadcastChannels();   // keep clients in sync
+          broadcast(encodeChannelsEnvelope);  // keep clients in sync
         }
         break;
       }
@@ -202,7 +296,18 @@ static void drainCommands() {
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
         if (pb_decode(&is, hackmesh_Keys_fields, &ks)) {
           keysSet(ks);
-          broadcastKeys();
+          broadcast(encodeKeysEnvelope);
+        }
+        break;
+      }
+      case CMD_SET_WIFI: {
+        hackmesh_WifiConfig w = hackmesh_WifiConfig_init_zero;
+        pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
+        if (pb_decode(&is, hackmesh_WifiConfig_fields, &w)) {
+          wifiSet(w);            // persist to NVS (empty field = keep stored)
+          wifiApply();           // reconfigure the radios now (STA join / AP)
+          broadcast(encodeWifiEnvelope);        // keep clients in sync
+          broadcast(encodeWifiStatusEnvelope);  // and the resulting link state / IPs
         }
         break;
       }
@@ -214,6 +319,8 @@ static void drainCommands() {
 
 // --- HTTP ---------------------------------------------------------------------
 static void handleRoot(AsyncWebServerRequest *req) {
+  req->client()->setNoDelay(true);  // disable Nagle — else the 55 KB gz page
+                                    // trickles out one ack-clocked segment at a time
   auto *resp = req->beginResponse(200, "text/html", dashboard_html_gz, dashboard_html_gz_len);
   resp->addHeader("Content-Encoding", "gzip");
   req->send(resp);
@@ -230,24 +337,7 @@ void setup() {
   gpsBegin();        // GPS for wardriving geotags
   logf("hackmesh booting — meshtastic multitool");
 
-#ifdef WIFI_STA_SSID
-  WiFi.mode(WIFI_AP_STA);  // AP always up (fallback) + join your network
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-  WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASS);
-  logf("wifi: joining '%s'...", WIFI_STA_SSID);
-  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
-  if (WiFi.status() == WL_CONNECTED) {
-    logf("wifi: STA up ip=%s (reach the dashboard here)", WiFi.localIP().toString().c_str());
-  } else {
-    WiFi.mode(WIFI_AP);  // client join failed -> fall back to AP-only
-    WiFi.softAP(AP_SSID, AP_PASSWORD);
-    logf("wifi: STA join failed — AP-only fallback");
-  }
-#else
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-#endif
-  logf("SoftAP '%s' ip=%s", AP_SSID, WiFi.softAPIP().toString().c_str());
+  wifiApply();  // AP / STA / AP+STA from the stored (NVS) WiFi config
 
   // WS leg first, so early logs reach any client that connects.
   ws.onEvent(onWsEvent);
@@ -299,6 +389,26 @@ void setup() {
     controlPostBody(CMD_SET_KEYS, (const uint8_t *)req.body().c_str(), req.body().length());
     res.status(202, "queued");
   });
+  api.get("/api/wifi", [](Req &, Res &res) {
+    hackmesh_WifiConfig w = hackmesh_WifiConfig_init_zero;
+    wifiGetPublic(&w);  // passwords stripped in the store (one place)
+    uint8_t buf[256];
+    pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+    pb_encode(&os, hackmesh_WifiConfig_fields, &w);
+    res.proto(buf, os.bytes_written);
+  });
+  api.put("/api/wifi", [](Req &req, Res &res) {
+    controlPostBody(CMD_SET_WIFI, (const uint8_t *)req.body().c_str(), req.body().length());
+    res.status(202, "queued");
+  });
+  api.get("/api/wifi/status", [](Req &, Res &res) {
+    hackmesh_WifiStatus s = hackmesh_WifiStatus_init_zero;
+    fillWifiStatus(&s);
+    uint8_t buf[256];
+    pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+    pb_encode(&os, hackmesh_WifiStatus_fields, &s);
+    res.proto(buf, os.bytes_written);
+  });
   api.post("/api/reboot", [](Req &, Res &res) {
     controlPostBody(CMD_REBOOT, nullptr, 0);
     res.status(202, "rebooting");
@@ -336,4 +446,5 @@ void loop() {
   drainCommands();
   ws.cleanupClients();
   tools.tickAll();
+  wifiStatusTick();  // periodic RSSI refresh (esp_wifi read on the loop task)
 }
