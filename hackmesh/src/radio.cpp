@@ -40,10 +40,16 @@ namespace hm {
 // otherwise RadioLib falls back to the core's default S3 pins and begin() hangs.
 // On the Heltec Paper this also keeps the radio bus separate from the e-ink,
 // which owns the global SPI (FSPI/SPI2). Boards without LORA_SCK use global SPI.
-#if defined(LORA_SCK)
+#if defined(LORA_SCK) && !defined(LORA_SPI_SHARED)
+// Dedicated LoRa bus on its own controller (HSPI/SPI3) — e.g. Heltec Paper,
+// where the radio pins are separate from the display's.
 static SPIClass radioSPI(HSPI);
 #define HM_RADIO_SPI radioSPI
 #else
+// Shared bus (T-Pager): the radio rides the global SPI (FSPI/SPI2) that
+// LovyanGFX drives for the display + SD. Two hosts can't share the same pins,
+// so everything sits on ONE bus, disambiguated by CS and serialized by
+// hm::spiLock(); LGFX is bus_shared so it re-applies its format per transaction.
 #define HM_RADIO_SPI SPI
 #endif
 
@@ -85,12 +91,14 @@ void radioApplyConfig() {
   if (!ready) return;
   const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
   const float freq = radioFreqMHz(config.region, config.modem);
+  xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared bus (display/SD on core 0)
   radio.standby();
   radio.setFrequency(freq);
   radio.setBandwidth(m.bwKHz);
   radio.setSpreadingFactor(m.sf);
   radio.setCodingRate(m.cr);
   radio.startReceive();
+  xSemaphoreGive(spiLock());
   logf("radio: %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
 }
 
@@ -98,8 +106,11 @@ void radioBegin() {
   const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
   const float freq = radioFreqMHz(config.region, config.modem);
 #if defined(LORA_SCK)
-  radioSPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);  // dedicated LoRa bus
+  HM_RADIO_SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);  // LoRa SPI pins
 #endif
+  // begin() runs before the UI/display task is spawned, but take the lock anyway
+  // so the contract "all radio SPI is under spiLock" holds uniformly.
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
 #if defined(HACKMESH_RADIO_LR1121)
   int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER,
                        LORA_PREAMBLE, LORA_TCXO_V);
@@ -112,6 +123,7 @@ void radioBegin() {
   int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
 #endif
   if (st != RADIOLIB_ERR_NONE) {
+    xSemaphoreGive(spiLock());
     logf("radio: begin failed (%d) — no chip? running radio-less", st);
     ready = false;
     return;
@@ -119,6 +131,7 @@ void radioBegin() {
   ready = true;
   radio.setPacketReceivedAction(onRx);
   radio.startReceive();
+  xSemaphoreGive(spiLock());
 
   // Transmit any TX frame published on the bus, verbatim.
   bus.subscribe([](const Frame &f) {

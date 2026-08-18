@@ -44,7 +44,8 @@ class LGFX_Pager : public lgfx::LGFX_Device {
       c.invert = true;
       c.rgb_order = false;
       c.dlen_16bit = false;
-      c.bus_shared = false;
+      c.bus_shared = true;  // LoRa/SD ride this same FSPI bus — re-apply format
+                            // each transaction (serialized by hm::spiLock())
       _panel.config(c);
     }
     {
