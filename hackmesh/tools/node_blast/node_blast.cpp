@@ -29,8 +29,11 @@ struct __attribute__((packed)) MeshHeader {
 };
 static_assert(sizeof(MeshHeader) == 16, "header must be 16 bytes");
 
+static NodeBlast *s_inst = nullptr;  // singleton for nodeBlastRunning()
+
 void NodeBlast::begin(PacketBus &bus, Api &api) {
   bus_ = &bus;
+  s_inst = this;
 
   // Tool as a bus participant: receive CONTROL signals (e.g. END -> stop).
   bus.subscribe([this](const Frame &f) {
@@ -156,5 +159,7 @@ void NodeBlast::blastOne(const char *longName, uint32_t from) {
   f.len = sizeof(h) + dos.bytes_written;
   bus_->publish(f);
 }
+
+bool nodeBlastRunning() { return s_inst && s_inst->running(); }
 
 }  // namespace hm

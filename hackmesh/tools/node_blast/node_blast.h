@@ -15,6 +15,7 @@ class NodeBlast : public Tool {
   void begin(PacketBus &bus, Api &api) override;
   void tick() override;
   void applyCmd(const uint8_t *data, size_t len);  // runs on the loop task
+  bool running() const { return active_; }
 
  private:
   static const int MAX_NAMES = 64;
@@ -36,5 +37,8 @@ class NodeBlast : public Tool {
   size_t keyLen_ = 0;
   uint8_t channel_ = 0x08;  // channel hash byte
 };
+
+// Is a Node Blast currently active? (UI status indicator; reads the singleton.)
+bool nodeBlastRunning();
 
 }  // namespace hm

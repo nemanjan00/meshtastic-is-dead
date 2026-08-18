@@ -18,6 +18,7 @@
 #include "power.h"
 #include "presets.h"
 #include "radio.h"
+#include "node_blast/node_blast.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
 // Noto Emoji (main blocks). Set as the theme font so every widget — and decoded
@@ -55,6 +56,7 @@ static lv_obj_t *page = nullptr;      // current dynamic sub-page, or null
 static lv_obj_t *ddScan = nullptr;    // WiFi-scan results dropdown (WiFi page)
 static bool scanPending = false;      // async WiFi.scanNetworks() in flight
 static bool logActive = false;        // log page shown -> log lines are nav targets
+static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -253,6 +255,7 @@ static void showMenu() {
   ddScan = nullptr;
   scanPending = false;
   logActive = false;
+  blastStatus = nullptr;
   if (page) { lv_obj_del(page); page = nullptr; }
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -266,6 +269,7 @@ static lv_obj_t *newPage() {
   ddScan = nullptr;  // a fresh page invalidates the WiFi-scan dropdown
   scanPending = false;
   logActive = false;
+  blastStatus = nullptr;
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t *p = lv_obj_create(lv_scr_act());
@@ -291,6 +295,28 @@ static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
 
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
+static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey;
+
+// Minimal base64 decoder for PSK entry (matches the web's AQ== convention).
+static size_t b64decode(const char *in, uint8_t *out, size_t cap) {
+  auto val = [](char c) -> int {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+  };
+  size_t o = 0; int buf = 0, bits = 0;
+  for (const char *p = in; *p; p++) {
+    if (*p == '=') break;
+    int v = val(*p);
+    if (v < 0) continue;
+    buf = (buf << 6) | v; bits += 6;
+    if (bits >= 8) { bits -= 8; if (o < cap) out[o++] = (buf >> bits) & 0xFF; }
+  }
+  return o;
+}
 
 static void openLog(lv_event_t *) {
   ddScan = nullptr;
@@ -377,13 +403,61 @@ static void openWifi(lv_event_t *) {
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(ddMode);
 }
-static void blastStartCb(lv_event_t *) { cmdNodeBlast(false); }
+static lv_obj_t *numField(lv_obj_t *parent, const char *ph, const char *val) {
+  lv_obj_t *t = lv_textarea_create(parent);
+  lv_textarea_set_one_line(t, true);
+  lv_textarea_set_accepted_chars(t, "0123456789");
+  lv_textarea_set_placeholder_text(t, ph);
+  lv_textarea_set_text(t, val);
+  fullWidth(t);
+  lv_group_add_obj(group, t);
+  return t;
+}
+static lv_obj_t *txtField(lv_obj_t *parent, const char *ph, const char *val) {
+  lv_obj_t *t = lv_textarea_create(parent);
+  lv_textarea_set_one_line(t, true);
+  lv_textarea_set_placeholder_text(t, ph);
+  lv_textarea_set_text(t, val);
+  fullWidth(t);
+  lv_group_add_obj(group, t);
+  return t;
+}
 static void blastStopCb(lv_event_t *) { cmdNodeBlast(true); }
+static void blastStartCb(lv_event_t *) {
+  hackmesh_NodeBlast nb = hackmesh_NodeBlast_init_zero;
+  String all = lv_textarea_get_text(taBlNames);
+  for (int s = 0; s < (int)all.length() && nb.names_count < 64;) {
+    int c = all.indexOf(',', s);
+    String one = (c < 0 ? all.substring(s) : all.substring(s, c));
+    one.trim();
+    if (one.length()) strlcpy(nb.names[nb.names_count++], one.c_str(), sizeof(nb.names[0]));
+    if (c < 0) break;
+    s = c + 1;
+  }
+  if (!nb.names_count) strlcpy(nb.names[nb.names_count++], "hackmesh", sizeof(nb.names[0]));
+  strlcpy(nb.short_name, lv_textarea_get_text(taBlShort), sizeof(nb.short_name));
+  nb.interval_ms = atoi(lv_textarea_get_text(taBlInt));
+  nb.count = atoi(lv_textarea_get_text(taBlCount));
+  nb.channel = (uint8_t)atoi(lv_textarea_get_text(taBlChan));
+  nb.key.size = b64decode(lv_textarea_get_text(taBlKey), nb.key.bytes, sizeof(nb.key.bytes));
+  uint8_t buf[512];  // names can be large — own buffer, not the 160B postCmd one
+  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+  if (pb_encode(&os, hackmesh_NodeBlast_fields, &nb)) controlPostBody(CMD_NODEBLAST, buf, os.bytes_written);
+}
 static void openBlast(lv_event_t *) {
   page = newPage();
-  addBtn(page, "Start blast", blastStartCb);
-  addBtn(page, "Stop", blastStopCb);
+  blastStatus = lv_label_create(page);  // live running/idle indicator (screenService)
+  lv_label_set_text(blastStatus, "");
+  taBlNames = txtField(page, "names (comma-sep)", "hackmesh");
+  taBlShort = txtField(page, "short name", "HAX");
+  taBlInt = numField(page, "interval ms", "500");
+  taBlCount = numField(page, "count (0=continuous)", "0");
+  taBlChan = numField(page, "channel hash", "8");
+  taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
+  addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
   addBtn(page, "Back", onBack);
+  lv_group_focus_obj(taBlNames);
 }
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
@@ -550,6 +624,13 @@ void screenService() {
     lastBatt = now;
     updateBattery();
     updateRadioStatus();
+  }
+  static uint32_t lastBlast = 0;
+  if (blastStatus && now - lastBlast >= 400) {  // live attack-running indicator
+    lastBlast = now;
+    bool r = nodeBlastRunning();
+    lv_label_set_text(blastStatus, r ? LV_SYMBOL_PLAY " BLASTING" : LV_SYMBOL_STOP " idle");
+    lv_obj_set_style_text_color(blastStatus, lv_color_hex(r ? 0x50fa7b : 0x888888), 0);
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
     int n = WiFi.scanComplete();
