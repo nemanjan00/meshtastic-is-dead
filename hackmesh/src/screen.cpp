@@ -316,7 +316,7 @@ static void fieldLabel(lv_obj_t *parent, const char *txt) {
 
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
-static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey;
+static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan;
 
 // Minimal base64 decoder for PSK entry (matches the web's AQ== convention).
 static size_t b64decode(const char *in, uint8_t *out, size_t cap) {
@@ -498,14 +498,37 @@ static void blastStartCb(lv_event_t *) {
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_NodeBlast_fields, &nb)) controlPostBody(CMD_NODEBLAST, buf, os.bytes_written);
 }
+// Picking a stored channel prefills the blast's hash + key (from its key ref).
+static void blChanPickCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddBlChan);  // 0 = (custom) -> leave fields
+  if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
+  const hackmesh_Channel &c = g_chans.channels[sel - 1];
+  char h[8];
+  snprintf(h, sizeof(h), "%u", (unsigned)c.hash);
+  lv_textarea_set_text(taBlChan, h);
+  char b64[48] = "";
+  for (int i = 0; i < (int)g_keys.keys_count; i++)
+    if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
+  lv_textarea_set_text(taBlKey, b64);
+}
 static void openBlast(lv_event_t *) {
   page = newPage();
+  channelsGet(&g_chans);  // for the channel picker below
+  keysGet(&g_keys);
   blastStatus = lv_label_create(page);  // live running/idle indicator (screenService)
   lv_label_set_text(blastStatus, "");
   taBlNames = txtField(page, "names (comma-sep)", "hackmesh");
   taBlShort = txtField(page, "short name", "HAX");
   taBlInt = numField(page, "interval ms", "500");
   taBlCount = numField(page, "count (0=continuous)", "0");
+  fieldLabel(page, "channel (prefills hash + key)");
+  ddBlChan = lv_dropdown_create(page);
+  { String o = "(custom)";
+    for (int i = 0; i < (int)g_chans.channels_count; i++) { o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
+    lv_dropdown_set_options(ddBlChan, o.c_str()); }
+  fullWidth(ddBlChan);
+  lv_obj_add_event_cb(ddBlChan, blChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_group_add_obj(group, ddBlChan);
   taBlChan = numField(page, "channel hash", "8");
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
@@ -773,6 +796,7 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   lv_obj_set_width(l, LV_PCT(100));
   lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   lv_label_set_text(l, txt);
+  lv_group_add_obj(group, l);  // focus stop so the wheel can scroll a read-only page
   return l;
 }
 static void pktBackCb(lv_event_t *) { openLog(nullptr); }
@@ -803,7 +827,7 @@ static void openPacket(PktInfo *pi) {
   if (n > 64) hex += "...";
   infoRow(page, hex.c_str());
   addBtn(page, "Back", pktBackCb);
-  lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 1));  // focus Back
+  lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top; wheel scrolls down
 }
 static void pktFreeCb(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_target(e))); }
 static void pktRowCb(lv_event_t *e) {
