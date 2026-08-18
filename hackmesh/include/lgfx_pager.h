@@ -35,9 +35,9 @@ class LGFX_Pager : public lgfx::LGFX_Device {
       c.pin_cs = 38;
       c.pin_rst = -1;
       c.pin_busy = -1;
-      c.panel_width = 480;
-      c.panel_height = 222;
-      c.offset_x = 49;
+      c.panel_width = 222;   // native portrait width (222x480 panel)
+      c.panel_height = 480;  // native portrait height
+      c.offset_x = 49;       // (320-222)/2: center the 222px panel in ST7796 memory
       c.offset_y = 0;
       c.offset_rotation = 3;
       c.readable = true;
