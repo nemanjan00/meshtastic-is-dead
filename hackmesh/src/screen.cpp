@@ -198,8 +198,8 @@ static const unsigned char kbMap[31][3] = {
     {'d', 'D', '+'},  {'f', 'F', '-'},  {'g', 'G', '='},  {'h', 'H', ':'},
     {'j', 'J', '\''}, {'k', 'K', '"'},  {'l', 'L', '@'},  {0x0d, 0, 0x09},
     {0, 0, 0},        {'z', 'Z', '_'},  {'x', 'X', '$'},  {'c', 'C', ';'},
-    {'v', 'V', '?'},  {'b', 'B', '!'},  {'n', 'N', ','},  {'m', 'M', '.'},
-    {0, 0, 0},        {0x08, 0, 0x1b},  {' ', 0, 0xAB}};
+    {'v', 'V', '?'},  {'b', 'B', 0xAC},  {'n', 'N', ','},  {'m', 'M', '.'},  // SYM+b = kbd backlight (0xAC)
+    {0, 0, 0},        {0x08, 0, 0x1b},  {' ', 0, '!'}};  // SYM+space = '!' (moved off b)
 #define KB_SYM_IDX 20
 #define KB_SHIFT_IDX 28
 #define MOD_SHIFT 0x01
@@ -251,7 +251,8 @@ static uint32_t translateKey(unsigned char val, bool typing) {
     case 0x09: return LV_KEY_NEXT;                          // TAB
     case 0x08: return typing ? LV_KEY_BACKSPACE : LV_KEY_ESC;
     case 0x1b: return LV_KEY_ESC;
-    case 0xAB: toggleBacklight(); return 0;
+    case 0xAB: toggleBacklight(); return 0;    // screen brightness
+    case 0xAC: toggleKbBacklight(); return 0;  // keyboard LED (SYM+b)
     default:
       if (val < 0x20 || val >= 0x7f) return 0;
       if (typing) return val;  // insert the character
@@ -1017,6 +1018,7 @@ static void openSystem(lv_event_t *) {
     snprintf(l, sizeof(l), "%s  %dC", pw.charging ? "charging" : "discharging", pw.tempC);
     infoRow(page, l);
   }
+  addBtn(page, "Screen light", [](lv_event_t *) { toggleBacklight(); });
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
