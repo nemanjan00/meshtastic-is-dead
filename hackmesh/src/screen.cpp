@@ -673,6 +673,11 @@ static void openChannels(lv_event_t *) {
   addBtn(page, "Back", onBack);
 }
 
+static void openTime(lv_event_t *);
+static void gpsPowerToggleCb(lv_event_t *) {
+  powerGpsEnable(!powerGpsEnabled());  // UI task -> I2C safe
+  openTime(nullptr);                   // rebuild to refresh the label
+}
 static void fmtLocalTime(char *out, size_t cap) {
   time_t local = time(nullptr) + powerTzMin() * 60;  // device clock is UTC
   struct tm t;
@@ -694,6 +699,7 @@ static void openTime(lv_event_t *) {
   }
   snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   infoRow(page, l);
+  addBtn(page, powerGpsEnabled() ? "GPS power: ON" : "GPS power: OFF", gpsPowerToggleCb);
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -708,6 +714,13 @@ static void openSystem(lv_event_t *) {
   snprintf(l, sizeof(l), "psram: %u / %u KB free", (unsigned)(ESP.getFreePsram() / 1024),
            (unsigned)(ESP.getPsramSize() / 1024));
   infoRow(page, l);
+  Power pw = powerRead();
+  if (pw.present) {
+    snprintf(l, sizeof(l), "batt: %umV  %u%%  %dmA", pw.mv, pw.soc, pw.currentMa);
+    infoRow(page, l);
+    snprintf(l, sizeof(l), "%s  %dC", pw.charging ? "charging" : "discharging", pw.tempC);
+    infoRow(page, l);
+  }
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
   addBtn(page, "Back", onBack);

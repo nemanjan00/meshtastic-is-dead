@@ -10,10 +10,14 @@
 namespace hm {
 
 struct Power {
-  uint16_t mv = 0;       // battery millivolts
-  uint8_t soc = 0;       // state of charge %
-  bool charging = false; // current flowing into the battery
-  bool present = false;  // gauge responded
+  uint16_t mv = 0;         // battery millivolts
+  uint8_t soc = 0;         // state of charge %
+  bool charging = false;   // current flowing into the battery
+  bool present = false;    // gauge responded
+  int16_t currentMa = 0;   // signed: + charging, - consumption
+  int16_t tempC = 0;       // gauge temperature, °C
+  uint16_t tteMin = 0;     // time-to-empty, minutes (0xFFFF = N/A)
+  uint16_t ttfMin = 0;     // time-to-full, minutes (0xFFFF = N/A)
 };
 
 void powerBegin();     // read RTC (PCF85063) -> settimeofday (UTC); TZ=UTC0
@@ -29,5 +33,9 @@ bool powerRtcPresent();  // did the PCF85063 answer at boot?
 
 int32_t powerTzMin();          // display timezone offset (minutes), persisted (NVS)
 void powerSetTzMin(int32_t m);
+
+// GPS power rail (XL9555 expander pin). enable it at boot so the GPS runs at all.
+void powerGpsEnable(bool on);
+bool powerGpsEnabled();
 
 }  // namespace hm

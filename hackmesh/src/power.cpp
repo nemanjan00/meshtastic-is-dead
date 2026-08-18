@@ -14,6 +14,14 @@ namespace hm {
 #define PCF85063_SECONDS 0x04  // sec,min,hour,day,weekday,month,year (BCD)
 #define BQ27220_ADDR 0x55
 
+// XL9555 I2C GPIO expander (PCA9555 map) gates peripheral power rails. GPS_EN is
+// port-0 bit 4; hackmesh must drive it or the GPS never powers on.
+#define XL9555_ADDR 0x20
+#define XL9555_OUT0 0x02
+#define XL9555_CFG0 0x06
+#define EXP_GPS_EN 4
+static bool s_gpsPowered = false;
+
 static bool s_rtcPresent = false;
 static volatile bool s_rtcPending = false;
 static volatile time_t s_rtcEpoch = 0;
@@ -51,6 +59,21 @@ static void i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *data, uint8_t n) 
   Wire.endTransmission();
 }
 
+// Drive the XL9555 GPS_EN rail (read-modify-write so other rails/pins are left
+// exactly as they are — LoRa/keyboard/display run on their power-up defaults).
+void powerGpsEnable(bool on) {
+  uint8_t cfg, out;
+  if (!i2cReadN(XL9555_ADDR, XL9555_CFG0, &cfg, 1)) return;  // no expander -> skip
+  cfg &= ~(1 << EXP_GPS_EN);  // GPS_EN as output
+  i2cWrite(XL9555_ADDR, XL9555_CFG0, &cfg, 1);
+  if (!i2cReadN(XL9555_ADDR, XL9555_OUT0, &out, 1)) return;
+  if (on) out |= (1 << EXP_GPS_EN);
+  else out &= ~(1 << EXP_GPS_EN);
+  i2cWrite(XL9555_ADDR, XL9555_OUT0, &out, 1);
+  s_gpsPowered = on;
+}
+bool powerGpsEnabled() { return s_gpsPowered; }
+
 void powerBegin() {
   Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
   setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
@@ -75,6 +98,7 @@ void powerBegin() {
       }
     }
   }
+  powerGpsEnable(true);  // power the GPS rail (XL9555) — off by default otherwise
 }
 
 // Write the battery-backed RTC (UTC). UI-task only (I2C shared with kbd/gauge).
@@ -111,8 +135,12 @@ Power powerRead() {
     p.present = true;
     p.mv = mv;
     p.soc = (uint8_t)bqWord(0x2c);         // StateOfCharge (%)
-    int16_t cur = (int16_t)bqWord(0x0c);   // Current (signed mA)
-    p.charging = cur > 0;                  // positive = into battery
+    p.currentMa = (int16_t)bqWord(0x0c);   // Current (signed mA): + charge, - load
+    p.charging = p.currentMa > 0;
+    uint16_t dk = bqWord(0x06);            // Temperature (0.1 K)
+    if (dk) p.tempC = (int16_t)(dk / 10) - 273;
+    p.tteMin = bqWord(0x16);               // TimeToEmpty (min, 0xFFFF = N/A)
+    p.ttfMin = bqWord(0x18);               // TimeToFull  (min, 0xFFFF = N/A)
   }
   return p;
 }
