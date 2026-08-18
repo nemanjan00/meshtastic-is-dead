@@ -14,6 +14,7 @@
 #include "hackmesh.pb.h"
 #include "hwlock.h"
 #include "lgfx_pager.h"
+#include "power.h"
 #include "presets.h"
 
 namespace hm {
@@ -35,6 +36,7 @@ static lv_disp_drv_t dispDrv;
 static lv_color_t *buf1 = nullptr;
 static lv_group_t *group = nullptr;
 static lv_obj_t *statusLbl = nullptr;
+static lv_obj_t *battLbl = nullptr;   // top-right battery icon + percentage
 static lv_obj_t *menuList = nullptr;  // root menu (always present)
 static lv_obj_t *logPage = nullptr;   // persistent log view (Back + logList)
 static lv_obj_t *logBack = nullptr;
@@ -54,21 +56,45 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
   lv_disp_flush_ready(drv);
 }
 
-// ---- rotary encoder (LVGL ENCODER) ------------------------------------------
-static volatile int32_t encDiff = 0;
-static int lastAB = 0;
-static void encPoll() {
-  int ab = (digitalRead(ROTARY_A) << 1) | digitalRead(ROTARY_B);
-  if (ab != lastAB) {
-    if ((lastAB == 0 && ab == 1) || (lastAB == 3 && ab == 2)) encDiff++;
-    else if ((lastAB == 0 && ab == 2) || (lastAB == 3 && ab == 1)) encDiff--;
-    lastAB = ab;
-  }
+// ---- rotary encoder (LVGL ENCODER) — interrupt-driven quadrature ------------
+// The old decoder only sampled inside the LVGL read callback (~30 ms) and only
+// counted transitions out of the two detent states, so fast turns dropped edges
+// and the wheel felt unreliable. Decode on a pin-change ISR with Ben Buxton's
+// full-step state table instead: exactly one step per detent, bounce/illegal
+// transitions rejected, and the read callback just drains the accumulator.
+#define R_START 0x0
+#define R_CW_FINAL 0x1
+#define R_CW_BEGIN 0x2
+#define R_CW_NEXT 0x3
+#define R_CCW_BEGIN 0x4
+#define R_CCW_FINAL 0x5
+#define R_CCW_NEXT 0x6
+#define DIR_CW 0x10
+#define DIR_CCW 0x20
+static const uint8_t encTable[7][4] = {
+    {R_START, R_CW_BEGIN, R_CCW_BEGIN, R_START},
+    {R_CW_NEXT, R_START, R_CW_FINAL, R_START | DIR_CW},
+    {R_CW_NEXT, R_CW_BEGIN, R_START, R_START},
+    {R_CW_NEXT, R_CW_BEGIN, R_CW_FINAL, R_START},
+    {R_CCW_NEXT, R_START, R_CCW_BEGIN, R_START},
+    {R_CCW_NEXT, R_CCW_FINAL, R_START, R_START | DIR_CCW},
+    {R_CCW_NEXT, R_CCW_FINAL, R_CCW_BEGIN, R_START},
+};
+static volatile uint8_t encState = R_START;
+static volatile int32_t encAccum = 0;
+static void IRAM_ATTR encISR() {
+  uint8_t pins = (digitalRead(ROTARY_A) << 1) | digitalRead(ROTARY_B);
+  encState = encTable[encState & 0x0f][pins];
+  uint8_t dir = encState & 0x30;
+  if (dir == DIR_CW) encAccum++;
+  else if (dir == DIR_CCW) encAccum--;
 }
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
-  encPoll();
-  data->enc_diff = (int16_t)encDiff;
-  encDiff = 0;
+  noInterrupts();
+  int32_t d = encAccum;
+  encAccum = 0;
+  interrupts();
+  data->enc_diff = (int16_t)d;
   data->state = digitalRead(ROTARY_PRESS) == LOW ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
@@ -87,22 +113,90 @@ static uint8_t i2cRead(uint8_t addr, uint8_t reg) {
   return Wire.available() ? Wire.read() : 0;
 }
 static void kbBegin() {
-  // TCA8418 keypad matrix. (XL9555 expander gates KB power on the T-Pager —
-  // enable it here once the exact expander pins are confirmed on hardware.)
-  i2cWrite(TCA8418_ADDR, 0x1D, 0xFF);  // KP_GPIO1: rows
-  i2cWrite(TCA8418_ADDR, 0x1E, 0xFF);  // KP_GPIO2: cols
-  i2cWrite(TCA8418_ADDR, 0x1F, 0x00);  // KP_GPIO3
+  // T-Pager matrix = 4 rows x 10 cols. Rows on KP_GPIO1 (0x0F), cols 0-7 on
+  // KP_GPIO2 (0xFF), cols 8-9 on KP_GPIO3 (0x03). The old 0xFF/0xFF/0x00 config
+  // enabled 8 rows and DROPPED cols 8-9, so keys on those cols ('l', 'p', SYM,
+  // BSP, space...) never scanned. (KEY_EVENT number is always row*10+col+1.)
+  i2cWrite(TCA8418_ADDR, 0x1D, 0x0F);  // KP_GPIO1: rows 0-3
+  i2cWrite(TCA8418_ADDR, 0x1E, 0xFF);  // KP_GPIO2: cols 0-7
+  i2cWrite(TCA8418_ADDR, 0x1F, 0x03);  // KP_GPIO3: cols 8-9
   i2cWrite(TCA8418_ADDR, 0x01, 0x01);  // CFG: key-event interrupt enable
 }
+
+// T-Pager keymap (from firmware TLoraPagerKeyboard). Index = key number - 1;
+// columns = [base, shift, sym]. Control codes: 0x08 BSP, 0x09 TAB, 0x0d SELECT,
+// 0x1b ESC, 0xAB backlight-toggle. 0 = no output. SYM/SHIFT are modifier keys.
+static const unsigned char kbMap[31][3] = {
+    {'q', 'Q', '1'},  {'w', 'W', '2'},  {'e', 'E', '3'},  {'r', 'R', '4'},
+    {'t', 'T', '5'},  {'y', 'Y', '6'},  {'u', 'U', '7'},  {'i', 'I', '8'},
+    {'o', 'O', '9'},  {'p', 'P', '0'},  {'a', 'A', '*'},  {'s', 'S', '/'},
+    {'d', 'D', '+'},  {'f', 'F', '-'},  {'g', 'G', '='},  {'h', 'H', ':'},
+    {'j', 'J', '\''}, {'k', 'K', '"'},  {'l', 'L', '@'},  {0x0d, 0, 0x09},
+    {0, 0, 0},        {'z', 'Z', '_'},  {'x', 'X', '$'},  {'c', 'C', ';'},
+    {'v', 'V', '?'},  {'b', 'B', '!'},  {'n', 'N', ','},  {'m', 'M', '.'},
+    {0, 0, 0},        {0x08, 0, 0x1b},  {' ', 0, 0xAB}};
+#define KB_SYM_IDX 20
+#define KB_SHIFT_IDX 28
+#define MOD_SHIFT 0x01
+#define MOD_SYM 0x02
+
+static void toggleBacklight() {
+  static uint8_t lvl = 200;
+  lvl = lvl == 200 ? 60 : (lvl == 60 ? 0 : 200);  // bright -> dim -> off -> ...
+  gfx.setBrightness(lvl);
+}
+
+// Map a keymap value to what LVGL should receive. In a text field printable
+// chars type literally; elsewhere hjkl act as vim-style navigation.
+static uint32_t translateKey(unsigned char val, bool typing) {
+  switch (val) {
+    case 0:    return 0;
+    case 0x0d: return typing ? LV_KEY_NEXT : LV_KEY_ENTER;  // SELECT
+    case 0x09: return LV_KEY_NEXT;                          // TAB
+    case 0x08: return typing ? LV_KEY_BACKSPACE : LV_KEY_ESC;
+    case 0x1b: return LV_KEY_ESC;
+    case 0xAB: toggleBacklight(); return 0;
+    default:
+      if (val < 0x20 || val >= 0x7f) return 0;
+      if (typing) return val;  // insert the character
+      switch (val) {           // navigation when not editing text
+        case 'h': return LV_KEY_LEFT;
+        case 'j': return LV_KEY_NEXT;
+        case 'k': return LV_KEY_PREV;
+        case 'l': return LV_KEY_RIGHT;
+        default:  return 0;
+      }
+  }
+}
+
 static uint32_t kbKey = 0;
 static bool kbPressed = false;
+static uint8_t kbMod = 0;  // sticky one-shot: SHIFT / SYM bits
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
-  if (i2cRead(TCA8418_ADDR, 0x03) & 0x0F) {  // pending key events
+  if (i2cRead(TCA8418_ADDR, 0x03) & 0x0F) {  // events pending in the FIFO
     uint8_t ev = i2cRead(TCA8418_ADDR, 0x04);
-    kbPressed = ev & 0x80;
-    // NOTE: TCA8418 key-number -> char map is T-Pager-specific; needs the board
-    // layout. Raw code passed through for now.
-    kbKey = ev & 0x7F;
+    bool down = ev & 0x80;
+    uint8_t idx = (ev & 0x7F) - 1;  // key number -> keymap index
+    if (down) {
+      if (idx == KB_SYM_IDX) {
+        kbMod ^= MOD_SYM;
+        kbKey = 0;
+        kbPressed = false;
+      } else if (idx == KB_SHIFT_IDX) {
+        kbMod ^= MOD_SHIFT;
+        kbKey = 0;
+        kbPressed = false;
+      } else {
+        unsigned char val = idx < 31 ? kbMap[idx][kbMod % 3] : 0;
+        kbMod = 0;  // modifiers apply to a single key, then clear
+        lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
+        bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
+        kbKey = translateKey(val, typing);
+        kbPressed = kbKey != 0;
+      }
+    } else {
+      kbPressed = false;  // key released
+    }
   }
   data->key = kbKey;
   data->state = kbPressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -247,6 +341,10 @@ void screenBegin() {
   pinMode(ROTARY_A, INPUT_PULLUP);
   pinMode(ROTARY_B, INPUT_PULLUP);
   pinMode(ROTARY_PRESS, INPUT_PULLUP);
+  // Decode the encoder on pin-change interrupts (not polled in the LVGL cb) so
+  // fast turns don't drop quadrature edges.
+  attachInterrupt(digitalPinToInterrupt(ROTARY_A), encISR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ROTARY_B), encISR, CHANGE);
   Wire.begin(3, 2);  // SDA 3, SCL 2
   kbBegin();
 
@@ -285,6 +383,12 @@ void screenBegin() {
   lv_obj_set_style_text_color(statusLbl, lv_color_hex(0xbd93f9), 0);
   lv_label_set_text(statusLbl, "hackmesh");
   lv_obj_align(statusLbl, LV_ALIGN_TOP_LEFT, 4, 2);
+
+  // top-right battery: icon + percentage, refreshed in screenService()
+  battLbl = lv_label_create(scr);
+  lv_obj_set_style_text_color(battLbl, lv_color_hex(0x50fa7b), 0);
+  lv_label_set_text(battLbl, "");
+  lv_obj_align(battLbl, LV_ALIGN_TOP_RIGHT, -4, 2);
 
   // root menu — mirrors the web tabs; each item opens a sub-page that posts the
   // same CmdType the web/serial front-ends use.
@@ -327,12 +431,39 @@ void screenSetStatus(const char *text) {
   if (statusLbl) lv_label_set_text(statusLbl, text);
 }
 
+// ---- battery: icon by SoC + charge bolt + percentage ------------------------
+static const char *battIcon(uint8_t soc) {
+  if (soc >= 90) return LV_SYMBOL_BATTERY_FULL;
+  if (soc >= 65) return LV_SYMBOL_BATTERY_3;
+  if (soc >= 40) return LV_SYMBOL_BATTERY_2;
+  if (soc >= 15) return LV_SYMBOL_BATTERY_1;
+  return LV_SYMBOL_BATTERY_EMPTY;
+}
+static void updateBattery() {
+  if (!battLbl) return;
+  Power p = powerRead();
+  if (!p.present) {
+    lv_label_set_text(battLbl, "");  // no gauge on this board -> hide
+    return;
+  }
+  // red under 15% (unless charging), else green.
+  lv_obj_set_style_text_color(
+      battLbl, lv_color_hex(!p.charging && p.soc < 15 ? 0xff5555 : 0x50fa7b), 0);
+  lv_label_set_text_fmt(battLbl, "%s%s %u%%", p.charging ? LV_SYMBOL_CHARGE : "",
+                        battIcon(p.soc), p.soc);
+}
+
 void screenService() {
   static uint32_t last = 0;
   uint32_t now = millis();
   lv_tick_inc(last ? now - last : 0);  // LV_TICK_CUSTOM=0 -> feed ticks manually
   last = now;
   lv_timer_handler();
+  static uint32_t lastBatt = 0;
+  if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
+    lastBatt = now;
+    updateBattery();
+  }
 }
 
 }  // namespace hm
