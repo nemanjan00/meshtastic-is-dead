@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <WiFi.h>
 #include <lvgl.h>
 
 #include <pb_encode.h>
@@ -43,6 +44,8 @@ static lv_obj_t *logPage = nullptr;   // persistent log view (Back + logList)
 static lv_obj_t *logBack = nullptr;
 static lv_obj_t *logList = nullptr;   // RF/LOG scroll view
 static lv_obj_t *page = nullptr;      // current dynamic sub-page, or null
+static lv_obj_t *ddScan = nullptr;    // WiFi-scan results dropdown (WiFi page)
+static bool scanPending = false;      // async WiFi.scanNetworks() in flight
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -238,6 +241,8 @@ static void cmdNodeBlast(bool stop) {
 
 // ---- view management: menu <-> one sub-page; group holds only what's active --
 static void showMenu() {
+  ddScan = nullptr;
+  scanPending = false;
   if (page) { lv_obj_del(page); page = nullptr; }
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -248,6 +253,8 @@ static void showMenu() {
 }
 static void onBack(lv_event_t *) { showMenu(); }
 static lv_obj_t *newPage() {
+  ddScan = nullptr;  // a fresh page invalidates the WiFi-scan dropdown
+  scanPending = false;
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t *p = lv_obj_create(lv_scr_act());
@@ -270,6 +277,8 @@ static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
 
 static void openLog(lv_event_t *) {
+  ddScan = nullptr;
+  scanPending = false;
   if (page) { lv_obj_del(page); page = nullptr; }
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -299,6 +308,20 @@ static void applyWifiCb(lv_event_t *) {
   cmdWifi(lv_dropdown_get_selected(ddMode), lv_textarea_get_text(taSsid), lv_textarea_get_text(taPass));
   showMenu();
 }
+// Kick off a non-blocking scan; screenService() populates ddScan when it lands.
+static void scanCb(lv_event_t *) {
+  if (scanPending || !ddScan) return;
+  WiFi.scanNetworks(true /*async*/, false /*show hidden*/);
+  scanPending = true;
+  lv_dropdown_set_options(ddScan, "scanning\xE2\x80\xA6");  // "scanning…"
+}
+// Picking a scanned SSID fills the join field.
+static void ssidPickCb(lv_event_t *) {
+  if (!ddScan || !taSsid || scanPending) return;
+  char sel[64];
+  lv_dropdown_get_selected_str(ddScan, sel, sizeof(sel));
+  if (sel[0] && strcmp(sel, "(scan)") != 0) lv_textarea_set_text(taSsid, sel);
+}
 static void openWifi(lv_event_t *) {
   page = newPage();
   hackmesh_WifiConfig w;
@@ -307,6 +330,11 @@ static void openWifi(lv_event_t *) {
   lv_dropdown_set_options(ddMode, "AP only\nSTA\nAP+STA");
   lv_dropdown_set_selected(ddMode, w.mode);
   lv_group_add_obj(group, ddMode);
+  addBtn(page, LV_SYMBOL_WIFI " Scan", scanCb);
+  ddScan = lv_dropdown_create(page);
+  lv_dropdown_set_options(ddScan, "(scan)");
+  lv_obj_add_event_cb(ddScan, ssidPickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_group_add_obj(group, ddScan);
   taSsid = lv_textarea_create(page);
   lv_textarea_set_one_line(taSsid, true);
   lv_textarea_set_placeholder_text(taSsid, "join SSID");
@@ -477,6 +505,25 @@ void screenService() {
     lastBatt = now;
     updateBattery();
     updateRadioStatus();
+  }
+  if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
+    int n = WiFi.scanComplete();
+    if (n >= 0) {
+      String opts;
+      int shown = 0;
+      for (int i = 0; i < n && shown < 24; i++) {
+        String s = WiFi.SSID(i);
+        if (!s.length()) continue;  // skip hidden
+        if (shown++) opts += "\n";
+        opts += s;
+      }
+      lv_dropdown_set_options(ddScan, shown ? opts.c_str() : "(none found)");
+      WiFi.scanDelete();
+      scanPending = false;
+    } else if (n == WIFI_SCAN_FAILED) {
+      lv_dropdown_set_options(ddScan, "(scan failed)");
+      scanPending = false;
+    }
   }
 }
 
