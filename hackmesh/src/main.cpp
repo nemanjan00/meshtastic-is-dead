@@ -27,6 +27,7 @@
 #include "frame.h"
 #include "gps.h"
 #include "hackmesh.pb.h"
+#include "df.h"
 #include "hm_log.h"
 #include "nodedb.h"
 #include "power.h"
@@ -389,6 +390,7 @@ void setup() {
   serialBus.begin(bus);  // serial leg (frames RF only; logs go via Serial.println)
   radioBegin();          // radio: RX->bus, TX-from-bus verbatim
   nodeDbBegin(bus);      // decode NodeInfo -> id->name registry (RAM, bounded)
+  dfBegin(bus);          // direction finding: RSSI tracking + traceroute probes
   uiBegin(bus);          // on-screen UI leg (IN ring + task)
 
   // Dashboard.
@@ -533,5 +535,6 @@ void loop() {
   tools.tickAll();
   wifiStatusTick();  // periodic RSSI refresh (esp_wifi read on the loop task)
   gpsRtcTick();      // periodic GPS/RTC status push
+  dfTick();          // direction-finding traceroute probes (every ~5s while active)
   if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
 }

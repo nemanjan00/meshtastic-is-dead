@@ -13,5 +13,7 @@ void nodeDbBegin(PacketBus &bus);      // subscribe to RF RX, decode NodeInfo
 void nodeDbFill(hackmesh_NodeDb *out); // snapshot into the proto (for the WS)
 bool nodeDbTakeDirty();                // true once after a change (clears flag)
 bool nodeDbName(uint32_t num, char *out, size_t cap);  // known name? (long|short)
+int nodeDbCount();
+bool nodeDbAt(int i, uint32_t *num, char *name, size_t cap, uint8_t *chan);  // iterate (DF picker)
 
 }  // namespace hm

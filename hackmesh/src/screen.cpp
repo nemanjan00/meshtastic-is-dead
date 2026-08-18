@@ -21,6 +21,7 @@
 #include "meshcrypto.h"
 #include "power.h"
 #include "presets.h"
+#include "df.h"
 #include "radio.h"
 #include "nodedb.h"
 #include "node_blast/node_blast.h"
@@ -65,6 +66,7 @@ static bool logActive = false;        // log page shown -> log lines are nav tar
 static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
+static lv_obj_t *dfRssiLbl = nullptr, *dfBar = nullptr;  // live DF readout
 static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
 static lv_obj_t *taBingoT = nullptr;
 static uint32_t bingoUntil = 0;
@@ -300,6 +302,7 @@ static void killPage() {
   logActive = false;
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   timeLbl = nullptr;
+  dfRssiLbl = dfBar = nullptr;
   lv_group_remove_all_objs(group);
   if (page) { lv_obj_del_async(page); page = nullptr; }
 }
@@ -762,9 +765,57 @@ static void openBingo(lv_event_t *) {
   addBtn(page, "Back", appsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
+// ---- Direction finding ------------------------------------------------------
+static lv_obj_t *taDfId, *taDfChan;
+static void openDF(lv_event_t *);
+static void openDFView() {
+  page = newPage();
+  char nm[40];
+  uint32_t t = dfTarget();
+  if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
+  fieldLabel(page, nm);
+  dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
+  char h[20];
+  snprintf(h, sizeof(h), "hop limit: %u", dfHop());
+  addBtn(page, h, [](lv_event_t *) { dfSetHop(dfHop() >= 3 ? 1 : dfHop() + 1); openDFView(); });
+  addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); openDF(nullptr); });
+  addBtn(page, "Back", [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
+  lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 2));  // Stop
+}
+static void dfRowCb(lv_event_t *e) {
+  uint32_t num;
+  uint8_t chan;
+  int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  if (nodeDbAt(i, &num, nullptr, 0, &chan)) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
+}
+static void dfManualCb(lv_event_t *) {
+  uint32_t num = strtoul(lv_textarea_get_text(taDfId), nullptr, 16);
+  uint8_t chan = (uint8_t)strtoul(lv_textarea_get_text(taDfChan), nullptr, 16);
+  if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
+}
+static void openDF(lv_event_t *) {
+  page = newPage();
+  int n = nodeDbCount();
+  for (int i = 0; i < n; i++) {
+    uint32_t num;
+    uint8_t chan;
+    char nm[40];
+    nodeDbAt(i, &num, nm, sizeof(nm), &chan);
+    char l[56];
+    snprintf(l, sizeof(l), "%s (0x%02x)", nm, chan);
+    lv_obj_set_user_data(addBtn(page, l, dfRowCb), (void *)(intptr_t)i);
+  }
+  taDfId = txtField(page, "or target id (hex)", "20a3bd60");
+  taDfChan = txtField(page, "channel hash (hex)", "23");
+  addBtn(page, "Start", dfManualCb);
+  addBtn(page, "Back", appsBackCb);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
+}
+
 static void openApps(lv_event_t *) {
   page = newPage();
   addBtn(page, "Node Blast", openBlast);
+  addBtn(page, "Direction Find", openDF);
   addBtn(page, "BINGO", openBingo);
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
@@ -1064,6 +1115,17 @@ void screenService() {
   }
   powerServiceRtc();  // flush a queued RTC chip write on this (I2C-owning) task
   if (bingoOverlay && now > bingoUntil) { lv_obj_del(bingoOverlay); bingoOverlay = nullptr; }
+  static uint32_t lastDf = 0;
+  if (dfRssiLbl && now - lastDf >= 250) {  // live DF readout
+    lastDf = now;
+    int r = dfRssi();
+    uint32_t age = dfAgeMs();
+    char l[40];
+    if (r <= -999 || age > 20000) snprintf(l, sizeof(l), "-- dBm  (waiting)");
+    else snprintf(l, sizeof(l), "%d dBm  (%us ago)", r, (unsigned)(age / 1000));
+    lv_label_set_text(dfRssiLbl, l);
+    lv_obj_set_style_text_color(dfRssiLbl, lv_color_hex(r > -50 ? 0x50fa7b : (r > -80 ? 0xf1fa8c : 0xff5555)), 0);
+  }
   static uint32_t lastTime = 0;
   if (timeLbl && now - lastTime >= 1000) {  // tick the GPS/Time page clock
     lastTime = now;
