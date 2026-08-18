@@ -792,7 +792,7 @@ function settingsTab() {
       el("span", { class: "keylbl" }, "scan"),
       el("button", { class: "btn", onclick: scanWifi }, () => (net.scanning ? "scanning…" : "scan for networks")),
     ]),
-    () => {
+    el("div", {}, () => {
       if (net.scanning && !net.scanResults.length) return el("p", { class: "todo" }, "// scanning…");
       if (!net.scanResults.length) return el("span", {});
       return el("div", {}, net.scanResults.map((n) =>
@@ -800,7 +800,7 @@ function settingsTab() {
           el("span", { class: "keylbl" }, n.ssid || "(hidden)"),
           el("span", { class: "keylbl", style: "text-align:right;opacity:.6" }, n.rssi + " dBm"),
         ])));
-    },
+    }),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join pass"), el("input", { class: "keyin", type: "password", maxlength: "63", spellcheck: "false", bind: [net, "sta_pass"] })]),
     el("button", { class: "btn", onclick: saveWifi }, () => (net.saved ? "saved ✓ (applying…)" : "save & apply")),
     el("p", { class: "todo" }, "// STA-join failure falls back to AP — you won't get locked out"),
