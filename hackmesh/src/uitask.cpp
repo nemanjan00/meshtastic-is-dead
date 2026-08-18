@@ -11,6 +11,7 @@
 #include "hm_log.h"
 #include "meshcrypto.h"
 #include "presets.h"
+#include "radio.h"
 #include "screen.h"
 
 namespace hm {
@@ -147,17 +148,24 @@ static void uiTask(void *) {
 #endif
     uint32_t now = millis();
     (void)frames; (void)logs;  // used only by the on-screen status (below)
-    if (now - last > 2000) {
+    if (now - last > 3000) {  // rotate the top bar: settings <-> counters
       last = now;
 #ifdef HAS_SCREEN
-      // Live status line — mirror the web header: current region/modem/frequency
-      // (reads the config globals directly, like the web GETs) + activity counts.
-      const Region &rg = REGIONS[config.region < REGION_COUNT ? config.region : 0];
-      const Modem &md = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
-      char st[100];
-      snprintf(st, sizeof(st), "hackmesh  %s/%s  %.3f MHz  rx %u  log %u", rg.name, md.name,
-               radioFreqMHz(config.region, config.modem), (unsigned)frames, (unsigned)logs);
-      screenSetStatus(st);
+      static int phase = 0;
+      char st[64];
+      if (!radioReady()) {
+        screenSetStatus("NO RADIO", true);  // warning overrides the rotation
+      } else if (phase == 0) {  // settings: region / modem / frequency
+        const Region &rg = REGIONS[config.region < REGION_COUNT ? config.region : 0];
+        const Modem &md = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
+        snprintf(st, sizeof(st), "%s / %s  %.3f MHz", rg.name, md.name,
+                 radioFreqMHz(config.region, config.modem));
+        screenSetStatus(st, false);
+      } else {  // activity counters
+        snprintf(st, sizeof(st), "rx %u   log %u", (unsigned)frames, (unsigned)logs);
+        screenSetStatus(st, false);
+      }
+      phase ^= 1;
 #endif
     }
   }

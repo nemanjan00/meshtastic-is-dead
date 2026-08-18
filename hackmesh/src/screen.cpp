@@ -748,8 +748,10 @@ void screenPush(unsigned char kind, const char *text) {
   lv_obj_scroll_to_view(lv_obj_get_child(logList, lv_obj_get_child_cnt(logList) - 1), LV_ANIM_OFF);
 }
 
-void screenSetStatus(const char *text) {
-  if (statusLbl) lv_label_set_text(statusLbl, text);
+void screenSetStatus(const char *text, bool warn) {
+  if (!statusLbl) return;
+  lv_label_set_text(statusLbl, text);
+  lv_obj_set_style_text_color(statusLbl, lv_color_hex(warn ? 0xff5555 : 0xbd93f9), 0);
 }
 
 // ---- battery: icon by SoC + charge bolt + percentage ------------------------
@@ -760,18 +762,6 @@ static const char *battIcon(uint8_t soc) {
   if (soc >= 15) return LV_SYMBOL_BATTERY_1;
   return LV_SYMBOL_BATTERY_EMPTY;
 }
-// Prominent warning in the top bar when the radio never came up (bad SPI/chip).
-static void updateRadioStatus() {
-  if (!statusLbl) return;
-  if (radioReady()) {
-    lv_label_set_text(statusLbl, "hackmesh");
-    lv_obj_set_style_text_color(statusLbl, lv_color_hex(0xbd93f9), 0);
-  } else {
-    lv_label_set_text(statusLbl, LV_SYMBOL_WARNING " NO RADIO");
-    lv_obj_set_style_text_color(statusLbl, lv_color_hex(0xff5555), 0);
-  }
-}
-
 static void updateBattery() {
   if (!battLbl) return;
   Power p = powerRead();
@@ -797,7 +787,6 @@ void screenService() {
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
     lastBatt = now;
     updateBattery();
-    updateRadioStatus();
   }
   static uint32_t lastBlast = 0;
   if (blastStatus && now - lastBlast >= 400) {  // live attack-running indicator

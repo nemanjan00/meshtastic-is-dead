@@ -7,6 +7,6 @@
 namespace hm {
 void screenBegin();
 void screenPush(unsigned char kind, const char *text);  // 0 = RF, 1 = LOG
-void screenSetStatus(const char *text);                  // top status line
+void screenSetStatus(const char *text, bool warn = false);  // top status line (warn=red)
 void screenService();                                    // pump LVGL + inputs
 }  // namespace hm
