@@ -358,7 +358,8 @@ static void cmdWifi(uint8_t mode, const char *ssid, const char *pass) {
   postCmd(CMD_SET_WIFI, hackmesh_WifiConfig_fields, w);
 }
 static void cmdNodeBlast(bool stop) {
-  hackmesh_NodeBlast nb = hackmesh_NodeBlast_init_zero;
+  static hackmesh_NodeBlast nb;  // ~2.6 KB — off the 8 KB UI-task stack (UI task is single-threaded)
+  nb = hackmesh_NodeBlast_init_zero;
   if (stop) {
     nb.stop = true;
   } else {
@@ -643,7 +644,8 @@ static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) 
 }
 static void blastStopCb(lv_event_t *) { cmdNodeBlast(true); }
 static void blastStartCb(lv_event_t *) {
-  hackmesh_NodeBlast nb = hackmesh_NodeBlast_init_zero;
+  static hackmesh_NodeBlast nb;  // ~2.6 KB — keep off the 8 KB UI-task stack (reboot-on-start)
+  nb = hackmesh_NodeBlast_init_zero;
   String all = lv_textarea_get_text(taBlNames);
   for (int s = 0; s < (int)all.length() && nb.names_count < 64;) {
     int c = all.indexOf(',', s);

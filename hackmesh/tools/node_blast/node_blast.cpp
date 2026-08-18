@@ -52,7 +52,8 @@ void NodeBlast::begin(PacketBus &bus, Api &api) {
 }
 
 void NodeBlast::applyCmd(const uint8_t *data, size_t len) {
-  hackmesh_NodeBlast cmd = hackmesh_NodeBlast_init_zero;
+  static hackmesh_NodeBlast cmd;  // ~2.6 KB — off the loop-task stack (loop task is single-threaded)
+  cmd = hackmesh_NodeBlast_init_zero;
   pb_istream_t is = pb_istream_from_buffer(data, len);
   if (!pb_decode(&is, hackmesh_NodeBlast_fields, &cmd)) {
     logf("node-blast: bad protobuf");
@@ -111,7 +112,8 @@ void NodeBlast::blastOne(const char *longName, uint32_t from) {
   user.macaddr.size = 6;
   memcpy(user.macaddr.bytes, &r1, 4);
   memcpy(user.macaddr.bytes + 4, &r2, 2);
-  user.hw_model = 0;  // UNSET
+  user.hw_model = 43;  // HELTEC_V3 — must be a real model; UNSET(0) nodes are
+                       // treated as incomplete placeholders and hidden from the list
 
   uint8_t userBuf[96];
   pb_ostream_t uos = pb_ostream_from_buffer(userBuf, sizeof(userBuf));
