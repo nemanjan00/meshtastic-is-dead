@@ -198,6 +198,38 @@ u-blox MIA-M10Q: UART RX 4 / TX 12, PPS 13, 38400 baud.
 
 ## Status (checkpoint)
 
+### 2026-08-18 night session — T-Pager HARDWARE-VALIDATED, big fixes landed
+
+Real T-Pager on the bench this session (no longer compile-only for these):
+- **Radio RX-deaf-after-TX fixed** — the LR11x0 loses its RX **preamble** config
+  after every transmit; re-apply `setPreambleLength()` on the TX re-arm (matches
+  Meshtastic `LR11x0Interface::startReceive`). Root-caused with a USB serial
+  harness (see memory `reference_tpager_usb_serial_debug`). DF now gets replies.
+- **Garbled display fixed** — LovyanGFX **DMA** on the shared FSPI bus collides
+  with RadioLib's Arduino-SPI; the factory drives the ST7796 non-DMA. Set
+  `dma_channel = 0` in `lgfx_pager.h`. Confirmed vs a factory-firmware flash.
+- **DF works end-to-end**: real on-wire traceroute probe (dest + bitfield +
+  want_ack + next_hop/relay + spoof source), adjustable interval (default 1s,
+  set in the picker), passive/probe toggle.
+- **BQ25896 charger** now configured like factory (4.288V/704mA/ADC) —
+  `power.cpp`. **UNVERIFIED on-bench** (charging behaviour) — check first.
+- UX: green focus highlight (border for buttons, green-text for read-only rows),
+  emoji menu icons, per-menu focus memory (Back re-selects), Backspace mirrors
+  the page Back button, on-device Node DB list, Serbian Latin font glyphs,
+  keyboard LED backlight (System > Keyboard light, GPIO46 LEDC).
+
+**Pending — need the bench (can't verify blind):**
+- **Keyboard "act like factory"**: factory uses LATCHING sym/caps/alt modifiers
+  at key values sym=0x1E caps=0x1C alt=0x14, with **ALT+B = keyboard LED**
+  (char_b=0x19). Ours uses one-shot SYM/SHIFT at different positions. A blind
+  remap risks bricking input (matrix keyEvent numbering unconfirmed vs factory
+  `matrix(4,10)`) — verify key positions on-bench before remapping. Ref:
+  `LilyGoLib/src/LilyGoKeyboard.cpp` (handleSpecialKeys / handleBrightnessAdjustment).
+- **DF audio** (RSSI→pitch on headphone): needs ES8311 codec init + I2S. Pins
+  (Meshtastic variant): I2S BCK 11 / WS 18 / DOUT 45 / DIN 17 / MCLK 10, ES8311
+  @ I2C 0x18, AMP_EN = XL9555 bit 1. Driver ref: `LilyGoLib/src/bsp_codec/`. Big,
+  bench-dependent — skipped.
+
 Built and **compiling clean** (`pio run -e tlora-pager`, Flash ~1.44 MB / RAM ~32%):
 
 - LR1121 radio path (rfswitch/TCXO), region=band; SX1276 stub on the devkit env.
