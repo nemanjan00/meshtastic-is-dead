@@ -57,6 +57,7 @@ static lv_obj_t *ddScan = nullptr;    // WiFi-scan results dropdown (WiFi page)
 static bool scanPending = false;      // async WiFi.scanNetworks() in flight
 static bool logActive = false;        // log page shown -> log lines are nav targets
 static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
+static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -292,6 +293,13 @@ static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
 }
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
 static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
+// A dim caption above a control (placeholders vanish once a field has a value).
+static void fieldLabel(lv_obj_t *parent, const char *txt) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_label_set_text(l, txt);
+  lv_obj_set_style_text_color(l, lv_color_hex(0x9aa0b0), 0);
+  lv_obj_set_style_pad_top(l, 2, 0);
+}
 
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
@@ -317,6 +325,36 @@ static size_t b64decode(const char *in, uint8_t *out, size_t cap) {
   }
   return o;
 }
+static void b64encode(const uint8_t *in, size_t n, char *out, size_t cap) {
+  static const char *T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  size_t o = 0;
+  for (size_t i = 0; i < n; i += 3) {
+    int t = (in[i] << 16) | ((i + 1 < n ? in[i + 1] : 0) << 8) | (i + 2 < n ? in[i + 2] : 0);
+    if (o + 4 >= cap) break;
+    out[o++] = T[(t >> 18) & 63];
+    out[o++] = T[(t >> 12) & 63];
+    out[o++] = i + 1 < n ? T[(t >> 6) & 63] : '=';
+    out[o++] = i + 2 < n ? T[t & 63] : '=';
+  }
+  out[o] = 0;
+}
+// Keys/Channels can hold 16 entries — too big for postCmd's 160B buffer.
+template <typename T>
+static void postCmdBig(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
+  uint8_t b[768];
+  pb_ostream_t os = pb_ostream_from_buffer(b, sizeof(b));
+  if (pb_encode(&os, fields, &msg)) controlPostBody(type, b, os.bytes_written);
+}
+
+// ---- Keys / Channels editors (working copies loaded on open) ----------------
+static hackmesh_Keys g_keys;
+static hackmesh_Channels g_chans;
+static int g_editIdx = -1;
+static lv_obj_t *taKeyName, *taKeyPsk, *taChName, *taChHash, *ddChKey;
+static void openKeys(lv_event_t *);
+static void openChannels(lv_event_t *);
+static void editKey(int idx);
+static void editChannel(int idx);
 
 static void openLog(lv_event_t *) {
   ddScan = nullptr;
@@ -340,11 +378,13 @@ static void applyRadioCb(lv_event_t *) {
 }
 static void openRadio(lv_event_t *) {
   page = newPage();
+  fieldLabel(page, "region");
   ddRegion = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < REGION_COUNT; i++) { if (i) o += "\n"; o += REGIONS[i].name; } lv_dropdown_set_options(ddRegion, o.c_str()); }
   lv_dropdown_set_selected(ddRegion, config.region);
   fullWidth(ddRegion);
   lv_group_add_obj(group, ddRegion);
+  fieldLabel(page, "modem preset");
   ddModem = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < MODEM_COUNT; i++) { if (i) o += "\n"; o += MODEMS[i].name; } lv_dropdown_set_options(ddModem, o.c_str()); }
   lv_dropdown_set_selected(ddModem, config.modem);
@@ -376,23 +416,27 @@ static void openWifi(lv_event_t *) {
   page = newPage();
   hackmesh_WifiConfig w;
   wifiGet(&w);
+  fieldLabel(page, "mode");
   ddMode = lv_dropdown_create(page);
   lv_dropdown_set_options(ddMode, "AP only\nSTA\nAP+STA");
   lv_dropdown_set_selected(ddMode, w.mode);
   fullWidth(ddMode);
   lv_group_add_obj(group, ddMode);
   addBtn(page, LV_SYMBOL_WIFI " Scan", scanCb);
+  fieldLabel(page, "scan results");
   ddScan = lv_dropdown_create(page);
   lv_dropdown_set_options(ddScan, "(scan)");
   fullWidth(ddScan);
   lv_obj_add_event_cb(ddScan, ssidPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   lv_group_add_obj(group, ddScan);
+  fieldLabel(page, "join SSID");
   taSsid = lv_textarea_create(page);
   lv_textarea_set_one_line(taSsid, true);
   lv_textarea_set_placeholder_text(taSsid, "join SSID");
   lv_textarea_set_text(taSsid, w.sta_ssid);
   fullWidth(taSsid);
   lv_group_add_obj(group, taSsid);
+  fieldLabel(page, "password (blank = keep)");
   taPass = lv_textarea_create(page);
   lv_textarea_set_one_line(taPass, true);
   lv_textarea_set_password_mode(taPass, true);
@@ -403,20 +447,20 @@ static void openWifi(lv_event_t *) {
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(ddMode);
 }
-static lv_obj_t *numField(lv_obj_t *parent, const char *ph, const char *val) {
+static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
+  fieldLabel(parent, label);
   lv_obj_t *t = lv_textarea_create(parent);
   lv_textarea_set_one_line(t, true);
   lv_textarea_set_accepted_chars(t, "0123456789");
-  lv_textarea_set_placeholder_text(t, ph);
   lv_textarea_set_text(t, val);
   fullWidth(t);
   lv_group_add_obj(group, t);
   return t;
 }
-static lv_obj_t *txtField(lv_obj_t *parent, const char *ph, const char *val) {
+static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) {
+  fieldLabel(parent, label);
   lv_obj_t *t = lv_textarea_create(parent);
   lv_textarea_set_one_line(t, true);
-  lv_textarea_set_placeholder_text(t, ph);
   lv_textarea_set_text(t, val);
   fullWidth(t);
   lv_group_add_obj(group, t);
@@ -454,11 +498,131 @@ static void openBlast(lv_event_t *) {
   taBlCount = numField(page, "count (0=continuous)", "0");
   taBlChan = numField(page, "channel hash", "8");
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
-  addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
-  addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
+  blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
+  blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(taBlNames);
 }
+// ---- Keys editor (named PSKs; decryption tries every key) -------------------
+static void keySaveCb(lv_event_t *) {
+  int idx = g_editIdx;
+  if (idx < 0) {
+    if (g_keys.keys_count >= 16) return;
+    idx = g_keys.keys_count++;
+    g_keys.keys[idx] = hackmesh_Key_init_zero;
+    uint32_t mx = 0;
+    for (int i = 0; i < (int)g_keys.keys_count; i++)
+      if (g_keys.keys[i].id > mx) mx = g_keys.keys[i].id;
+    g_keys.keys[idx].id = mx + 1;  // fresh id (channels reference keys by id)
+  }
+  strlcpy(g_keys.keys[idx].name, lv_textarea_get_text(taKeyName), sizeof(g_keys.keys[idx].name));
+  g_keys.keys[idx].psk.size = b64decode(lv_textarea_get_text(taKeyPsk),
+                                        g_keys.keys[idx].psk.bytes, sizeof(g_keys.keys[idx].psk.bytes));
+  postCmdBig(CMD_SET_KEYS, hackmesh_Keys_fields, g_keys);
+  openKeys(nullptr);
+}
+static void keyDeleteCb(lv_event_t *) {
+  int idx = g_editIdx;
+  if (idx >= 0 && idx < (int)g_keys.keys_count) {
+    for (int i = idx; i + 1 < (int)g_keys.keys_count; i++) g_keys.keys[i] = g_keys.keys[i + 1];
+    g_keys.keys_count--;
+    postCmdBig(CMD_SET_KEYS, hackmesh_Keys_fields, g_keys);
+  }
+  openKeys(nullptr);
+}
+static void keysBackCb(lv_event_t *) { openKeys(nullptr); }
+static void editKey(int idx) {
+  g_editIdx = idx;
+  page = newPage();
+  char b64[48] = "";
+  if (idx >= 0) b64encode(g_keys.keys[idx].psk.bytes, g_keys.keys[idx].psk.size, b64, sizeof(b64));
+  taKeyName = txtField(page, "key name", idx >= 0 ? g_keys.keys[idx].name : "");
+  taKeyPsk = txtField(page, "PSK base64 (AQ==)", b64);
+  addBtn(page, LV_SYMBOL_SAVE " Save", keySaveCb);
+  if (idx >= 0) addBtn(page, LV_SYMBOL_TRASH " Delete", keyDeleteCb);
+  addBtn(page, "Back", keysBackCb);
+  lv_group_focus_obj(taKeyName);
+}
+static void keyRowCb(lv_event_t *e) {
+  editKey((int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e)));
+}
+static void addKeyCb(lv_event_t *) { editKey(-1); }
+static void openKeys(lv_event_t *) {
+  keysGet(&g_keys);
+  page = newPage();
+  for (int i = 0; i < (int)g_keys.keys_count; i++) {
+    lv_obj_t *b = addBtn(page, g_keys.keys[i].name[0] ? g_keys.keys[i].name : "(unnamed)", keyRowCb);
+    lv_obj_set_user_data(b, (void *)(intptr_t)i);
+  }
+  addBtn(page, LV_SYMBOL_PLUS " Add key", addKeyCb);
+  addBtn(page, "Back", onBack);
+}
+
+// ---- Channels editor (name + header hash + a key reference) ------------------
+static void chSaveCb(lv_event_t *) {
+  int idx = g_editIdx;
+  if (idx < 0) {
+    if (g_chans.channels_count >= 16) return;
+    idx = g_chans.channels_count++;
+    g_chans.channels[idx] = hackmesh_Channel_init_zero;
+  }
+  strlcpy(g_chans.channels[idx].name, lv_textarea_get_text(taChName), sizeof(g_chans.channels[idx].name));
+  g_chans.channels[idx].hash = atoi(lv_textarea_get_text(taChHash));
+  int sel = lv_dropdown_get_selected(ddChKey);  // 0 = (none), else key index+1
+  g_chans.channels[idx].key_id =
+      (sel > 0 && sel - 1 < (int)g_keys.keys_count) ? g_keys.keys[sel - 1].id : 0;
+  postCmdBig(CMD_SET_CHANNELS, hackmesh_Channels_fields, g_chans);
+  openChannels(nullptr);
+}
+static void chDeleteCb(lv_event_t *) {
+  int idx = g_editIdx;
+  if (idx >= 0 && idx < (int)g_chans.channels_count) {
+    for (int i = idx; i + 1 < (int)g_chans.channels_count; i++) g_chans.channels[i] = g_chans.channels[i + 1];
+    g_chans.channels_count--;
+    postCmdBig(CMD_SET_CHANNELS, hackmesh_Channels_fields, g_chans);
+  }
+  openChannels(nullptr);
+}
+static void chBackCb(lv_event_t *) { openChannels(nullptr); }
+static void editChannel(int idx) {
+  g_editIdx = idx;
+  keysGet(&g_keys);  // populate the key dropdown from the current key store
+  page = newPage();
+  taChName = txtField(page, "channel name", idx >= 0 ? g_chans.channels[idx].name : "");
+  char h[8] = "0";
+  if (idx >= 0) snprintf(h, sizeof(h), "%u", (unsigned)g_chans.channels[idx].hash);
+  taChHash = numField(page, "channel hash", h);
+  fieldLabel(page, "key");
+  ddChKey = lv_dropdown_create(page);
+  { String o = "(none)";
+    for (int i = 0; i < (int)g_keys.keys_count; i++) { o += "\n"; o += g_keys.keys[i].name[0] ? g_keys.keys[i].name : "(unnamed)"; }
+    lv_dropdown_set_options(ddChKey, o.c_str()); }
+  uint32_t kid = idx >= 0 ? g_chans.channels[idx].key_id : 0;
+  int selSel = 0;
+  for (int i = 0; i < (int)g_keys.keys_count; i++) if (g_keys.keys[i].id == kid) { selSel = i + 1; break; }
+  lv_dropdown_set_selected(ddChKey, selSel);
+  fullWidth(ddChKey);
+  lv_group_add_obj(group, ddChKey);
+  addBtn(page, LV_SYMBOL_SAVE " Save", chSaveCb);
+  if (idx >= 0) addBtn(page, LV_SYMBOL_TRASH " Delete", chDeleteCb);
+  addBtn(page, "Back", chBackCb);
+  lv_group_focus_obj(taChName);
+}
+static void chRowCb(lv_event_t *e) {
+  editChannel((int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e)));
+}
+static void addChCb(lv_event_t *) { editChannel(-1); }
+static void openChannels(lv_event_t *) {
+  channelsGet(&g_chans);
+  page = newPage();
+  for (int i = 0; i < (int)g_chans.channels_count; i++) {
+    lv_obj_t *b = addBtn(page, g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)", chRowCb);
+    lv_obj_set_user_data(b, (void *)(intptr_t)i);
+  }
+  addBtn(page, LV_SYMBOL_PLUS " Add channel", addChCb);
+  addBtn(page, "Back", onBack);
+}
+
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
 static void openSystem(lv_event_t *) {
@@ -545,6 +709,7 @@ void screenBegin() {
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
   struct { const char *t; lv_event_cb_t cb; } items[] = {
       {"Log", openLog}, {"Radio", openRadio}, {"WiFi", openWifi},
+      {"Channels", openChannels}, {"Keys", openKeys},
       {"Node Blast", openBlast}, {"System", openSystem},
   };
   for (auto &it : items)
@@ -631,6 +796,11 @@ void screenService() {
     bool r = nodeBlastRunning();
     lv_label_set_text(blastStatus, r ? LV_SYMBOL_PLAY " BLASTING" : LV_SYMBOL_STOP " idle");
     lv_obj_set_style_text_color(blastStatus, lv_color_hex(r ? 0x50fa7b : 0x888888), 0);
+    // Only show the button that makes sense (hidden objects are skipped in nav).
+    if (blastStartBtn && blastStopBtn) {
+      if (r) { lv_obj_add_flag(blastStartBtn, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(blastStopBtn, LV_OBJ_FLAG_HIDDEN); }
+      else   { lv_obj_clear_flag(blastStartBtn, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(blastStopBtn, LV_OBJ_FLAG_HIDDEN); }
+    }
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
     int n = WiFi.scanComplete();
