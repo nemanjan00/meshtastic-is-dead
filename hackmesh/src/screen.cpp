@@ -26,6 +26,7 @@
 #include "nodedb.h"
 #include "audio.h"
 #include "sdcap.h"
+#include "relay.h"
 #include "node_blast/node_blast.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
@@ -984,6 +985,21 @@ static void openSdCap(lv_event_t *) {
   addBack(page, appsBackCb);
   focusIdx(0);
 }
+static void openRelay(lv_event_t *) {
+  s_appsFocus = 4;  // "Relay" in the Tools submenu
+  page = newPage();
+  char l[48];
+  snprintf(l, sizeof(l), "relay: %s", relayActive() ? "ON" : "off");
+  infoRow(page, l);
+  snprintf(l, sizeof(l), "forwarded: %u", (unsigned)relayForwarded());
+  infoRow(page, l);
+  addBtn(page, relayActive() ? "Stop relaying" : "Start relaying", [](lv_event_t *) {
+    relaySetActive(!relayActive());
+    openRelay(nullptr);  // rebuild to reflect the new state
+  });
+  addBack(page, appsBackCb);
+  focusIdx(0);
+}
 static void openApps(lv_event_t *) {
   s_rootFocus = 5;  // "Tools" in the root menu
   page = newPage();
@@ -991,6 +1007,7 @@ static void openApps(lv_event_t *) {
   addBtn(page, "Direction Find", openDF);
   addBtn(page, "BINGO", openBingo);
   addBtn(page, "SD Capture", openSdCap);
+  addBtn(page, "Relay", openRelay);
   addBack(page, onBack);
   focusIdx(s_appsFocus);
 }

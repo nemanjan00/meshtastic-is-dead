@@ -29,6 +29,7 @@
 #include "hackmesh.pb.h"
 #include "df.h"
 #include "sdcap.h"
+#include "relay.h"
 #include "hm_log.h"
 #include "nodedb.h"
 #include "power.h"
@@ -459,6 +460,7 @@ void setup() {
   nodeDbBegin(bus);      // decode NodeInfo -> id->name registry (RAM, bounded)
   dfBegin(bus);          // direction finding: RSSI tracking + traceroute probes
   sdcapBegin(bus);       // microSD capture/replay leg (RF frames -> file)
+  relayBegin(bus);       // rogue relay: dedup + re-TX (background, toggled in UI)
   uiBegin(bus);          // on-screen UI leg (IN ring + task)
 
   // Dashboard.
@@ -605,5 +607,6 @@ void loop() {
   gpsRtcTick();      // periodic GPS/RTC status push
   dfTick();          // direction-finding traceroute probes (every ~5s while active)
   sdcapTick();       // paces SD replay (re-TX) when active
+  relayTick();       // forwards relayed frames after their random backoff
   if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
 }
