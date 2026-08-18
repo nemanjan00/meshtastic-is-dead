@@ -56,6 +56,7 @@ static lv_group_t *group = nullptr;
 static lv_obj_t *titleLbl = nullptr;  // persistent "hackmesh" brand (top-left)
 static lv_obj_t *statusLbl = nullptr;
 static lv_obj_t *battLbl = nullptr;   // top-right battery icon + percentage
+static lv_obj_t *modLbl = nullptr;    // keyboard modifier latch indicator (sym/CAP)
 static lv_obj_t *menuList = nullptr;  // root menu (always present)
 static lv_obj_t *logPage = nullptr;   // persistent log view (Back + logList)
 static lv_obj_t *logBack = nullptr;
@@ -267,6 +268,10 @@ static uint32_t kbKey = 0;
 static bool kbPressed = false;
 static uint8_t kbMod = 0;  // sticky one-shot: SHIFT / SYM bits
 static bool backReq = false;  // Backspace pressed outside a text field -> menu
+static void updateModLbl() {  // reflect the latched keyboard modifier in the top bar
+  if (!modLbl) return;
+  lv_label_set_text(modLbl, kbMod == MOD_SYM ? "sym" : kbMod == MOD_SHIFT ? "CAP" : "");
+}
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (i2cRead(TCA8418_ADDR, 0x03) & 0x0F) {  // events pending in the FIFO
     uint8_t ev = i2cRead(TCA8418_ADDR, 0x04);
@@ -274,16 +279,19 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     uint8_t idx = (ev & 0x7F) - 1;  // key number -> keymap index
     if (down) {
       if (idx == KB_SYM_IDX) {
-        kbMod ^= MOD_SYM;
+        kbMod = (kbMod == MOD_SYM) ? 0 : MOD_SYM;  // LATCH (mutually exclusive), like stock
+        updateModLbl();
         kbKey = 0;
         kbPressed = false;
       } else if (idx == KB_SHIFT_IDX) {
-        kbMod ^= MOD_SHIFT;
+        kbMod = (kbMod == MOD_SHIFT) ? 0 : MOD_SHIFT;  // LATCH caps until toggled off
+        updateModLbl();
         kbKey = 0;
         kbPressed = false;
       } else {
         unsigned char val = idx < 31 ? kbMap[idx][kbMod % 3] : 0;
-        kbMod = 0;  // modifiers apply to a single key, then clear
+        // latching: the modifier stays active until its key is pressed again
+        // (stock behaviour) — the top-bar indicator shows sym/CAP so it's clear.
         lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
         bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
         if (!typing && val == 0x08) {  // Backspace outside a text field = back to menu
@@ -1080,6 +1088,10 @@ void screenBegin() {
   lv_obj_set_style_text_color(battLbl, lv_color_hex(0x50fa7b), 0);
   lv_label_set_text(battLbl, "");
   lv_obj_align(battLbl, LV_ALIGN_TOP_RIGHT, -4, 2);
+  modLbl = lv_label_create(scr);  // keyboard modifier latch indicator, left of battery
+  lv_obj_set_style_text_color(modLbl, lv_color_hex(0xffb86c), 0);  // orange, like the SYM key
+  lv_label_set_text(modLbl, "");
+  lv_obj_align_to(modLbl, battLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
 
   // root menu — mirrors the web tabs; each item opens a sub-page that posts the
   // same CmdType the web/serial front-ends use.
