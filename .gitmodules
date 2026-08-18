@@ -7,3 +7,6 @@
 [submodule "meshtastic-js"]
 	path = meshtastic-js
 	url = https://github.com/nemanjan00/meshtastic-js.git
+[submodule "LilyGoLib"]
+	path = LilyGoLib
+	url = https://github.com/Xinyuan-LilyGO/LilyGoLib.git
