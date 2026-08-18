@@ -28,6 +28,7 @@
 #include "gps.h"
 #include "hackmesh.pb.h"
 #include "df.h"
+#include "sdcap.h"
 #include "hm_log.h"
 #include "nodedb.h"
 #include "power.h"
@@ -391,6 +392,7 @@ void setup() {
   radioBegin();          // radio: RX->bus, TX-from-bus verbatim
   nodeDbBegin(bus);      // decode NodeInfo -> id->name registry (RAM, bounded)
   dfBegin(bus);          // direction finding: RSSI tracking + traceroute probes
+  sdcapBegin(bus);       // microSD capture/replay leg (RF frames -> file)
   uiBegin(bus);          // on-screen UI leg (IN ring + task)
 
   // Dashboard.
@@ -536,5 +538,6 @@ void loop() {
   wifiStatusTick();  // periodic RSSI refresh (esp_wifi read on the loop task)
   gpsRtcTick();      // periodic GPS/RTC status push
   dfTick();          // direction-finding traceroute probes (every ~5s while active)
+  sdcapTick();       // paces SD replay (re-TX) when active
   if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
 }

@@ -1,0 +1,23 @@
+#pragma once
+//
+// microSD capture + replay — bus leg #4. Appends every RF frame (with rx meta:
+// rssi/snr/freq/geotag) to an append-only file on the SD card, and can replay a
+// file by re-TXing its frames on-air. Shares the FSPI bus (SD_CS 21) so all SD
+// I/O is under hm::spiLock().
+
+#include "frame.h"
+
+namespace hm {
+
+void sdcapBegin(PacketBus &bus);   // mount SD, subscribe the capture handler
+bool sdcapPresent();               // card mounted?
+bool sdcapCapturing();
+bool sdcapReplaying();
+uint32_t sdcapCount();             // frames written in the current/last capture
+const char *sdcapLastFile();       // most recent capture filename ("" if none)
+const char *sdcapStartCapture();   // open a new file; returns its name or nullptr
+void sdcapStopCapture();
+bool sdcapReplayLast();            // replay the last captured file (re-TX on-air)
+void sdcapTick();                  // paces replay; call from loop()
+
+}  // namespace hm

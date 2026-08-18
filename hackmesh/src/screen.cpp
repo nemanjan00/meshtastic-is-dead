@@ -25,6 +25,7 @@
 #include "radio.h"
 #include "nodedb.h"
 #include "audio.h"
+#include "sdcap.h"
 #include "node_blast/node_blast.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
@@ -937,12 +938,38 @@ static void openDF(lv_event_t *) {
   lv_group_focus_obj(ddDf);
 }
 
+static void openSdCap(lv_event_t *) {
+  s_appsFocus = 3;  // "SD Capture" in the Apps submenu
+  page = newPage();
+  char l[48];
+  if (!sdcapPresent()) {
+    infoRow(page, "no SD card");
+  } else {
+    snprintf(l, sizeof(l), "%s  %u frames", sdcapCapturing() ? "CAPTURING" : "idle",
+             (unsigned)sdcapCount());
+    infoRow(page, l);
+    if (sdcapLastFile()[0]) {
+      snprintf(l, sizeof(l), "last: %s", sdcapLastFile());
+      infoRow(page, l);
+    }
+    if (sdcapReplaying()) infoRow(page, "replaying...");
+    addBtn(page, sdcapCapturing() ? "Stop capture" : "Start capture", [](lv_event_t *) {
+      if (sdcapCapturing()) sdcapStopCapture();
+      else sdcapStartCapture();
+      openSdCap(nullptr);  // rebuild to reflect the new state
+    });
+    addBtn(page, "Replay last (TX)", [](lv_event_t *) { sdcapReplayLast(); });
+  }
+  addBack(page, appsBackCb);
+  focusIdx(0);
+}
 static void openApps(lv_event_t *) {
   s_rootFocus = 5;  // "Apps" in the root menu
   page = newPage();
   addBtn(page, "Node Blast", openBlast);
   addBtn(page, "Direction Find", openDF);
   addBtn(page, "BINGO", openBingo);
+  addBtn(page, "SD Capture", openSdCap);
   addBack(page, onBack);
   focusIdx(s_appsFocus);
 }

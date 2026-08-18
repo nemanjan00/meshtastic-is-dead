@@ -1,0 +1,161 @@
+#include "sdcap.h"
+
+#include <Arduino.h>
+#include <FS.h>
+#include <SD.h>
+#include <SPI.h>
+
+#include "hm_log.h"
+#include "hwlock.h"
+
+namespace hm {
+
+#define SD_CS 21              // microSD CS on the shared FSPI bus
+#define REPLAY_GAP_MS 500     // pacing between replayed frames
+
+static PacketBus *s_bus = nullptr;
+static bool s_present = false;
+static bool s_capturing = false;
+static bool s_replaying = false;
+static File s_wfile, s_rfile;
+static uint32_t s_count = 0;
+static uint16_t s_seq = 0;
+static char s_lastName[32] = "";
+static uint32_t s_lastReplay = 0;
+
+// Per-frame record on disk: fixed header then `len` payload bytes. File starts
+// with a 4-byte "HMC1" magic.
+struct __attribute__((packed)) CapRec {
+  uint32_t ts;
+  uint8_t dir;
+  int16_t rssi;
+  float snr;
+  uint32_t freq;
+  float lat;
+  float lon;
+  uint16_t len;
+};
+
+// Append every RF frame while capturing. Runs on the loop task (bus publisher);
+// SD writes are buffered by the FS layer, flushed every 16 frames + on stop.
+static void onFrame(const Frame &f) {
+  if (!s_capturing || f.kind != Frame::RF || !f.payload || f.len == 0) return;
+  CapRec r{f.timestampMs, (uint8_t)f.dir,  f.rssi,        f.snr,
+           f.frequency,   f.lat,           f.lon,         (uint16_t)f.len};
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  s_wfile.write((const uint8_t *)&r, sizeof(r));
+  s_wfile.write(f.payload, f.len);
+  if (((++s_count) & 0x0F) == 0) s_wfile.flush();
+  xSemaphoreGive(spiLock());
+}
+
+void sdcapBegin(PacketBus &bus) {
+  s_bus = &bus;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  s_present = SD.begin(SD_CS, SPI, 4000000U, "/sd");  // shared FSPI bus @ 4 MHz
+  xSemaphoreGive(spiLock());
+  if (s_present)
+    logf("sd: mounted (%u MB)", (unsigned)(SD.cardSize() / (1024ULL * 1024ULL)));
+  else
+    logf("sd: no card");
+  bus.subscribe(onFrame);
+}
+
+bool sdcapPresent() { return s_present; }
+bool sdcapCapturing() { return s_capturing; }
+bool sdcapReplaying() { return s_replaying; }
+uint32_t sdcapCount() { return s_count; }
+const char *sdcapLastFile() { return s_lastName; }
+
+const char *sdcapStartCapture() {
+  if (!s_present || s_capturing || s_replaying) return nullptr;
+  char name[32];
+  for (;;) {
+    snprintf(name, sizeof(name), "/sd/cap-%04u.hmc", (unsigned)s_seq++);
+    if (!SD.exists(name)) break;
+    if (s_seq > 9999) return nullptr;
+  }
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  s_wfile = SD.open(name, FILE_WRITE);
+  bool ok = (bool)s_wfile;
+  if (ok) {
+    const uint8_t magic[4] = {'H', 'M', 'C', '1'};
+    s_wfile.write(magic, 4);
+  }
+  xSemaphoreGive(spiLock());
+  if (!ok) {
+    logf("sd: open %s failed", name);
+    return nullptr;
+  }
+  strlcpy(s_lastName, name, sizeof(s_lastName));
+  s_count = 0;
+  s_capturing = true;
+  logf("sd: capturing -> %s", name);
+  return s_lastName;
+}
+
+void sdcapStopCapture() {
+  if (!s_capturing) return;
+  s_capturing = false;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  s_wfile.flush();
+  s_wfile.close();
+  xSemaphoreGive(spiLock());
+  logf("sd: captured %u frames -> %s", (unsigned)s_count, s_lastName);
+}
+
+bool sdcapReplayLast() {
+  if (!s_present || s_replaying || s_capturing || !s_lastName[0]) return false;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  s_rfile = SD.open(s_lastName, FILE_READ);
+  bool ok = (bool)s_rfile;
+  if (ok) {
+    uint8_t magic[4];
+    s_rfile.read(magic, 4);  // skip the file header
+  }
+  xSemaphoreGive(spiLock());
+  if (!ok) return false;
+  s_replaying = true;
+  s_lastReplay = 0;
+  logf("sd: replaying %s", s_lastName);
+  return true;
+}
+
+void sdcapTick() {
+  if (!s_replaying) return;
+  uint32_t now = millis();
+  if (s_lastReplay && now - s_lastReplay < REPLAY_GAP_MS) return;
+  s_lastReplay = now;
+
+  static uint8_t buf[256];
+  CapRec r;
+  uint16_t len = 0;
+  bool done;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  done = s_rfile.read((uint8_t *)&r, sizeof(r)) != (int)sizeof(r);
+  if (!done) {
+    len = r.len > sizeof(buf) ? sizeof(buf) : r.len;
+    s_rfile.read(buf, len);
+    if (r.len > len) s_rfile.seek(s_rfile.position() + (r.len - len));  // skip overflow
+  } else {
+    s_rfile.close();
+  }
+  xSemaphoreGive(spiLock());
+
+  if (done) {
+    s_replaying = false;
+    logf("sd: replay done");
+    return;
+  }
+  if (len && s_bus) {
+    Frame f;
+    f.kind = Frame::RF;
+    f.dir = Frame::TX;  // re-transmit the captured frame on-air
+    f.timestampMs = millis();
+    f.payload = buf;
+    f.len = len;
+    s_bus->publish(f);
+  }
+}
+
+}  // namespace hm
