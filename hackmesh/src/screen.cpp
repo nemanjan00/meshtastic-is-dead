@@ -59,6 +59,8 @@ static lv_obj_t *titleLbl = nullptr;  // persistent "hackmesh" brand (top-left)
 static lv_obj_t *statusLbl = nullptr;
 static lv_obj_t *battLbl = nullptr;   // top-right battery icon + percentage
 static lv_obj_t *modLbl = nullptr;    // keyboard modifier latch indicator (sym/CAP)
+static lv_obj_t *rfLbl = nullptr;     // top-bar TX/RX activity indicator (all pages)
+static lv_obj_t *gpsLbl = nullptr;    // top-bar GPS status (off=hidden, flashing=no lock)
 static lv_obj_t *menuList = nullptr;  // root menu (always present)
 static lv_obj_t *logPage = nullptr;   // persistent log view (Back + logList)
 static lv_obj_t *logBack = nullptr;
@@ -1157,6 +1159,12 @@ void screenBegin() {
   lv_obj_set_style_text_color(modLbl, lv_color_hex(0xffb86c), 0);  // orange, like the SYM key
   lv_label_set_text(modLbl, "");
   lv_obj_align_to(modLbl, battLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  gpsLbl = lv_label_create(scr);  // GPS status, left of the modifier indicator
+  lv_label_set_text(gpsLbl, "");
+  lv_obj_align_to(gpsLbl, modLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  rfLbl = lv_label_create(scr);   // TX/RX activity, left of GPS
+  lv_label_set_text(rfLbl, "");
+  lv_obj_align_to(rfLbl, gpsLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
 
   // root menu — mirrors the web tabs; each item opens a sub-page that posts the
   // same CmdType the web/serial front-ends use.
@@ -1341,6 +1349,25 @@ void screenService() {
   lv_tick_inc(last ? now - last : 0);  // LV_TICK_CUSTOM=0 -> feed ticks manually
   last = now;
   lv_timer_handler();
+
+  // Top-bar TX/RX + GPS indicators (global, all pages). Change-detected so the
+  // bar isn't redrawn every tick (would hammer the shared SPI bus).
+  static const char *lastRf = "";
+  const char *rf = (now - radioLastTxMs() < 250) ? "TX" : (now - radioLastRxMs() < 250) ? "RX" : "";
+  if (rf != lastRf) {
+    lv_label_set_text(rfLbl, rf);
+    if (rf[0] == 'T') lv_obj_set_style_text_color(rfLbl, lv_color_hex(0xff5555), 0);       // TX red
+    else if (rf[0] == 'R') lv_obj_set_style_text_color(rfLbl, lv_color_hex(0x50fa7b), 0);  // RX green
+    lastRf = rf;
+  }
+  static int lastGps = -1;
+  int gps = !powerGpsEnabled() ? 0 : (gpsFix().valid ? 1 : (((now / 500) & 1) ? 2 : 3));  // 0 off,1 lock,2/3 flash
+  if (gps != lastGps) {
+    lv_label_set_text(gpsLbl, (gps == 0 || gps == 3) ? "" : LV_SYMBOL_GPS);
+    lv_obj_set_style_text_color(gpsLbl, lv_color_hex(gps == 1 ? 0x50fa7b : 0xffb86c), 0);  // lock green / no-lock orange
+    lastGps = gps;
+  }
+
   if (backReq) {  // Backspace (deferred): mirror the current page's Back button
     backReq = false;
     if (s_backCb) s_backCb(nullptr); else showMenu();

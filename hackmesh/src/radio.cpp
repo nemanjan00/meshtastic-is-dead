@@ -80,12 +80,15 @@ static SX1276 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1, HM_RAD
 static volatile bool rxFlag = false;
 static volatile bool txing = false;  // true across transmit()+re-arm
 static bool ready = false;
+static volatile uint32_t s_lastRxMs = 0, s_lastTxMs = 0;  // for the top-bar TX/RX indicator
 
 // DIO1 is shared for RxDone and TxDone. While transmitting (and re-arming RX),
 // ignore the edge so our own TxDone can't masquerade as a received packet.
 static void IRAM_ATTR onRx() { if (!txing) rxFlag = true; }
 
 bool radioReady() { return ready; }
+uint32_t radioLastRxMs() { return s_lastRxMs; }
+uint32_t radioLastTxMs() { return s_lastTxMs; }
 
 void radioApplyConfig() {
   if (!ready) return;
@@ -141,6 +144,7 @@ void radioBegin() {
     uint32_t t0 = millis();
     int tst = radio.transmit((uint8_t *)f.payload, f.len);
     uint32_t took = millis() - t0;
+    s_lastTxMs = millis();  // top-bar TX indicator
     // Re-arm RX. The LR11x0 needs its PREAMBLE LENGTH re-applied after a transmit
     // or RX silently fails — this is the real cause of "deaf after TX". Meshtastic's
     // LR11x0Interface::startReceive() does exactly this ("Solve RX ack fail after
@@ -215,6 +219,7 @@ void radioLoop() {
     f.lon = fix.lon;
     f.payload = buf;
     f.len = len;
+    s_lastRxMs = millis();  // top-bar RX indicator
     bus.publish(f);
   }
 }
