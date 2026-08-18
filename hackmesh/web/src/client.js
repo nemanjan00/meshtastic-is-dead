@@ -75,6 +75,7 @@ export function http(base = "") {
     getChannels: () => send("GET", "/api/channels").then((r) => r.arrayBuffer()).then((b) => Channels.decode(new Uint8Array(b))),
     getWifi: () => send("GET", "/api/wifi").then((r) => r.arrayBuffer()).then((b) => WifiConfig.decode(new Uint8Array(b))),
     getWifiStatus: () => send("GET", "/api/wifi/status").then((r) => r.arrayBuffer()).then((b) => WifiStatus.decode(new Uint8Array(b))),
+    scanWifi: () => send("GET", "/api/wifi/scan").then((r) => r.json()),
   };
 }
 

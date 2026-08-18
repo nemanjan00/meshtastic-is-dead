@@ -64,7 +64,7 @@ const ui = state({
 const net = state({
   mode: 0, ap_ssid: "", ap_pass: "", sta_ssid: "", sta_pass: "",
   st_state: "", st_ssid: "", st_ip: "", ap_ip: "", gw: "", dns: "", rssi: 0,
-  saved: false,
+  saved: false, scanning: false, scanResults: [],
 });
 
 // Key + channel store (mirrors the device NVS), fed by the WS keys/channels
@@ -681,6 +681,31 @@ async function saveWifi() {
   net.saved = true;
   setTimeout(() => (net.saved = false), 2000);
 }
+// WiFi scan: poll /api/wifi/scan until it returns networks. A generation counter
+// guards the async completion so a newer scan (or navigating away) can't get
+// clobbered by a stale poll resolving late (keyGen pattern — see SHARP-EDGES).
+let scanGen = 0;
+function scanWifi() {
+  const gen = ++scanGen;
+  net.scanning = true;
+  net.scanResults = [];
+  const poll = () => {
+    if (gen !== scanGen) return; // superseded
+    http("").scanWifi().then((res) => {
+      if (gen !== scanGen) return;
+      if (res && res.scanning) {
+        setTimeout(poll, 1000);
+        return;
+      }
+      const found = (res && res.networks) || [];
+      net.scanResults = found.slice().sort((a, b) => b.rssi - a.rssi); // new array = reactive
+      net.scanning = false;
+    }).catch(() => {
+      if (gen === scanGen) net.scanning = false;
+    });
+  };
+  poll();
+}
 // immutable list edits so a reassign re-renders (and never orphans a bound input)
 // immutable update of element i in store[arr] (reassign re-renders; never orphans a bound input)
 const updAt = (arr, i, patch) => (store[arr] = store[arr].map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -763,6 +788,19 @@ function settingsTab() {
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "AP SSID"), el("input", { class: "keyin", maxlength: "31", spellcheck: "false", bind: [net, "ap_ssid"] })]),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "AP pass"), el("input", { class: "keyin", maxlength: "63", spellcheck: "false", bind: [net, "ap_pass"] })]),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join SSID"), el("input", { class: "keyin", maxlength: "31", spellcheck: "false", bind: [net, "sta_ssid"] })]),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "scan"),
+      el("button", { class: "btn", onclick: scanWifi }, () => (net.scanning ? "scanning…" : "scan for networks")),
+    ]),
+    () => {
+      if (net.scanning && !net.scanResults.length) return el("p", { class: "todo" }, "// scanning…");
+      if (!net.scanResults.length) return el("span", {});
+      return el("div", {}, net.scanResults.map((n) =>
+        el("div", { class: "keyrow", style: "cursor:pointer", onclick: () => (net.sta_ssid = n.ssid) }, [
+          el("span", { class: "keylbl" }, n.ssid || "(hidden)"),
+          el("span", { class: "keylbl", style: "text-align:right;opacity:.6" }, n.rssi + " dBm"),
+        ])));
+    },
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join pass"), el("input", { class: "keyin", type: "password", maxlength: "63", spellcheck: "false", bind: [net, "sta_pass"] })]),
     el("button", { class: "btn", onclick: saveWifi }, () => (net.saved ? "saved ✓ (applying…)" : "save & apply")),
     el("p", { class: "todo" }, "// STA-join failure falls back to AP — you won't get locked out"),

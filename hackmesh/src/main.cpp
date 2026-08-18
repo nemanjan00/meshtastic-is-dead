@@ -409,6 +409,36 @@ void setup() {
     pb_encode(&os, hackmesh_WifiStatus_fields, &s);
     res.proto(buf, os.bytes_written);
   });
+  // WiFi scan: async + poll. First call kicks off a background scan and returns
+  // {"scanning":true}; poll until it returns {"networks":[{ssid,rssi},...]}.
+  api.get("/api/wifi/scan", [](Req &, Res &res) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) { res.json("{\"scanning\":true}"); return; }
+    if (n < 0) {  // idle/failed -> start a fresh async scan
+      WiFi.scanNetworks(true, false);
+      res.json("{\"scanning\":true}");
+      return;
+    }
+    String out = "{\"networks\":[";
+    bool first = true;
+    for (int i = 0; i < n; i++) {
+      String s = WiFi.SSID(i);
+      if (!s.length()) continue;  // skip hidden
+      String esc;
+      for (size_t j = 0; j < s.length(); j++) {  // JSON-escape (UTF-8 passes through)
+        char c = s[j];
+        if (c == '"' || c == '\\') { esc += '\\'; esc += c; }
+        else if ((uint8_t)c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); esc += b; }
+        else esc += c;
+      }
+      if (!first) out += ",";
+      first = false;
+      out += "{\"ssid\":\"" + esc + "\",\"rssi\":" + String(WiFi.RSSI(i)) + "}";
+    }
+    out += "]}";
+    WiFi.scanDelete();
+    res.json(out);
+  });
   api.post("/api/reboot", [](Req &, Res &res) {
     controlPostBody(CMD_REBOOT, nullptr, 0);
     res.status(202, "rebooting");
