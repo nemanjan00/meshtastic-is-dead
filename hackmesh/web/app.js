@@ -512,21 +512,29 @@ function editableFields(d) {
   const f = (n) => d.header.find((x) => x.name === n);
   // `write` defaults to the plain byte writer; id/from use writeNonceField so
   // the payload is re-encrypted under the new nonce instead of breaking.
-  const u = (name, len, cls, write = writeField, rnd = false) => el("tr", { class: cls }, [
-    el("td", { class: "f-off" }, "@" + f(name).off),
-    el("td", { class: "f-name" }, name),
-    el("td", { class: "f-val" }, [
-      el("input", {
-        class: "fedit", spellcheck: "false", value: "0x" + hx(f(name).value, len * 2),
-        onchange: (e) => { const v = numFromHex(e.target.value); if (v !== null) write(f(name).off, len, v); },
-      }),
-      // randomize the field (id/from) — write() re-encrypts under the new nonce
-      ...(rnd ? [el("button", {
-        class: "btn", style: "padding:0 .45rem;margin-left:.35rem",
-        title: "randomize + re-encrypt", onclick: () => write(f(name).off, len, (Math.random() * 0x100000000) >>> 0),
-      }, "🎲")] : []),
-    ]),
-  ]);
+  const u = (name, len, cls, write = writeField, rnd = false) => {
+    const input = el("input", {
+      class: "fedit", style: rnd ? "flex:1;min-width:0" : undefined, spellcheck: "false",
+      value: "0x" + hx(f(name).value, len * 2),
+      onchange: (e) => { const v = numFromHex(e.target.value); if (v !== null) write(f(name).off, len, v); },
+    });
+    // randomize the field (id/from) on one line with the input — write()
+    // re-encrypts under the new nonce, recalculating the packet for resend.
+    const cell = rnd
+      ? el("div", { style: "display:flex;gap:.35rem;align-items:center" }, [
+          input,
+          el("button", {
+            class: "btn", style: "padding:0 .45rem;flex:none",
+            title: "randomize + re-encrypt", onclick: () => write(f(name).off, len, (Math.random() * 0x100000000) >>> 0),
+          }, "🎲"),
+        ])
+      : input;
+    return el("tr", { class: cls }, [
+      el("td", { class: "f-off" }, "@" + f(name).off),
+      el("td", { class: "f-name" }, name),
+      el("td", { class: "f-val" }, [cell]),
+    ]);
+  };
   const flags = editorBytes()[12] || 0;
   const bit = (label, mask, shift) => el("tr", { class: "bitrow" }, [
     el("td", { class: "f-off" }, ""),
