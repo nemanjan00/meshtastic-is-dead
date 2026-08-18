@@ -1,0 +1,16 @@
+#pragma once
+//
+// DF audio: a sine tone on the ES8311 codec / I2S whose PITCH tracks RSSI, so you
+// can direction-find by ear on headphones. Self-contained: enables the amp, inits
+// the ES8311 (16 kHz / 16-bit / slave, ESP supplies MCLK=256·fs), and runs a tone
+// task fed by audioTone(). NOTE: bench-tune — ES8311 clocking is finicky.
+
+#include <stdint.h>
+
+namespace hm {
+
+void audioBegin();            // idempotent: amp + ES8311 + I2S + tone task
+void audioTone(uint16_t hz);  // set the current tone frequency (0 = silence)
+void audioStop();             // silence + power the amp down
+
+}  // namespace hm

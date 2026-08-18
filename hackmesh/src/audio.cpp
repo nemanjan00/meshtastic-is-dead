@@ -1,0 +1,140 @@
+#include "audio.h"
+
+#include <Arduino.h>
+#include <ESP_I2S.h>
+#include <Wire.h>
+#include <math.h>
+#include <string.h>
+
+#include "hm_log.h"
+#include "power.h"
+
+namespace hm {
+
+// T-Pager audio: ES8311 codec @ I2C 0x18, amp on XL9555 bit1 (powerAmpEnable).
+// I2S pins from the Meshtastic tlora-pager variant.
+#define ES8311_ADDR 0x18
+#define I2S_BCK 11
+#define I2S_WS 18
+#define I2S_DOUT 45
+#define I2S_DIN 17
+#define I2S_MCLK 10
+#define SAMPLE_RATE 16000
+
+static I2SClass s_i2s;
+static volatile uint32_t s_toneHz = 0;
+static bool s_begun = false;
+
+static void es8311W(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(ES8311_ADDR);
+  Wire.write(reg);
+  Wire.write(val);
+  Wire.endTransmission();
+}
+static uint8_t es8311R(uint8_t reg) {
+  Wire.beginTransmission(ES8311_ADDR);
+  Wire.write(reg);
+  Wire.endTransmission(false);
+  Wire.requestFrom((int)ES8311_ADDR, 1);
+  return Wire.available() ? Wire.read() : 0;
+}
+
+// Minimal ES8311 bring-up for DAC playback: 16 kHz, 16-bit, I2S, SLAVE (ESP is
+// I2S master + supplies MCLK=256·fs=4.096 MHz). Register sequence + the
+// 4.096 MHz/16 kHz clock coefficients ported from LilyGoLib's es8311.c.
+static bool es8311Init() {
+  if ((es8311R(0x00) == 0xFF)) { /* no ACK reads back all-ones sometimes */ }
+  es8311W(0x44, 0x08);
+  es8311W(0x44, 0x08);  // datasheet: first write can be dropped, repeat
+  es8311W(0x01, 0x30);
+  es8311W(0x02, 0x00);
+  es8311W(0x03, 0x10);
+  es8311W(0x16, 0x24);
+  es8311W(0x04, 0x10);
+  es8311W(0x05, 0x00);
+  es8311W(0x0B, 0x00);
+  es8311W(0x0C, 0x00);
+  es8311W(0x10, 0x1F);
+  es8311W(0x11, 0x7F);
+  es8311W(0x00, 0x80);                            // reset digital
+  es8311W(0x00, es8311R(0x00) & 0xBF);            // slave mode
+  es8311W(0x01, 0x3F & 0x7F);                     // use external MCLK, not inverted
+  es8311W(0x06, es8311R(0x06) & ~0x20);           // SCLK not inverted
+  es8311W(0x13, 0x10);
+  es8311W(0x1B, 0x0A);
+  es8311W(0x1C, 0x6A);
+  es8311W(0x44, 0x58);                            // internal DAC reference
+  // clock coeffs for MCLK 4.096 MHz / 16 kHz (pre_div1 mult1 adc/dac_div1,
+  // adc_osr 0x10, dac_osr 0x20, lrck 0x00ff, bclk_div 4).
+  es8311W(0x02, 0x00);
+  es8311W(0x05, 0x00);
+  es8311W(0x03, (es8311R(0x03) & 0x80) | 0x10);
+  es8311W(0x04, (es8311R(0x04) & 0x80) | 0x20);
+  es8311W(0x07, es8311R(0x07) & 0xC0);            // lrck_h = 0
+  es8311W(0x08, 0xFF);                            // lrck_l = 0xff
+  es8311W(0x06, (es8311R(0x06) & 0xE0) | 0x03);   // bclk_div = 4 -> 3
+  // serial data port: 16-bit I2S; DAC enabled (bit6=0), ADC off (bit6=1)
+  es8311W(0x09, 0x0C);
+  es8311W(0x0A, 0x4C);
+  // start DAC path
+  es8311W(0x00, 0x80);
+  es8311W(0x01, 0x3F);
+  es8311W(0x17, 0xBF);
+  es8311W(0x0E, 0x02);
+  es8311W(0x12, 0x00);                            // enable DAC
+  es8311W(0x14, es8311R(0x14) & ~0x40);           // no digital mic (base 0x1A set above)
+  es8311W(0x0D, 0x01);
+  es8311W(0x15, 0x40);
+  es8311W(0x37, 0x08);
+  es8311W(0x45, 0x00);
+  es8311W(0x32, 0xBF);                            // DAC volume (high)
+  es8311W(0x31, 0x00);                            // unmute
+  return true;
+}
+
+static void toneTask(void *) {
+  const int N = 256;  // stereo frames per write
+  static int16_t buf[N * 2];
+  float phase = 0.0f;
+  for (;;) {
+    uint32_t hz = s_toneHz;
+    if (hz == 0) {
+      memset(buf, 0, sizeof(buf));
+    } else {
+      float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
+      for (int i = 0; i < N; i++) {
+        int16_t s = (int16_t)(sinf(phase) * 7000.0f);
+        phase += inc;
+        if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
+        buf[2 * i] = s;
+        buf[2 * i + 1] = s;
+      }
+    }
+    s_i2s.write((uint8_t *)buf, sizeof(buf));  // blocks -> paces at the sample rate
+  }
+}
+
+void audioBegin() {
+  if (s_begun) return;
+  powerAmpEnable(true);
+  s_i2s.setPins(I2S_BCK, I2S_WS, I2S_DOUT, I2S_DIN, I2S_MCLK);
+  if (!s_i2s.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
+    logf("audio: I2S begin failed");
+    powerAmpEnable(false);
+    return;
+  }
+  delay(10);       // let MCLK settle before the codec locks to it
+  es8311Init();
+  s_begun = true;
+  xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
+  logf("audio: ES8311 up (16kHz DAC)");
+}
+
+void audioTone(uint16_t hz) { s_toneHz = hz; }
+
+void audioStop() {
+  s_toneHz = 0;
+  powerAmpEnable(false);
+}
+
+}  // namespace hm

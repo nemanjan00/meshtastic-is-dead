@@ -24,6 +24,7 @@
 #include "df.h"
 #include "radio.h"
 #include "nodedb.h"
+#include "audio.h"
 #include "node_blast/node_blast.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
@@ -353,6 +354,7 @@ static void killPage() {
 static void showMenu() {
   s_backCb = nullptr;  // at root: Backspace has nowhere further to go
   dfSetActive(false);  // back at the main menu -> stop DF probing (no background TX)
+  audioStop();         // and silence the DF tone
   killPage();
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -861,8 +863,8 @@ static void openDFView() {
     snprintf(hh, sizeof(hh), "hop limit: %u", dfHop());
     lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
   });
-  addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); openDF(nullptr); });
-  addBack(page, [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
+  addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); audioStop(); openDF(nullptr); });
+  addBack(page, [](lv_event_t *) { dfSetActive(false); audioStop(); openApps(nullptr); });
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top so name + RSSI are visible
 }
 static void dfStartCb(lv_event_t *) {
@@ -1279,8 +1281,15 @@ void screenService() {
     int r = dfRssi();
     uint32_t age = dfAgeMs();
     char l[40];
-    if (r <= -999 || age > 20000) snprintf(l, sizeof(l), "-- dBm  (waiting)");
-    else snprintf(l, sizeof(l), "%d dBm  (%us ago)", r, (unsigned)(age / 1000));
+    if (r <= -999 || age > 20000) {
+      snprintf(l, sizeof(l), "-- dBm  (waiting)");
+      audioTone(0);  // nothing heard from the target -> silence
+    } else {
+      snprintf(l, sizeof(l), "%d dBm  (%us ago)", r, (unsigned)(age / 1000));
+      audioBegin();  // lazy init on first reading
+      int rr = r > -30 ? -30 : (r < -100 ? -100 : r);
+      audioTone((uint16_t)(200 + (rr + 100) * 1800 / 70));  // -100..-30 dBm -> 200..2000 Hz
+    }
     lv_label_set_text(dfRssiLbl, l);
     lv_obj_set_style_text_color(dfRssiLbl, lv_color_hex(r > -50 ? 0x50fa7b : (r > -80 ? 0xf1fa8c : 0xff5555)), 0);
   }

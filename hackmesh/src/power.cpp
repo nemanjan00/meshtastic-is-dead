@@ -85,6 +85,7 @@ void powerGpsEnable(bool on) {
   s_gpsPowered = on;
 }
 bool powerGpsEnabled() { return s_gpsPowered; }
+void powerAmpEnable(bool on) { xlSetPin(1, on); }  // XL9555 bit1 = ES8311 speaker/HP amp
 
 // Fire a short haptic buzz via the DRV2605 (waveform sequencer, effect 14).
 void powerHaptic() {

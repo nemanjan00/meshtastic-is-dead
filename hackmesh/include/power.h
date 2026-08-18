@@ -37,6 +37,7 @@ void powerSetTzMin(int32_t m);
 // GPS power rail (XL9555 expander pin). enable it at boot so the GPS runs at all.
 void powerGpsEnable(bool on);
 bool powerGpsEnabled();
+void powerAmpEnable(bool on);  // ES8311 audio amplifier rail (XL9555 bit1)
 
 void powerHaptic();  // pulse the DRV2605 motor (UI-task only — shared I2C)
 
