@@ -226,6 +226,18 @@ static void toggleBacklight() {
   gfx.setBrightness(s_brightness);
   brightnessSave();
 }
+// Keyboard LED backlight — GPIO 46 (KB_BL_PIN), LEDC PWM like the factory.
+#define KB_BL_PIN 46
+static uint8_t s_kbBright = 0;
+static void kbBacklightSave() {
+  Preferences p;
+  if (p.begin("hm-scr", false)) { p.putUChar("kbbl", s_kbBright); p.end(); }
+}
+static void toggleKbBacklight() {
+  s_kbBright = s_kbBright >= 200 ? 0 : (s_kbBright >= 60 ? 200 : 60);  // off->dim->bright->off
+  ledcWrite(KB_BL_PIN, s_kbBright);
+  kbBacklightSave();
+}
 
 // Map a keymap value to what LVGL should receive. In a text field printable
 // chars type literally; elsewhere hjkl act as vim-style navigation.
@@ -968,6 +980,7 @@ static void openSystem(lv_event_t *) {
     snprintf(l, sizeof(l), "%s  %dC", pw.charging ? "charging" : "discharging", pw.tempC);
     infoRow(page, l);
   }
+  addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
   addBack(page, onBack);
@@ -987,6 +1000,9 @@ void screenBegin() {
   gfx.init();
   brightnessLoad();
   gfx.setBrightness(s_brightness);
+  ledcAttach(KB_BL_PIN, 1000, 8);  // keyboard LED backlight (PWM), restore persisted level
+  { Preferences kp; if (kp.begin("hm-scr", true)) { s_kbBright = kp.getUChar("kbbl", 0); kp.end(); } }
+  ledcWrite(KB_BL_PIN, s_kbBright);
   int W = gfx.width(), H = gfx.height();
   const int lines = 40;
   buf1 = (lv_color_t *)heap_caps_malloc(W * lines * sizeof(lv_color_t),
