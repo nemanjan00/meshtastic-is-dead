@@ -20,8 +20,8 @@
 #include "radio.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
-// DejaVu arrows/ellipsis + a Noto Emoji subset. Set as the theme font so every
-// widget — and decoded message text — renders symbols and emoji instead of tofu.
+// Noto Emoji (main blocks). Set as the theme font so every widget — and decoded
+// message text — renders symbols and emoji instead of tofu.
 // hm_font.c is C, so declare with C linkage (not hm::hm_font).
 extern "C" {
 LV_FONT_DECLARE(hm_font);
@@ -98,8 +98,8 @@ static void IRAM_ATTR encISR() {
   uint8_t pins = (digitalRead(ROTARY_A) << 1) | digitalRead(ROTARY_B);
   encState = encTable[encState & 0x0f][pins];
   uint8_t dir = encState & 0x30;
-  if (dir == DIR_CW) encAccum++;
-  else if (dir == DIR_CCW) encAccum--;
+  if (dir == DIR_CW) encAccum--;  // wheel wired reversed on the T-Pager
+  else if (dir == DIR_CCW) encAccum++;
 }
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   noInterrupts();
@@ -321,7 +321,7 @@ static void scanCb(lv_event_t *) {
   if (scanPending || !ddScan) return;
   WiFi.scanNetworks(true /*async*/, false /*show hidden*/);
   scanPending = true;
-  lv_dropdown_set_options(ddScan, "scanning\xE2\x80\xA6");  // "scanning…"
+  lv_dropdown_set_options(ddScan, "scanning...");
 }
 // Picking a scanned SSID fills the join field.
 static void ssidPickCb(lv_event_t *) {
@@ -450,7 +450,7 @@ void screenBegin() {
   lv_obj_align(logPage, LV_ALIGN_BOTTOM_MID, 0, -2);
   lv_obj_set_flex_flow(logPage, LV_FLEX_FLOW_COLUMN);
   logBack = lv_btn_create(logPage);
-  lv_label_set_text(lv_label_create(logBack), "\xE2\x97\x80 menu");
+  lv_label_set_text(lv_label_create(logBack), LV_SYMBOL_LEFT " menu");
   lv_obj_add_event_cb(logBack, onBack, LV_EVENT_CLICKED, NULL);
   logList = lv_list_create(logPage);
   lv_obj_set_width(logList, LV_PCT(100));
