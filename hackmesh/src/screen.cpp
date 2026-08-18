@@ -22,6 +22,7 @@
 #include "power.h"
 #include "presets.h"
 #include "radio.h"
+#include "nodedb.h"
 #include "node_blast/node_blast.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
@@ -64,6 +65,11 @@ static bool logActive = false;        // log page shown -> log lines are nav tar
 static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
+static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
+static lv_obj_t *taBingoT = nullptr;
+static uint32_t bingoUntil = 0;
+static bool s_bingoOn = true;
+static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -166,11 +172,20 @@ static const unsigned char kbMap[31][3] = {
 static uint8_t s_brightness = 200;
 static void brightnessLoad() {
   Preferences p;
-  if (p.begin("hm-scr", true)) { s_brightness = p.getUChar("bl", 200); p.end(); }
+  if (p.begin("hm-scr", true)) {
+    s_brightness = p.getUChar("bl", 200);
+    s_bingoOn = p.getBool("bingo", true);
+    s_bingoThresh = p.getInt("bingoT", -50);
+    p.end();
+  }
 }
 static void brightnessSave() {
   Preferences p;
   if (p.begin("hm-scr", false)) { p.putUChar("bl", s_brightness); p.end(); }
+}
+static void bingoSave() {
+  Preferences p;
+  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.end(); }
 }
 static void toggleBacklight() {
   s_brightness = s_brightness >= 200 ? 60 : (s_brightness >= 60 ? 0 : 200);  // bright->dim->off->
@@ -452,10 +467,6 @@ static void openNetStatus(lv_event_t *) {
     infoRow(page, l);
     snprintf(l, sizeof(l), "SSID: %s  %ddBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
     infoRow(page, l);
-    snprintf(l, sizeof(l), "gateway: %s", WiFi.gatewayIP().toString().c_str());
-    infoRow(page, l);
-    snprintf(l, sizeof(l), "DNS: %s", WiFi.dnsIP().toString().c_str());
-    infoRow(page, l);
   }
   snprintf(l, sizeof(l), "AP IP: %s", WiFi.softAPIP().toString().c_str());
   infoRow(page, l);
@@ -734,6 +745,19 @@ static void openTime(lv_event_t *) {
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
+static void openBingo(lv_event_t *);
+static void bingoToggleCb(lv_event_t *) { s_bingoOn = !s_bingoOn; bingoSave(); openBingo(nullptr); }
+static void bingoApplyCb(lv_event_t *) { s_bingoThresh = atoi(lv_textarea_get_text(taBingoT)); bingoSave(); showMenu(); }
+static void openBingo(lv_event_t *) {
+  page = newPage();
+  addBtn(page, s_bingoOn ? "BINGO: ON" : "BINGO: OFF", bingoToggleCb);
+  char v[8];
+  snprintf(v, sizeof(v), "%d", s_bingoThresh);
+  taBingoT = txtField(page, "threshold dBm (e.g. -50)", v);
+  addBtn(page, "Apply", bingoApplyCb);
+  addBtn(page, "Back", onBack);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
+}
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
 static void openSystem(lv_event_t *) {
@@ -841,7 +865,8 @@ void screenBegin() {
   struct { const char *t; lv_event_cb_t cb; } items[] = {
       {"Log", openLog}, {"Radio", openRadio}, {"Networking", openNetworking},
       {"Channels", openChannels}, {"Keys", openKeys},
-      {"GPS/Time", openTime}, {"Node Blast", openBlast}, {"System", openSystem},
+      {"GPS/Time", openTime}, {"Node Blast", openBlast}, {"BINGO", openBingo},
+      {"System", openSystem},
   };
   for (auto &it : items)
     lv_obj_add_event_cb(lv_list_add_btn(menuList, NULL, it.t), it.cb, LV_EVENT_CLICKED, NULL);
@@ -927,9 +952,40 @@ static void pktRowCb(lv_event_t *e) {
   openPacket((PktInfo *)lv_obj_get_user_data(lv_event_get_current_target(e)));
 }
 
+// Fullscreen proximity alert — a very strong DIRECT packet means the sender is
+// right here. Names come from the node DB; buzz the motor.
+static void showBingo(uint32_t from, int rssi) {
+  if (bingoOverlay) lv_obj_del(bingoOverlay);
+  bingoOverlay = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(bingoOverlay, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(bingoOverlay, lv_color_hex(0x50fa7b), 0);
+  lv_obj_set_style_bg_opa(bingoOverlay, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(bingoOverlay, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *l = lv_label_create(bingoOverlay);
+  char name[48];
+  if (!nodeDbName(from, name, sizeof(name))) snprintf(name, sizeof(name), "!%08x", (unsigned)from);
+  char t[96];
+  snprintf(t, sizeof(t), "\xF0\x9F\x8E\x89 BINGO!\nare you\n%s?\n%d dBm", name, rssi);  // 🎉
+  lv_label_set_text(l, t);
+  lv_obj_set_style_text_color(l, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_center(l);
+  bingoUntil = millis() + 6000;
+  powerHaptic();
+}
+
 void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
                 unsigned rawLen, int rssi, float snr) {
   if (!logList) return;
+  // BINGO: strong + DIRECT (hop_limit == hop_start, i.e. not relayed) RF frame.
+  if (kind == 0 && s_bingoOn && raw && rawLen > 12 && rssi >= s_bingoThresh) {
+    uint8_t flags = raw[12];
+    static uint32_t lastBingo = 0;
+    if ((flags & 0x07) == ((flags >> 5) & 0x07) && millis() - lastBingo > 3000) {
+      lastBingo = millis();
+      showBingo(rd32le(raw + 4), rssi);
+    }
+  }
   String s = (kind == 1 ? "L " : "R ");
   s += text;
   lv_obj_t *btn = lv_list_add_btn(logList, NULL, s.c_str());
@@ -990,6 +1046,7 @@ void screenService() {
     updateBattery();
   }
   powerServiceRtc();  // flush a queued RTC chip write on this (I2C-owning) task
+  if (bingoOverlay && now > bingoUntil) { lv_obj_del(bingoOverlay); bingoOverlay = nullptr; }
   static uint32_t lastTime = 0;
   if (timeLbl && now - lastTime >= 1000) {  // tick the GPS/Time page clock
     lastTime = now;

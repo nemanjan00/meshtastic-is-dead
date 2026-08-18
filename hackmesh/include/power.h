@@ -38,4 +38,6 @@ void powerSetTzMin(int32_t m);
 void powerGpsEnable(bool on);
 bool powerGpsEnabled();
 
+void powerHaptic();  // pulse the DRV2605 motor (UI-task only — shared I2C)
+
 }  // namespace hm

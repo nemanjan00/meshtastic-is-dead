@@ -19,7 +19,9 @@ namespace hm {
 #define XL9555_ADDR 0x20
 #define XL9555_OUT0 0x02
 #define XL9555_CFG0 0x06
+#define EXP_DRV_EN 0   // haptic driver power rail
 #define EXP_GPS_EN 4
+#define DRV2605_ADDR 0x5A
 static bool s_gpsPowered = false;
 
 static bool s_rtcPresent = false;
@@ -59,20 +61,33 @@ static void i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *data, uint8_t n) 
   Wire.endTransmission();
 }
 
-// Drive the XL9555 GPS_EN rail (read-modify-write so other rails/pins are left
+// Drive one XL9555 output pin (read-modify-write: other rails/pins are left
 // exactly as they are — LoRa/keyboard/display run on their power-up defaults).
-void powerGpsEnable(bool on) {
+static void xlSetPin(uint8_t pin, bool on) {
   uint8_t cfg, out;
   if (!i2cReadN(XL9555_ADDR, XL9555_CFG0, &cfg, 1)) return;  // no expander -> skip
-  cfg &= ~(1 << EXP_GPS_EN);  // GPS_EN as output
+  cfg &= ~(1 << pin);  // as output
   i2cWrite(XL9555_ADDR, XL9555_CFG0, &cfg, 1);
   if (!i2cReadN(XL9555_ADDR, XL9555_OUT0, &out, 1)) return;
-  if (on) out |= (1 << EXP_GPS_EN);
-  else out &= ~(1 << EXP_GPS_EN);
+  if (on) out |= (1 << pin);
+  else out &= ~(1 << pin);
   i2cWrite(XL9555_ADDR, XL9555_OUT0, &out, 1);
+}
+void powerGpsEnable(bool on) {
+  xlSetPin(EXP_GPS_EN, on);
   s_gpsPowered = on;
 }
 bool powerGpsEnabled() { return s_gpsPowered; }
+
+// Fire a short haptic buzz via the DRV2605 (waveform sequencer, effect 14).
+void powerHaptic() {
+  uint8_t v;
+  v = 0x00; i2cWrite(DRV2605_ADDR, 0x01, &v, 1);  // MODE: internal trigger (out of standby)
+  v = 0x01; i2cWrite(DRV2605_ADDR, 0x03, &v, 1);  // LIBRARY 1 (ERM A)
+  v = 14;   i2cWrite(DRV2605_ADDR, 0x04, &v, 1);  // WAVESEQ1 = effect 14 (strong buzz)
+  v = 0x00; i2cWrite(DRV2605_ADDR, 0x05, &v, 1);  // WAVESEQ2 = end
+  v = 0x01; i2cWrite(DRV2605_ADDR, 0x0C, &v, 1);  // GO
+}
 
 void powerBegin() {
   Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
@@ -98,7 +113,8 @@ void powerBegin() {
       }
     }
   }
-  powerGpsEnable(true);  // power the GPS rail (XL9555) — off by default otherwise
+  powerGpsEnable(true);       // power the GPS rail (XL9555) — off by default otherwise
+  xlSetPin(EXP_DRV_EN, true);  // power the haptic driver rail
 }
 
 // Write the battery-backed RTC (UTC). UI-task only (I2C shared with kbd/gauge).

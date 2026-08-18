@@ -108,4 +108,13 @@ bool nodeDbTakeDirty() {
   return true;
 }
 
+bool nodeDbName(uint32_t num, char *out, size_t cap) {
+  for (int i = 0; i < s_count; i++)
+    if (s_nodes[i].num == num) {
+      const char *n = s_nodes[i].lng[0] ? s_nodes[i].lng : s_nodes[i].sht;
+      if (n[0]) { strlcpy(out, n, cap); return true; }
+    }
+  return false;
+}
+
 }  // namespace hm

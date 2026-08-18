@@ -12,5 +12,6 @@ namespace hm {
 void nodeDbBegin(PacketBus &bus);      // subscribe to RF RX, decode NodeInfo
 void nodeDbFill(hackmesh_NodeDb *out); // snapshot into the proto (for the WS)
 bool nodeDbTakeDirty();                // true once after a change (clears flag)
+bool nodeDbName(uint32_t num, char *out, size_t cap);  // known name? (long|short)
 
 }  // namespace hm
