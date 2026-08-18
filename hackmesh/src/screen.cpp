@@ -54,6 +54,7 @@ static lv_obj_t *logList = nullptr;   // RF/LOG scroll view
 static lv_obj_t *page = nullptr;      // current dynamic sub-page, or null
 static lv_obj_t *ddScan = nullptr;    // WiFi-scan results dropdown (WiFi page)
 static bool scanPending = false;      // async WiFi.scanNetworks() in flight
+static bool logActive = false;        // log page shown -> log lines are nav targets
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -251,6 +252,7 @@ static void cmdNodeBlast(bool stop) {
 static void showMenu() {
   ddScan = nullptr;
   scanPending = false;
+  logActive = false;
   if (page) { lv_obj_del(page); page = nullptr; }
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -263,6 +265,7 @@ static void onBack(lv_event_t *) { showMenu(); }
 static lv_obj_t *newPage() {
   ddScan = nullptr;  // a fresh page invalidates the WiFi-scan dropdown
   scanPending = false;
+  logActive = false;
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t *p = lv_obj_create(lv_scr_act());
@@ -292,6 +295,12 @@ static void openLog(lv_event_t *) {
   lv_obj_clear_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_group_remove_all_objs(group);
   lv_group_add_obj(group, logBack);
+  // Make every log line a focus target so rotating the wheel scrolls the log
+  // (focus auto-scrolls into view). New lines are added to the group in
+  // screenPush() while logActive; leaving the page clears the group.
+  logActive = true;
+  uint32_t n = lv_obj_get_child_cnt(logList);
+  for (uint32_t i = 0; i < n; i++) lv_group_add_obj(group, lv_obj_get_child(logList, i));
   lv_group_focus_obj(logBack);
 }
 static void applyRadioCb(lv_event_t *) {
@@ -402,10 +411,22 @@ void screenBegin() {
   dispDrv.draw_buf = &drawBuf;
   lv_disp_t *disp = lv_disp_drv_register(&dispDrv);
 
-  // Re-init the default (dark) theme with our merged font so all widgets use it.
+  // Dark theme for the colors. The default theme does NOT set text_font on
+  // widgets (it inherits LV_FONT_DEFAULT), so passing the font here isn't enough.
   lv_theme_t *th = lv_theme_default_init(disp, lv_palette_main(LV_PALETTE_PURPLE),
                                          lv_palette_main(LV_PALETTE_RED), true, &hm_font);
   lv_disp_set_theme(disp, th);
+
+  // Force hm_font everywhere via the inheritable text_font style. Apply it to the
+  // active screen AND the top/sys layers — dropdown lists & other popups render
+  // on the top layer, not under the screen, so they'd otherwise miss the font
+  // (ASCII/symbols come from Montserrat, but emoji would show as tofu).
+  static lv_style_t fontStyle;
+  lv_style_init(&fontStyle);
+  lv_style_set_text_font(&fontStyle, &hm_font);
+  lv_obj_add_style(lv_scr_act(), &fontStyle, 0);
+  lv_obj_add_style(lv_layer_top(), &fontStyle, 0);
+  lv_obj_add_style(lv_layer_sys(), &fontStyle, 0);
 
   group = lv_group_create();
   static lv_indev_drv_t encDrv;
@@ -463,8 +484,8 @@ void screenPush(unsigned char kind, const char *text) {
   if (!logList) return;
   String s = (kind == 1 ? "L " : "R ");
   s += text;
-  lv_list_add_btn(logList, NULL, s.c_str());  // not added to the group — log
-                                              // lines aren't nav targets
+  lv_obj_t *btn = lv_list_add_btn(logList, NULL, s.c_str());
+  if (logActive) lv_group_add_obj(group, btn);  // scrollable via the wheel while viewing
   while (lv_obj_get_child_cnt(logList) > 60) lv_obj_del(lv_obj_get_child(logList, 0));
   lv_obj_scroll_to_view(lv_obj_get_child(logList, lv_obj_get_child_cnt(logList) - 1), LV_ANIM_OFF);
 }
