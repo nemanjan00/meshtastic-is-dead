@@ -225,10 +225,12 @@ Real T-Pager on the bench this session (no longer compile-only for these):
   remap risks bricking input (matrix keyEvent numbering unconfirmed vs factory
   `matrix(4,10)`) — verify key positions on-bench before remapping. Ref:
   `LilyGoLib/src/LilyGoKeyboard.cpp` (handleSpecialKeys / handleBrightnessAdjustment).
-- **DF audio** (RSSI→pitch on headphone): needs ES8311 codec init + I2S. Pins
-  (Meshtastic variant): I2S BCK 11 / WS 18 / DOUT 45 / DIN 17 / MCLK 10, ES8311
-  @ I2C 0x18, AMP_EN = XL9555 bit 1. Driver ref: `LilyGoLib/src/bsp_codec/`. Big,
-  bench-dependent — skipped.
+- **DF audio** (RSSI→pitch on headphone): IMPLEMENTED (`src/audio.cpp`) but
+  **UNTESTED on-bench** — ES8311 16kHz/16-bit/slave, ESP MCLK=256fs, tone task,
+  DF maps RSSI→200-2000Hz. Pins: I2S BCK 11 / WS 18 / DOUT 45 / DIN 17 / MCLK 10,
+  ES8311 @ 0x18, AMP_EN = XL9555 bit 1. ES8311 clocking is finicky — if silent,
+  check MCLK present, reg 0x32 volume, headphone vs speaker path, format regs.
+  Ref: `LilyGoLib/src/bsp_codec/device/es8311/es8311.c`.
 
 Built and **compiling clean** (`pio run -e tlora-pager`, Flash ~1.44 MB / RAM ~32%):
 
