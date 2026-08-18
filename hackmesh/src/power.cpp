@@ -5,6 +5,8 @@
 #include <sys/time.h>
 #include <time.h>
 
+#include "hm_log.h"
+
 namespace hm {
 
 // T-Pager RTC is a PCF85063 (NOT a PCF8563 — different register map: time
@@ -22,6 +24,11 @@ namespace hm {
 #define EXP_DRV_EN 0   // haptic driver power rail
 #define EXP_GPS_EN 4
 #define DRV2605_ADDR 0x5A
+// BQ25896 charger/PMU (separate from the BQ27220 gauge). The factory (LilyGoLib)
+// configures it at boot; we previously left it on power-on defaults (4.208V /
+// 2048mA). Match the factory: 4.288V target, 704mA constant charge current,
+// continuous ADC. Registers per the BQ25896 datasheet.
+#define BQ25896_ADDR 0x6B
 static bool s_gpsPowered = false;
 
 static bool s_rtcPresent = false;
@@ -89,8 +96,30 @@ void powerHaptic() {
   v = 0x01; i2cWrite(DRV2605_ADDR, 0x0C, &v, 1);  // GO
 }
 
+// Configure the BQ25896 charger to the factory profile. Read-modify-write so we
+// only touch the fields we mean to and keep the chip's other/safety bits. No-op
+// if the chip doesn't ACK (e.g. Heltec, which has no BQ25896).
+static void powerInitCharger() {
+  uint8_t v;
+  if (!i2cReadN(BQ25896_ADDR, 0x0B, &v, 1)) return;  // REG0B status = probe; absent -> skip
+  if (i2cReadN(BQ25896_ADDR, 0x04, &v, 1)) {  // REG04 ICHG, 64mA/bit in [6:0]
+    v = (v & 0x80) | 11;                       // 11*64 = 704 mA (keep EN_PUMPX bit7)
+    i2cWrite(BQ25896_ADDR, 0x04, &v, 1);
+  }
+  if (i2cReadN(BQ25896_ADDR, 0x06, &v, 1)) {  // REG06 VREG [7:2], 16mV/bit, offset 3.840V
+    v = (v & 0x03) | (28 << 2);                // (4288-3840)/16 = 28 -> 4.288 V (keep low bits)
+    i2cWrite(BQ25896_ADDR, 0x06, &v, 1);
+  }
+  if (i2cReadN(BQ25896_ADDR, 0x02, &v, 1)) {  // REG02 CONV_RATE bit6 = continuous ADC
+    v |= 0x40;
+    i2cWrite(BQ25896_ADDR, 0x02, &v, 1);
+  }
+  logf("power: BQ25896 charger set (4.288V / 704mA, ADC on)");
+}
+
 void powerBegin() {
   Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
+  powerInitCharger();
   setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
   tzset();
   Preferences pr;
