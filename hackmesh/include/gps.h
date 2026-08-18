@@ -12,6 +12,8 @@ struct GpsFix {
   bool valid = false;
   float lat = 0.0f;
   float lon = 0.0f;
+  uint8_t sats = 0;        // satellites in use (from GGA)
+  bool timeValid = false;  // a valid UTC date+time was seen (from RMC)
 };
 
 void gpsBegin();

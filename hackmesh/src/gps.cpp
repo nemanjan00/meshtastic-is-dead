@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "power.h"  // outside namespace hm — power.h already declares namespace hm
 
 namespace hm {
 
@@ -13,6 +14,7 @@ GpsFix gpsFix() { return GpsFix{}; }
 
 #include <Arduino.h>
 #include <string.h>
+#include <time.h>
 
 #ifndef GPS_RX_PIN
 #define GPS_RX_PIN 4
@@ -40,24 +42,54 @@ static float nmeaCoord(const char *v, const char *hemi) {
   return d;
 }
 
-// Parse a $GxGGA sentence: fields 2,3 = lat,N/S; 4,5 = lon,E/W; 6 = fix quality.
-static void parseGGA(char *s) {
-  char *f[15] = {nullptr};
+static bool timeSynced = false;  // GPS has set the clock at least once
+
+// Split an NMEA sentence in place; f[i] = the i-th comma-separated field AFTER
+// the sentence id (f[0] = first field). Returns the field count.
+static int nmeaSplit(char *s, char **f, int max) {
   int n = 0;
-  for (char *p = s; *p && n < 15; p++) {
-    if (*p == ',') {
-      *p = 0;
-      f[n++] = p + 1;
-    }
+  for (char *p = s; *p && n < max; p++) {
+    if (*p == ',') { *p = 0; f[n++] = p + 1; }
   }
-  if (n < 6) return;
+  return n;
+}
+
+// $GxGGA: f0=time f1=lat f2=N/S f3=lon f4=E/W f5=quality f6=sats.
+static void parseGGA(char *s) {
+  char *f[16] = {nullptr};
+  if (nmeaSplit(s, f, 16) < 7) return;
   int quality = f[5] ? atoi(f[5]) : 0;
-  if (quality > 0 && f[0] && f[1] && f[2] && f[3]) {
-    fix.lat = nmeaCoord(f[0], f[1]);
-    fix.lon = nmeaCoord(f[2], f[3]);
+  fix.sats = f[6] ? (uint8_t)atoi(f[6]) : 0;
+  if (quality > 0 && f[1] && f[1][0] && f[3] && f[3][0]) {
+    fix.lat = nmeaCoord(f[1], f[2]);
+    fix.lon = nmeaCoord(f[3], f[4]);
     fix.valid = true;
   } else {
     fix.valid = false;
+  }
+}
+
+// $GxRMC: f0=time(hhmmss) f1=status(A/V) ... f8=date(ddmmyy). RTC is UTC.
+static void parseRMC(char *s) {
+  char *f[16] = {nullptr};
+  if (nmeaSplit(s, f, 16) < 9) return;
+  const char *tm = f[0], *st = f[1], *date = f[8];
+  if (!st || st[0] != 'A' || !tm || strlen(tm) < 6 || !date || strlen(date) < 6) {
+    fix.timeValid = false;
+    return;
+  }
+  struct tm t = {};
+  t.tm_hour = (tm[0] - '0') * 10 + (tm[1] - '0');
+  t.tm_min = (tm[2] - '0') * 10 + (tm[3] - '0');
+  t.tm_sec = (tm[4] - '0') * 10 + (tm[5] - '0');
+  t.tm_mday = (date[0] - '0') * 10 + (date[1] - '0');
+  t.tm_mon = (date[2] - '0') * 10 + (date[3] - '0') - 1;
+  t.tm_year = (date[4] - '0') * 10 + (date[5] - '0') + 100;  // 20xx
+  time_t epoch = mktime(&t);  // TZ=UTC0 (powerBegin) -> mktime == timegm
+  fix.timeValid = epoch > 0;
+  if (fix.timeValid && !timeSynced) {  // set the clock once from GPS
+    powerSetTime(epoch);
+    timeSynced = true;
   }
 }
 
@@ -71,6 +103,7 @@ void gpsLoop() {
     if (c == '\n' || pos >= sizeof(line) - 1) {
       line[pos] = 0;
       if (!strncmp(line, "$GPGGA", 6) || !strncmp(line, "$GNGGA", 6)) parseGGA(line);
+      else if (!strncmp(line, "$GPRMC", 6) || !strncmp(line, "$GNRMC", 6)) parseRMC(line);
       pos = 0;
     } else if (c != '\r') {
       line[pos++] = c;

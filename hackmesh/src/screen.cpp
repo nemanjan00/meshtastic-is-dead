@@ -897,6 +897,7 @@ void screenService() {
     lastBatt = now;
     updateBattery();
   }
+  powerServiceRtc();  // flush a queued RTC chip write on this (I2C-owning) task
   static uint32_t lastBlast = 0;
   if (blastStatus && now - lastBlast >= 400) {  // live attack-running indicator
     lastBlast = now;

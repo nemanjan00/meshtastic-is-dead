@@ -6,10 +6,19 @@
 
 namespace hm {
 
-#define PCF8563_ADDR 0x51
+// T-Pager RTC is a PCF85063 (NOT a PCF8563 — different register map: time
+// starts at 0x04, and a low-battery/oscillator-stop flag lives in bit7 of
+// seconds). Same I2C address 0x51.
+#define PCF85063_ADDR 0x51
+#define PCF85063_SECONDS 0x04  // sec,min,hour,day,weekday,month,year (BCD)
 #define BQ27220_ADDR 0x55
 
+static bool s_rtcPresent = false;
+static volatile bool s_rtcPending = false;
+static volatile time_t s_rtcEpoch = 0;
+
 static uint8_t bcd2dec(uint8_t b) { return (b >> 4) * 10 + (b & 0x0f); }
+static uint8_t dec2bcd(uint8_t d) { return ((d / 10) << 4) | (d % 10); }
 
 static bool i2cReadN(uint8_t addr, uint8_t reg, uint8_t *out, uint8_t n) {
   Wire.beginTransmission(addr);
@@ -26,24 +35,63 @@ static uint16_t bqWord(uint8_t reg) {
   return (uint16_t)b[0] | ((uint16_t)b[1] << 8);  // LSB first
 }
 
+static void i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *data, uint8_t n) {
+  Wire.beginTransmission(addr);
+  Wire.write(reg);
+  for (uint8_t i = 0; i < n; i++) Wire.write(data[i]);
+  Wire.endTransmission();
+}
+
 void powerBegin() {
   Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
+  setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
+  tzset();
   uint8_t r[7];
-  if (i2cReadN(PCF8563_ADDR, 0x02, r, 7)) {  // sec,min,hour,day,wday,mon,year
-    struct tm t = {};
-    t.tm_sec = bcd2dec(r[0] & 0x7f);
-    t.tm_min = bcd2dec(r[1] & 0x7f);
-    t.tm_hour = bcd2dec(r[2] & 0x3f);
-    t.tm_mday = bcd2dec(r[3] & 0x3f);
-    t.tm_mon = bcd2dec(r[5] & 0x1f) - 1;
-    t.tm_year = bcd2dec(r[6]) + 100;  // years since 1900; PCF8563 is 20xx
-    time_t epoch = mktime(&t);
-    if (epoch > 0) {
-      struct timeval tv = {.tv_sec = epoch, .tv_usec = 0};
-      settimeofday(&tv, nullptr);
+  if (i2cReadN(PCF85063_ADDR, PCF85063_SECONDS, r, 7)) {
+    s_rtcPresent = true;
+    if (!(r[0] & 0x80)) {  // OS bit clear => oscillator ran, time is valid
+      struct tm t = {};
+      t.tm_sec = bcd2dec(r[0] & 0x7f);
+      t.tm_min = bcd2dec(r[1] & 0x7f);
+      t.tm_hour = bcd2dec(r[2] & 0x3f);
+      t.tm_mday = bcd2dec(r[3] & 0x3f);
+      t.tm_mon = bcd2dec(r[5] & 0x1f) - 1;
+      t.tm_year = bcd2dec(r[6]) + 100;  // years since 1900; RTC holds 20xx
+      time_t epoch = mktime(&t);        // TZ=UTC0 (set above) -> mktime == timegm
+      if (epoch > 0) {
+        struct timeval tv = {.tv_sec = epoch, .tv_usec = 0};
+        settimeofday(&tv, nullptr);
+      }
     }
   }
 }
+
+// Write the battery-backed RTC (UTC). UI-task only (I2C shared with kbd/gauge).
+static void rtcWrite(time_t epoch) {
+  if (!s_rtcPresent) return;
+  struct tm t;
+  gmtime_r(&epoch, &t);
+  uint8_t r[7] = {
+      dec2bcd(t.tm_sec),           // clears the OS bit (bit7) as a side effect
+      dec2bcd(t.tm_min),  dec2bcd(t.tm_hour), dec2bcd(t.tm_mday),
+      dec2bcd(t.tm_wday), dec2bcd(t.tm_mon + 1), dec2bcd((t.tm_year - 100) % 100)};
+  i2cWrite(PCF85063_ADDR, PCF85063_SECONDS, r, 7);
+}
+
+void powerSetTime(time_t epochUtc) {
+  struct timeval tv = {.tv_sec = epochUtc, .tv_usec = 0};
+  settimeofday(&tv, nullptr);  // system clock now (safe from any task)
+  s_rtcEpoch = epochUtc;       // queue the RTC chip write for the UI task
+  s_rtcPending = true;
+}
+
+void powerServiceRtc() {
+  if (!s_rtcPending) return;
+  s_rtcPending = false;
+  rtcWrite(s_rtcEpoch);
+}
+
+bool powerRtcPresent() { return s_rtcPresent; }
 
 Power powerRead() {
   Power p;

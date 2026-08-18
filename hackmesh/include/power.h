@@ -16,7 +16,15 @@ struct Power {
   bool present = false;  // gauge responded
 };
 
-void powerBegin();     // read PCF8563 -> settimeofday
+void powerBegin();     // read RTC (PCF85063) -> settimeofday (UTC); TZ=UTC0
 Power powerRead();     // read BQ27220
+
+// Time. The device clock is kept in UTC; timezone is a display concern (web).
+// powerSetTime() is safe from any task: it sets the system clock immediately
+// and QUEUES the battery-backed RTC chip write, which powerServiceRtc() flushes
+// on the UI task (I2C is shared with the keyboard/gauge there — no bus race).
+void powerSetTime(time_t epochUtc);
+void powerServiceRtc();  // call from the UI task; writes a queued RTC update
+bool powerRtcPresent();  // did the PCF85063 answer at boot?
 
 }  // namespace hm
