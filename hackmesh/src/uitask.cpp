@@ -9,6 +9,7 @@
 #include "config.h"
 #include "eink_log.h"
 #include "hm_log.h"
+#include "meshcrypto.h"
 #include "presets.h"
 #include "screen.h"
 
@@ -49,6 +50,49 @@ static void onBusEvent(const Frame &f) {
   xRingbufferSend(inRing, tmp, sizeof(WireHdr) + n, 0);
 }
 
+// Read a little-endian uint32 from a byte pointer.
+static uint32_t rd32(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+// Try to decode a Meshtastic TEXT_MESSAGE_APP from a raw LoRa packet using the
+// default channel key (AQ==). Header is 16 bytes: to,from,id (LE u32 each),
+// flags, channel, next_hop, relay_node; the rest is AES-CTR(id,from) over a Data
+// protobuf { portnum=1 varint, payload=2 bytes }. Returns text length, 0 if not
+// a decodable text message. Best-effort: a wrong key just yields non-text bytes.
+static size_t decodeText(const uint8_t *pkt, size_t len, char *out, size_t cap) {
+  if (len <= 16 || len > 256) return 0;
+  uint32_t from = rd32(pkt + 4), id = rd32(pkt + 8);
+  uint8_t dec[256];
+  size_t elen = len - 16;
+  meshCrypt(meshDefaultKey(), 16, id, from, pkt + 16, dec, elen);
+
+  uint32_t portnum = 0;
+  const uint8_t *text = nullptr;
+  size_t textlen = 0;
+  for (size_t i = 0; i < elen;) {
+    uint8_t tag = dec[i++], field = tag >> 3, wire = tag & 7;
+    if (wire == 0) {  // varint
+      uint32_t v = 0; int s = 0;
+      while (i < elen) { uint8_t b = dec[i++]; v |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; }
+      if (field == 1) portnum = v;
+    } else if (wire == 2) {  // length-delimited
+      uint32_t n = 0; int s = 0;
+      while (i < elen) { uint8_t b = dec[i++]; n |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; }
+      if (i + n > elen) return 0;  // corrupt / wrong key
+      if (field == 2) { text = dec + i; textlen = n; }
+      i += n;
+    } else if (wire == 5) i += 4;
+    else if (wire == 1) i += 8;
+    else return 0;
+  }
+  if (portnum != 1 /*TEXT_MESSAGE_APP*/ || !text || !textlen) return 0;
+  size_t n = textlen < cap - 1 ? textlen : cap - 1;
+  memcpy(out, text, n);
+  out[n] = 0;
+  return n;
+}
+
 static void uiTask(void *) {
 #ifdef HAS_SCREEN
   screenBegin();
@@ -78,8 +122,12 @@ static void uiTask(void *) {
           memcpy(line, payload, n);
           line[n] = 0;
         } else {
-          snprintf(line, sizeof(line), "%s %uB %ddBm", h->dir == Frame::TX ? "TX" : "RX",
-                   (unsigned)h->len, (int)h->rssi);
+          char msg[64];
+          const char *dir = h->dir == Frame::TX ? "TX" : "RX";
+          if (decodeText(payload, h->len, msg, sizeof(msg)))  // decoded text -> show it
+            snprintf(line, sizeof(line), "%s \"%s\" %ddBm", dir, msg, (int)h->rssi);
+          else
+            snprintf(line, sizeof(line), "%s %uB %ddBm", dir, (unsigned)h->len, (int)h->rssi);
         }
         (void)line;
 #ifdef HAS_SCREEN

@@ -19,6 +19,14 @@
 #include "presets.h"
 #include "radio.h"
 
+// Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
+// DejaVu arrows/ellipsis + a Noto Emoji subset. Set as the theme font so every
+// widget — and decoded message text — renders symbols and emoji instead of tofu.
+// hm_font.c is C, so declare with C linkage (not hm::hm_font).
+extern "C" {
+LV_FONT_DECLARE(hm_font);
+}
+
 namespace hm {
 
 #ifndef ROTARY_A
@@ -392,7 +400,12 @@ void screenBegin() {
   dispDrv.ver_res = H;
   dispDrv.flush_cb = flushCb;
   dispDrv.draw_buf = &drawBuf;
-  lv_disp_drv_register(&dispDrv);
+  lv_disp_t *disp = lv_disp_drv_register(&dispDrv);
+
+  // Re-init the default (dark) theme with our merged font so all widgets use it.
+  lv_theme_t *th = lv_theme_default_init(disp, lv_palette_main(LV_PALETTE_PURPLE),
+                                         lv_palette_main(LV_PALETTE_RED), true, &hm_font);
+  lv_disp_set_theme(disp, th);
 
   group = lv_group_create();
   static lv_indev_drv_t encDrv;
