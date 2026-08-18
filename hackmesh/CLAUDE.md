@@ -295,7 +295,10 @@ WS auto-reconnects with exponential backoff (1 s → 10 s cap, reset on open) �
 1 Hz storm at a rebooting ESP32-S3. Key-change re-decode snapshots byId first
 (correct by design, not rAF timing). See qrp docs/SHARP-EDGES.md.
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.
-- SD append-only capture sink (RF+LOG) + replay from SD (bus leg #4).
+- ~~SD append-only capture + replay (bus leg #4)~~ DONE (`sdcap.cpp`, Apps > SD
+  Capture) — untested on-bench (real card needed; shared-SPI SD write latency
+  under heavy RX is the risk). ~~RF backfill ring~~ DONE (`main.cpp`) — new web
+  clients get the last 128 RF frames from a PSRAM ring.
 - Point Node Blast at a stored channel/key by id instead of raw fields.
 - On-device (C) decrypt path using the key store (currently browser-side only).
 - Packet editing (per-bit / hex / protobuf editors) + craft/replay.
