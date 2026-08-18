@@ -28,7 +28,7 @@ EMOJI="0x2600-0x27BF,0x2B00-0x2BFF,0x1F300-0x1F5FF,0x1F600-0x1F64F,0x1F680-0x1F6
 npx --yes lv_font_conv@1.5.3 \
   --bpp 4 --size 16 --format lvgl --no-compress --no-prefilter \
   --force-fast-kern-format --lv-font-name hm_font -o "$OUT" \
-  --font "$LVGL_FONTS/Montserrat-Medium.ttf" -r '0x20-0x7F,0xB0,0x2022' \
+  --font "$LVGL_FONTS/Montserrat-Medium.ttf" -r '0x20-0x7F,0xB0,0x2022,0x0106,0x0107,0x010C,0x010D,0x0110,0x0111,0x0160,0x0161,0x017D,0x017E' \
   --font "$LVGL_FONTS/FontAwesome5-Solid+Brands+Regular.woff" -r "$SYMS" \
   --font NotoEmoji.ttf -r "$EMOJI"
 

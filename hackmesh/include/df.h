@@ -19,6 +19,8 @@ uint32_t dfAgeMs();     // ms since last heard (large if never / stale)
 uint32_t dfTarget();    // current target node id
 void dfSetHop(uint8_t h);
 uint8_t dfHop();
+void dfSetPeriod(uint32_t ms);  // probe interval in ms (default 1000)
+uint32_t dfPeriod();
 void dfSetProbe(bool on);  // active traceroute probes (default OFF; can crash buggy nodes)
 bool dfProbe();
 void dfSetSource(uint32_t n);  // spoofed source id for probes (pick a real node)

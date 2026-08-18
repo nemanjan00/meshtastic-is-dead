@@ -29,6 +29,7 @@ static uint32_t s_last = 0;
 static uint8_t s_hop = 1;   // 1 = direct only; bump if the target won't reply
 static bool s_probe = true;   // ON by default (can crash buggy 2.7.x nodes that
                               // watchdog when replying to an unknown source id)
+static uint32_t s_period = 1000;  // probe interval (ms), adjustable in the DF view
 
 static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -62,6 +63,8 @@ uint32_t dfAgeMs() { return s_seen ? millis() - s_seen : 0xFFFFFFFFu; }
 uint32_t dfTarget() { return s_target; }
 void dfSetHop(uint8_t h) { s_hop = h ? h : 1; }
 uint8_t dfHop() { return s_hop; }
+void dfSetPeriod(uint32_t ms) { s_period = ms < 200 ? 200 : ms; }
+uint32_t dfPeriod() { return s_period; }
 
 // A 1-hop traceroute request to the target, byte-for-byte like a real one:
 // Data{ portnum=TRACEROUTE_APP=70, want_response=true, dest=target(fixed32),
@@ -112,7 +115,7 @@ void dfSetSource(uint32_t n) { s_from = n ? n : DF_FROM; }
 void dfTick() {
   if (!s_active || !s_probe) return;  // passive unless the probe is explicitly on
   uint32_t now = millis();
-  if (now - s_last >= 5000) {
+  if (now - s_last >= s_period) {
     s_last = now;
     txTraceroute();
   }

@@ -77,10 +77,29 @@ static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 // obvious. Added per-widget with LV_STATE_FOCUSED, so LVGL shows it only while
 // focused and frees it with the object (no dangling on page delete). Init'd in
 // screenBegin() once LVGL is up.
-static lv_style_t s_focusStyle;
+static lv_style_t s_focusStyle;      // clickable widgets: bold green border + fill
+static lv_style_t s_focusTextStyle;  // read-only rows: just green text (a scroll cursor)
 static void focusable(lv_obj_t *o) {
   lv_group_add_obj( group, o);  // spacing keeps the bulk sed off this one line
-  lv_obj_add_style(o, &s_focusStyle, LV_STATE_FOCUSED);
+  lv_obj_remove_style(o, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(o, &s_focusStyle, LV_STATE_FOCUSED);  // remove-then-add = idempotent
+}
+// A read-only row that's still a focus STOP (so the wheel can scroll long text)
+// but is NOT clickable and doesn't look like a button — subtle green-text cursor.
+static void focusStop(lv_obj_t *o) {
+  lv_group_add_obj( group, o);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_style(o, &s_focusTextStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(o, &s_focusTextStyle, LV_STATE_FOCUSED);
+}
+// Focus memory: each menu remembers which item was last opened, so pressing Back
+// re-selects it instead of snapping to the top. Set by child openers, read by the
+// parent opener via focusIdx().
+static int s_rootFocus = 0, s_appsFocus = 0, s_meshFocus = 0, s_netFocus = 0;
+static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
+  int n = (int)lv_obj_get_child_cnt(page);
+  if (i < 0 || i >= n) i = 0;
+  if (n) lv_group_focus_obj(lv_obj_get_child(page, i));
 }
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
@@ -323,7 +342,8 @@ static void showMenu() {
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   uint32_t n = lv_obj_get_child_cnt(menuList);
   for (uint32_t i = 0; i < n; i++) focusable(lv_obj_get_child(menuList, i));
-  if (n) lv_group_focus_obj(lv_obj_get_child(menuList, 0));
+  int ri = (s_rootFocus >= 0 && s_rootFocus < (int)n) ? s_rootFocus : 0;  // re-select last item
+  if (n) lv_group_focus_obj(lv_obj_get_child(menuList, ri));
 }
 static void onBack(lv_event_t *) { showMenu(); }
 static lv_obj_t *newPage() {
@@ -420,6 +440,7 @@ static void meshBackCb(lv_event_t *) { openMesh(nullptr); }
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
+  s_rootFocus = 0;
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -437,6 +458,7 @@ static void applyRadioCb(lv_event_t *) {
   showMenu();
 }
 static void openRadio(lv_event_t *) {
+  s_rootFocus = 1;
   page = newPage();
   fieldLabel(page, "region");
   ddRegion = lv_dropdown_create(page);
@@ -475,6 +497,7 @@ static void ssidPickCb(lv_event_t *) {
 }
 static void netBackCb(lv_event_t *) { openNetworking(nullptr); }
 static void openNetStatus(lv_event_t *) {
+  s_netFocus = 0;
   page = newPage();
   char l[64];
   bool sta = WiFi.status() == WL_CONNECTED;
@@ -492,6 +515,7 @@ static void openNetStatus(lv_event_t *) {
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 static void openWifi(lv_event_t *) {
+  s_netFocus = 1;
   page = newPage();
   hackmesh_WifiConfig w;
   wifiGet(&w);
@@ -528,11 +552,12 @@ static void openWifi(lv_event_t *) {
 }
 // Networking submenu — mirrors the web: network status + WiFi config.
 static void openNetworking(lv_event_t *) {
+  s_rootFocus = 2;  // "Networking" in the root menu
   page = newPage();
   addBtn(page, "Network status", openNetStatus);
   addBtn(page, "WiFi config", openWifi);
   addBtn(page, "Back", onBack);
-  lv_group_focus_obj(lv_obj_get_child(page, 0));
+  focusIdx(s_netFocus);
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
   fieldLabel(parent, label);
@@ -589,6 +614,7 @@ static void blChanPickCb(lv_event_t *) {
   lv_textarea_set_text(taBlKey, b64);
 }
 static void openBlast(lv_event_t *) {
+  s_appsFocus = 0;
   page = newPage();
   channelsGet(&g_chans);  // for the channel picker below
   keysGet(&g_keys);
@@ -658,6 +684,7 @@ static void keyRowCb(lv_event_t *e) {
 }
 static void addKeyCb(lv_event_t *) { editKey(-1); }
 static void openKeys(lv_event_t *) {
+  s_meshFocus = 1;
   keysGet(&g_keys);
   page = newPage();
   for (int i = 0; i < (int)g_keys.keys_count; i++) {
@@ -723,6 +750,7 @@ static void chRowCb(lv_event_t *e) {
 }
 static void addChCb(lv_event_t *) { editChannel(-1); }
 static void openChannels(lv_event_t *) {
+  s_meshFocus = 0;
   channelsGet(&g_chans);
   page = newPage();
   for (int i = 0; i < (int)g_chans.channels_count; i++) {
@@ -745,6 +773,7 @@ static void fmtLocalTime(char *out, size_t cap) {
   strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
 }
 static void openTime(lv_event_t *) {
+  s_rootFocus = 4;
   page = newPage();
   char l[64];
   fieldLabel(page, "local time");
@@ -767,6 +796,7 @@ static void openBingo(lv_event_t *);
 static void bingoToggleCb(lv_event_t *) { s_bingoOn = !s_bingoOn; bingoSave(); openBingo(nullptr); }
 static void bingoApplyCb(lv_event_t *) { s_bingoThresh = atoi(lv_textarea_get_text(taBingoT)); bingoSave(); showMenu(); }
 static void openBingo(lv_event_t *) {
+  s_appsFocus = 2;
   page = newPage();
   addBtn(page, s_bingoOn ? "BINGO: ON" : "BINGO: OFF", bingoToggleCb);
   char v[8];
@@ -803,6 +833,18 @@ static void openDFView() {
     snprintf(hh, sizeof(hh), "hop limit: %u", dfHop());
     lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
   });
+  char iv[28];
+  snprintf(iv, sizeof(iv), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
+           (unsigned)((dfPeriod() % 1000) / 100));
+  addBtn(page, iv, [](lv_event_t *e) {
+    uint32_t p = dfPeriod();
+    p = p >= 10000 ? 500 : p >= 5000 ? 10000 : p >= 2000 ? 5000 : p >= 1000 ? 2000 : 1000;
+    dfSetPeriod(p);
+    char ii[28];
+    snprintf(ii, sizeof(ii), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
+             (unsigned)((dfPeriod() % 1000) / 100));
+    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), ii);
+  });
   addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); openDF(nullptr); });
   addBtn(page, "Back", [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
   lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 2));  // Stop
@@ -817,6 +859,7 @@ static void dfStartCb(lv_event_t *) {
   if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
 }
 static void openDF(lv_event_t *) {
+  s_appsFocus = 1;
   page = newPage();
   dfN = nodeDbCount();
   if (dfN > 32) dfN = 32;
@@ -855,23 +898,43 @@ static void openDF(lv_event_t *) {
 }
 
 static void openApps(lv_event_t *) {
+  s_rootFocus = 5;  // "Apps" in the root menu
   page = newPage();
   addBtn(page, "Node Blast", openBlast);
   addBtn(page, "Direction Find", openDF);
   addBtn(page, "BINGO", openBingo);
   addBtn(page, "Back", onBack);
-  lv_group_focus_obj(lv_obj_get_child(page, 0));
+  focusIdx(s_appsFocus);
+}
+static void openNodeDb(lv_event_t *) {
+  s_meshFocus = 2;  // "Node DB" in the Meshtastic submenu
+  page = newPage();
+  int n = nodeDbCount();
+  if (!n) fieldLabel(page, "(no nodes heard yet)");
+  char nm[40], l[72];
+  for (int i = 0; i < n; i++) {
+    uint32_t num = 0;
+    uint8_t ch = 0;
+    nodeDbAt(i, &num, nm, sizeof(nm), &ch);
+    snprintf(l, sizeof(l), "%s  !%08x  ch:%02x", nm, (unsigned)num, ch);
+    infoRow(page, l);  // read-only, scrollable
+  }
+  addBtn(page, "Back", meshBackCb);
+  focusIdx(0);
 }
 static void openMesh(lv_event_t *) {
+  s_rootFocus = 3;  // "Meshtastic" in the root menu
   page = newPage();
   addBtn(page, "Channels", openChannels);
   addBtn(page, "Keys", openKeys);
+  addBtn(page, "Node DB", openNodeDb);
   addBtn(page, "Back", onBack);
-  lv_group_focus_obj(lv_obj_get_child(page, 0));
+  focusIdx(s_meshFocus);
 }
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
 static void openSystem(lv_event_t *) {
+  s_rootFocus = 6;
   page = newPage();
   char l[64];
   snprintf(l, sizeof(l), "heap: %u / %u KB free", (unsigned)(ESP.getFreeHeap() / 1024),
@@ -949,6 +1012,10 @@ void screenBegin() {
   lv_style_set_bg_color(&s_focusStyle, lv_color_hex(0x1e3a24));
   lv_style_set_bg_opa(&s_focusStyle, LV_OPA_COVER);
   lv_style_set_outline_width(&s_focusStyle, 0);  // kill the theme's default focus outline
+  // Read-only rows: a subtle green-text cursor (no border/fill — not a button).
+  lv_style_init(&s_focusTextStyle);
+  lv_style_set_text_color(&s_focusTextStyle, lv_color_hex(0x50fa7b));
+  lv_style_set_outline_width(&s_focusTextStyle, 0);
   static lv_indev_drv_t encDrv;
   lv_indev_drv_init(&encDrv);
   encDrv.type = LV_INDEV_TYPE_ENCODER;
@@ -983,13 +1050,15 @@ void screenBegin() {
   menuList = lv_list_create(scr);
   lv_obj_set_size(menuList, W - 8, H - 24);
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
-  struct { const char *t; lv_event_cb_t cb; } items[] = {
-      {"Log", openLog}, {"Radio", openRadio}, {"Networking", openNetworking},
-      {"Meshtastic", openMesh}, {"GPS/Time", openTime}, {"Apps", openApps},
-      {"System", openSystem},
+  // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
+  struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
+      {"\U0001F4CB", "Log", openLog},        {"\U0001F4E1", "Radio", openRadio},
+      {"\U0001F4F6", "Networking", openNetworking}, {"\U0001F310", "Meshtastic", openMesh},
+      {"\U0001F4CD", "GPS/Time", openTime},  {"\U0001F3AE", "Apps", openApps},
+      {"\U0001F527", "System", openSystem},
   };
   for (auto &it : items)
-    lv_obj_add_event_cb(lv_list_add_btn(menuList, NULL, it.t), it.cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(lv_list_add_btn(menuList, it.ic, it.t), it.cb, LV_EVENT_CLICKED, NULL);
 
   // persistent log view: Back button + the scrolling RF/LOG list (screenPush).
   logPage = lv_obj_create(scr);
@@ -1034,7 +1103,7 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   lv_obj_set_width(l, LV_PCT(100));
   lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   lv_label_set_text(l, txt);
-  focusable(l);  // focus stop so the wheel can scroll a read-only page
+  focusStop(l);  // focus stop so the wheel can scroll a read-only page; not clickable
   return l;
 }
 static void pktBackCb(lv_event_t *) { openLog(nullptr); }
