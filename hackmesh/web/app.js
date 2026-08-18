@@ -371,6 +371,13 @@ if (typeof location !== "undefined") connect(); // browser only; headless tests 
 // --- sidebar: filtered + scroll-virtualized packet list ----------------------
 const vp = state({ top: 0, h: 400 });
 const sideW = state({ w: parseInt(localStorage.getItem("hm-sidew"), 10) || 360 }); // resizable
+// Togglable packet-list columns (persisted). Hidden via a reactive class so it
+// works without re-rendering the virtualized rows.
+const COLS = ["ts", "dir", "node", "type", "rssi"];
+const loadCols = () => { const d = { ts: true, dir: true, node: true, type: true, rssi: true }; try { return { ...d, ...(JSON.parse(localStorage.getItem("hm-cols")) || {}) }; } catch { return d; } };
+const cols = state(loadCols());
+const saveCols = () => { try { localStorage.setItem("hm-cols", JSON.stringify(cols)); } catch { /* quota */ } };
+const colHid = (k) => (cols[k] ? "" : " hidden");
 // Drag handle between sidebar and main; persists the width.
 function resizer() {
   return el("div", {
@@ -378,7 +385,7 @@ function resizer() {
     onmousedown: (e) => {
       e.preventDefault();
       const startX = e.clientX, startW = sideW.w;
-      const move = (ev) => (sideW.w = Math.max(220, Math.min(760, startW + (ev.clientX - startX))));
+      const move = (ev) => (sideW.w = Math.max(180, Math.min(window.innerWidth - 160, startW + (ev.clientX - startX))));
       const up = () => {
         document.removeEventListener("mousemove", move);
         document.removeEventListener("mouseup", up);
@@ -400,14 +407,14 @@ function packetRow(p) {
       onclick: () => (ui.selectedId = p.id),
     },
     [
-      el("span", { class: "pk-ts" }, p.at ? new Date(p.at).toLocaleTimeString() : ""),
-      el("span", { class: "pk-dir dir-" + (DIR[p.direction] || "x") }, DIR[p.direction] || "?"),
-      el("span", { class: "pk-node" }, () => (p.hdr.ok ? nodeLabel(p.hdr.from) : "?")),
-      el("span", { class: "pk-type" }, () => {
+      el("span", { class: () => "pk-ts" + colHid("ts") }, p.at ? new Date(p.at).toLocaleTimeString() : ""),
+      el("span", { class: () => "pk-dir dir-" + (DIR[p.direction] || "x") + colHid("dir") }, DIR[p.direction] || "?"),
+      el("span", { class: () => "pk-node" + colHid("node") }, () => (p.hdr.ok ? nodeLabel(p.hdr.from) : "?")),
+      el("span", { class: () => "pk-type" + colHid("type") }, () => {
         const pn = portnumOf(p);
         return pn ? pn.replace("_APP", "") : dec[p.id] ? "enc" : "…";
       }),
-      el("span", { class: "pk-rssi" }, p.rssi + "dBm"),
+      el("span", { class: () => "pk-rssi" + colHid("rssi") }, p.rssi + "dBm"),
     ]
   );
 }
@@ -416,6 +423,8 @@ function sidebar() {
   return el("div", { class: "sidebar", style: () => "width:" + sideW.w + "px" }, [
     el("div", { class: "pane-head" }, [
       el("span", {}, () => `pkts ${view.list.length}/${ui.packets.length}`),
+      el("span", { class: "coltoggle" }, COLS.map((k) =>
+        el("button", { class: () => "btn xs" + (cols[k] ? " on" : ""), onclick: () => { cols[k] = !cols[k]; saveCols(); } }, k))),
       el("button", { class: "btn", onclick: openImportModal }, "import"),
     ]),
     el("div", { class: "filterbar" }, [
