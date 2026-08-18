@@ -198,8 +198,8 @@ static const unsigned char kbMap[31][3] = {
     {'d', 'D', '+'},  {'f', 'F', '-'},  {'g', 'G', '='},  {'h', 'H', ':'},
     {'j', 'J', '\''}, {'k', 'K', '"'},  {'l', 'L', '@'},  {0x0d, 0, 0x09},
     {0, 0, 0},        {'z', 'Z', '_'},  {'x', 'X', '$'},  {'c', 'C', ';'},
-    {'v', 'V', '?'},  {'b', 'B', 0xAC},  {'n', 'N', ','},  {'m', 'M', '.'},  // SYM+b = kbd backlight (0xAC)
-    {0, 0, 0},        {0x08, 0, 0x1b},  {' ', 0, '!'}};  // SYM+space = '!' (moved off b)
+    {'v', 'V', '?'},  {'b', 'B', '!'},  {'n', 'N', ','},  {'m', 'M', '.'},
+    {0, 0, 0},        {0x08, 0, 0x1b},  {' ', 0, 0xAB}};
 #define KB_SYM_IDX 20
 #define KB_SHIFT_IDX 28
 #define MOD_SHIFT 0x01
@@ -251,8 +251,7 @@ static uint32_t translateKey(unsigned char val, bool typing) {
     case 0x09: return LV_KEY_NEXT;                          // TAB
     case 0x08: return typing ? LV_KEY_BACKSPACE : LV_KEY_ESC;
     case 0x1b: return LV_KEY_ESC;
-    case 0xAB: toggleBacklight(); return 0;    // screen brightness
-    case 0xAC: toggleKbBacklight(); return 0;  // keyboard LED (SYM+b)
+    case 0xAB: toggleBacklight(); return 0;    // screen brightness (SYM+space)
     default:
       if (val < 0x20 || val >= 0x7f) return 0;
       if (typing) return val;  // insert the character
@@ -268,7 +267,8 @@ static uint32_t translateKey(unsigned char val, bool typing) {
 
 static uint32_t kbKey = 0;
 static bool kbPressed = false;
-static uint8_t kbMod = 0;  // sticky one-shot: SHIFT / SYM bits
+static uint8_t kbMod = 0;   // latched modifier layer: SHIFT / SYM
+static bool symDown = false, symChorded = false;  // yellow hold-chord vs tap-latch
 static bool backReq = false;  // Backspace pressed outside a text field -> menu
 static void updateModLbl() {  // reflect the latched keyboard modifier in the top bar
   if (!modLbl) return;
@@ -281,8 +281,10 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     uint8_t idx = (ev & 0x7F) - 1;  // key number -> keymap index
     if (down) {
       if (idx == KB_SYM_IDX) {
-        kbMod = (kbMod == MOD_SYM) ? 0 : MOD_SYM;  // LATCH (mutually exclusive), like stock
-        updateModLbl();
+        // Defer: a TAP (press+release, no key between) latches symbol mode; a HOLD
+        // (yellow held while another key is pressed) is a chord (stock behaviour).
+        symDown = true;
+        symChorded = false;
         kbKey = 0;
         kbPressed = false;
       } else if (idx == KB_SHIFT_IDX) {
@@ -290,10 +292,21 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
         updateModLbl();
         kbKey = 0;
         kbPressed = false;
+      } else if (symDown) {  // yellow HELD + this key = a chord
+        symChorded = true;
+        if (idx == 25) {  // yellow + b = keyboard LED backlight (stock)
+          toggleKbBacklight();
+          kbKey = 0;
+          kbPressed = false;
+        } else {  // yellow held acts as a momentary symbol layer for other keys
+          unsigned char val = idx < 31 ? kbMap[idx][2] : 0;
+          lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
+          bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
+          kbKey = translateKey(val, typing);
+          kbPressed = kbKey != 0;
+        }
       } else {
-        unsigned char val = idx < 31 ? kbMap[idx][kbMod % 3] : 0;
-        // latching: the modifier stays active until its key is pressed again
-        // (stock behaviour) — the top-bar indicator shows sym/CAP so it's clear.
+        unsigned char val = idx < 31 ? kbMap[idx][kbMod % 3] : 0;  // latched layer
         lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
         bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
         if (!typing && val == 0x08) {  // Backspace outside a text field = back to menu
@@ -306,6 +319,13 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
         }
       }
     } else {
+      if (idx == KB_SYM_IDX) {
+        symDown = false;
+        if (!symChorded) {  // a clean TAP -> latch/unlatch symbol mode
+          kbMod = (kbMod == MOD_SYM) ? 0 : MOD_SYM;
+          updateModLbl();
+        }
+      }
       kbPressed = false;  // key released
     }
   }
@@ -1018,7 +1038,6 @@ static void openSystem(lv_event_t *) {
     snprintf(l, sizeof(l), "%s  %dC", pw.charging ? "charging" : "discharging", pw.tempC);
     infoRow(page, l);
   }
-  addBtn(page, "Screen light", [](lv_event_t *) { toggleBacklight(); });
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
