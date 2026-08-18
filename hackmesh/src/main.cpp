@@ -213,17 +213,6 @@ static size_t encodeWifiStatusEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
-// Display timezone offset (minutes) — persisted; the device clock stays UTC.
-static int32_t g_tzOffsetMin = 0;
-static void tzLoad() {
-  Preferences p;
-  if (p.begin("hm-tz", true)) { g_tzOffsetMin = p.getInt("tz", 0); p.end(); }
-}
-static void tzSave() {
-  Preferences p;
-  if (p.begin("hm-tz", false)) { p.putInt("tz", g_tzOffsetMin); p.end(); }
-}
-
 static size_t encodeGpsRtcEnvelope(uint8_t *buf, size_t cap) {
   hackmesh_Envelope env = hackmesh_Envelope_init_zero;
   env.which_msg = hackmesh_Envelope_gps_rtc_tag;
@@ -239,7 +228,7 @@ static size_t encodeGpsRtcEnvelope(uint8_t *buf, size_t cap) {
   g.gps_time_valid = fx.timeValid;
   g.rtc_present = powerRtcPresent();
   g.epoch = (uint32_t)time(nullptr);
-  g.tz_offset_min = g_tzOffsetMin;
+  g.tz_offset_min = powerTzMin();
   pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
@@ -348,7 +337,7 @@ static void drainCommands() {
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
         if (pb_decode(&is, hackmesh_SetTime_fields, &st)) {
           if (st.set_clock) powerSetTime((time_t)st.epoch);  // system clock + queued RTC write
-          if (st.set_tz) { g_tzOffsetMin = st.tz_offset_min; tzSave(); }
+          if (st.set_tz) powerSetTzMin(st.tz_offset_min);
           broadcast(encodeGpsRtcEnvelope);
         }
         break;
@@ -375,8 +364,7 @@ void setup() {
   spiLock();         // create the shared-SPI mutex before the ui task starts
   controlBegin();    // RPC queue
   storeBegin();      // key + channel store (NVS; survives app reflash)
-  tzLoad();          // display timezone offset (NVS)
-  powerBegin();      // RTC -> system time (real log timestamps) + battery
+  powerBegin();      // RTC -> system time (real log timestamps) + battery + tz
   gpsBegin();        // GPS for wardriving geotags
   logf("hackmesh booting — meshtastic multitool");
 

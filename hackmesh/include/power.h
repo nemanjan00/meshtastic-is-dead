@@ -27,4 +27,7 @@ void powerSetTime(time_t epochUtc);
 void powerServiceRtc();  // call from the UI task; writes a queued RTC update
 bool powerRtcPresent();  // did the PCF85063 answer at boot?
 
+int32_t powerTzMin();          // display timezone offset (minutes), persisted (NVS)
+void powerSetTzMin(int32_t m);
+
 }  // namespace hm

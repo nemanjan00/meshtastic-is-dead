@@ -1,5 +1,6 @@
 #include "power.h"
 
+#include <Preferences.h>
 #include <Wire.h>
 #include <sys/time.h>
 #include <time.h>
@@ -16,6 +17,14 @@ namespace hm {
 static bool s_rtcPresent = false;
 static volatile bool s_rtcPending = false;
 static volatile time_t s_rtcEpoch = 0;
+static int32_t s_tzMin = 0;
+
+int32_t powerTzMin() { return s_tzMin; }
+void powerSetTzMin(int32_t m) {
+  s_tzMin = m;
+  Preferences p;
+  if (p.begin("hm-tz", false)) { p.putInt("tz", m); p.end(); }
+}
 
 static uint8_t bcd2dec(uint8_t b) { return (b >> 4) * 10 + (b & 0x0f); }
 static uint8_t dec2bcd(uint8_t d) { return ((d / 10) << 4) | (d % 10); }
@@ -46,6 +55,8 @@ void powerBegin() {
   Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
   setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
   tzset();
+  Preferences pr;
+  if (pr.begin("hm-tz", true)) { s_tzMin = pr.getInt("tz", 0); pr.end(); }
   uint8_t r[7];
   if (i2cReadN(PCF85063_ADDR, PCF85063_SECONDS, r, 7)) {
     s_rtcPresent = true;

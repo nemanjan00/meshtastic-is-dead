@@ -7,12 +7,14 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <lvgl.h>
+#include <time.h>
 
 #include <pb_encode.h>
 
 #include "channels.h"
 #include "config.h"
 #include "control.h"
+#include "gps.h"
 #include "hackmesh.pb.h"
 #include "hwlock.h"
 #include "lgfx_pager.h"
@@ -61,6 +63,7 @@ static bool scanPending = false;      // async WiFi.scanNetworks() in flight
 static bool logActive = false;        // log page shown -> log lines are nav targets
 static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
+static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -281,6 +284,7 @@ static void killPage() {
   scanPending = false;
   logActive = false;
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
+  timeLbl = nullptr;
   lv_group_remove_all_objs(group);
   if (page) { lv_obj_del_async(page); page = nullptr; }
 }
@@ -669,6 +673,30 @@ static void openChannels(lv_event_t *) {
   addBtn(page, "Back", onBack);
 }
 
+static void fmtLocalTime(char *out, size_t cap) {
+  time_t local = time(nullptr) + powerTzMin() * 60;  // device clock is UTC
+  struct tm t;
+  gmtime_r(&local, &t);
+  strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
+}
+static void openTime(lv_event_t *) {
+  page = newPage();
+  char l[64];
+  fieldLabel(page, "local time");
+  fmtLocalTime(l, sizeof(l));
+  timeLbl = infoRow(page, l);  // ticked live in screenService()
+  GpsFix fx = gpsFix();
+  snprintf(l, sizeof(l), "GPS: %s   sats %u", fx.valid ? "fix" : "no fix", (unsigned)fx.sats);
+  infoRow(page, l);
+  if (fx.valid) {
+    snprintf(l, sizeof(l), "%.5f, %.5f", fx.lat, fx.lon);
+    infoRow(page, l);
+  }
+  snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
+  infoRow(page, l);
+  addBtn(page, "Back", onBack);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
+}
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
 static void openSystem(lv_event_t *) {
@@ -769,7 +797,7 @@ void screenBegin() {
   struct { const char *t; lv_event_cb_t cb; } items[] = {
       {"Log", openLog}, {"Radio", openRadio}, {"WiFi", openWifi},
       {"Channels", openChannels}, {"Keys", openKeys},
-      {"Node Blast", openBlast}, {"System", openSystem},
+      {"GPS/Time", openTime}, {"Node Blast", openBlast}, {"System", openSystem},
   };
   for (auto &it : items)
     lv_obj_add_event_cb(lv_list_add_btn(menuList, NULL, it.t), it.cb, LV_EVENT_CLICKED, NULL);
@@ -918,6 +946,13 @@ void screenService() {
     updateBattery();
   }
   powerServiceRtc();  // flush a queued RTC chip write on this (I2C-owning) task
+  static uint32_t lastTime = 0;
+  if (timeLbl && now - lastTime >= 1000) {  // tick the GPS/Time page clock
+    lastTime = now;
+    char l[64];
+    fmtLocalTime(l, sizeof(l));
+    lv_label_set_text(timeLbl, l);
+  }
   static uint32_t lastBlast = 0;
   if (blastStatus && now - lastBlast >= 400) {  // live attack-running indicator
     lastBlast = now;
