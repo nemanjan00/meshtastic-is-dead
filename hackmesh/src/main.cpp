@@ -28,6 +28,7 @@
 #include "gps.h"
 #include "hackmesh.pb.h"
 #include "hm_log.h"
+#include "nodedb.h"
 #include "power.h"
 #include "presets.h"
 #include "radio.h"
@@ -233,16 +234,25 @@ static size_t encodeGpsRtcEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
+static size_t encodeNodeDbEnvelope(uint8_t *buf, size_t cap) {
+  hackmesh_Envelope env = hackmesh_Envelope_init_zero;
+  env.which_msg = hackmesh_Envelope_node_db_tag;
+  nodeDbFill(&env.msg.node_db);
+  pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+  return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
+}
+
 using EnvEncoder = size_t (*)(uint8_t *, size_t);
 
 // The device's mutable state, in the order a fresh client should receive it.
 static EnvEncoder const kStateEncoders[] = {
     encodeConfigEnvelope, encodeChannelsEnvelope, encodeKeysEnvelope,
     encodeWifiEnvelope, encodeWifiStatusEnvelope, encodeGpsRtcEnvelope,
+    encodeNodeDbEnvelope,
 };
 
 static void broadcast(EnvEncoder enc) {
-  uint8_t buf[768];  // sized for the largest envelope (16 keys)
+  uint8_t buf[2048];  // sized for the largest envelope (32-node NodeDb ~1.7 KB)
   size_t n = enc(buf, sizeof(buf));
   if (n) ws.binaryAll(buf, n);
 }
@@ -251,7 +261,7 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
                       AwsEventType type, void *, uint8_t *, size_t) {
   if (type == WS_EVT_CONNECT) {
     logf("ws client %u connected", client->id());
-    uint8_t buf[768];
+    uint8_t buf[2048];  // largest envelope: 32-node NodeDb (~1.7 KB)
     for (EnvEncoder enc : kStateEncoders) {  // sync full state to the new client
       size_t n = enc(buf, sizeof(buf));
       if (n) client->binary(buf, n);
@@ -378,6 +388,7 @@ void setup() {
   // Other bus legs.
   serialBus.begin(bus);  // serial leg (frames RF only; logs go via Serial.println)
   radioBegin();          // radio: RX->bus, TX-from-bus verbatim
+  nodeDbBegin(bus);      // decode NodeInfo -> id->name registry (RAM, bounded)
   uiBegin(bus);          // on-screen UI leg (IN ring + task)
 
   // Dashboard.
@@ -522,4 +533,5 @@ void loop() {
   tools.tickAll();
   wifiStatusTick();  // periodic RSSI refresh (esp_wifi read on the loop task)
   gpsRtcTick();      // periodic GPS/RTC status push
+  if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
 }

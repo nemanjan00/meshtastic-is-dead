@@ -340,6 +340,11 @@ function connect() {
         store.keys = (env.keys.keys || []).map((k) => ({ id: k.id, name: k.name || "", psk: k.psk || new Uint8Array(0) }));
       } else if (env.channels) {
         store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
+      } else if (env.node_db) {
+        (env.node_db.nodes || []).forEach((n) => {
+          nodes[n.num >>> 0] = { long: n.long_name || "", short: n.short_name || "" };
+        });
+        saveNodes();  // merge device registry into the persisted map
       } else if (env.gps_rtc) {
         const g = env.gps_rtc;
         gps.present = !!g.gps_present; gps.fix = !!g.gps_fix;

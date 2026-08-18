@@ -23,3 +23,6 @@ hackmesh.WifiStatus.sta_ip max_size:16
 hackmesh.WifiStatus.ap_ip max_size:16
 hackmesh.WifiStatus.gateway max_size:16
 hackmesh.WifiStatus.dns max_size:16
+hackmesh.NodeInfo.long_name max_size:40
+hackmesh.NodeInfo.short_name max_size:8
+hackmesh.NodeDb.nodes max_count:32

@@ -159,6 +159,17 @@ message SetTime {
   bool set_tz = 4;           // apply tz_offset_min
 }
 
+// Node registry — id -> names, decoded from NodeInfo (NODEINFO_APP) frames.
+// RAM-only + bounded on the device; synced to clients on connect + on change.
+message NodeInfo {
+  uint32 num = 1;
+  string long_name = 2;
+  string short_name = 3;
+}
+message NodeDb {
+  repeated NodeInfo nodes = 1;
+}
+
 // WebSocket transport — every message is a typed Envelope (the "packet type on
 // socket"). No untyped text frames, no JSON. Dispatch on the oneof tag.
 message Envelope {
@@ -171,5 +182,6 @@ message Envelope {
     WifiConfig wifi = 6;
     WifiStatus wifi_status = 7;
     GpsRtc gps_rtc = 8;
+    NodeDb node_db = 9;
   }
 }
