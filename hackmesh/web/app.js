@@ -799,22 +799,9 @@ function channelsSection() {
   ]);
 }
 
-function settingsTab() {
+function networkingTab() {
   const modes = [["0", "AP only"], ["2", "AP + join network"], ["1", "join only"]];
   return el("div", { class: "settings" }, [
-    el("div", { class: "section-title" }, "RADIO"),
-    el("div", { class: "keyrow" }, [
-      el("span", { class: "keylbl" }, "region"),
-      el("select", { class: "keyin", value: () => String(ui.region ?? 0), onchange: (e) => (ui.region = +e.target.value) },
-        REGIONS.map((n, i) => el("option", { value: String(i) }, n))),
-    ]),
-    el("div", { class: "keyrow" }, [
-      el("span", { class: "keylbl" }, "preset"),
-      el("select", { class: "keyin", value: () => String(ui.modem ?? 0), onchange: (e) => (ui.modem = +e.target.value) },
-        MODEMS.map((n, i) => el("option", { value: String(i) }, n))),
-    ]),
-    el("button", { class: "btn", onclick: saveRadio }, "apply radio"),
-
     el("div", { class: "section-title" }, "NETWORK STATUS"),
     el("div", {}, () => statusGrid()),
 
@@ -843,6 +830,23 @@ function settingsTab() {
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join pass"), el("input", { class: "keyin", type: "password", maxlength: "63", spellcheck: "false", bind: [net, "sta_pass"] })]),
     el("button", { class: "btn", onclick: saveWifi }, () => (net.saved ? "saved ✓ (applying…)" : "save & apply")),
     el("p", { class: "todo" }, "// STA-join failure falls back to AP — you won't get locked out"),
+  ]);
+}
+
+function settingsTab() {
+  return el("div", { class: "settings" }, [
+    el("div", { class: "section-title" }, "RADIO"),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "region"),
+      el("select", { class: "keyin", value: () => String(ui.region ?? 0), onchange: (e) => (ui.region = +e.target.value) },
+        REGIONS.map((n, i) => el("option", { value: String(i) }, n))),
+    ]),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "preset"),
+      el("select", { class: "keyin", value: () => String(ui.modem ?? 0), onchange: (e) => (ui.modem = +e.target.value) },
+        MODEMS.map((n, i) => el("option", { value: String(i) }, n))),
+    ]),
+    el("button", { class: "btn", onclick: saveRadio }, "apply radio"),
 
     el("div", { class: "section-title" }, "KEYS"),
     keysSection(),
@@ -911,6 +915,7 @@ const TOOLS = [nodeBlastTool];
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },
   ...Object.fromEntries(TOOLS.map((t) => [t.id, { label: t.label, view: t.view }])),
+  networking: { label: "networking", view: networkingTab },
   settings: { label: "settings", view: settingsTab },
   gps: { label: "gps & rtc", view: gpsRtcTab },
   log: { label: "log", view: logTab },
