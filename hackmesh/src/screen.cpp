@@ -70,8 +70,18 @@ static lv_obj_t *dfRssiLbl = nullptr, *dfBar = nullptr;  // live DF readout
 static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
 static lv_obj_t *taBingoT = nullptr;
 static uint32_t bingoUntil = 0;
-static bool s_bingoOn = true;
+static bool s_bingoOn = false;  // off by default
 static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
+
+// Bright-green focus highlight (outline + glow) so the selected widget is
+// obvious. Added per-widget with LV_STATE_FOCUSED, so LVGL shows it only while
+// focused and frees it with the object (no dangling on page delete). Init'd in
+// screenBegin() once LVGL is up.
+static lv_style_t s_focusStyle;
+static void focusable(lv_obj_t *o) {
+  lv_group_add_obj( group, o);  // spacing keeps the bulk sed off this one line
+  lv_obj_add_style(o, &s_focusStyle, LV_STATE_FOCUSED);
+}
 
 // ---- display flush (shared SPI bus — must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
@@ -176,7 +186,7 @@ static void brightnessLoad() {
   Preferences p;
   if (p.begin("hm-scr", true)) {
     s_brightness = p.getUChar("bl", 200);
-    s_bingoOn = p.getBool("bingo", true);
+    s_bingoOn = p.getBool("bingo", false);
     s_bingoThresh = p.getInt("bingoT", -50);
     p.end();
   }
@@ -312,7 +322,7 @@ static void showMenu() {
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   uint32_t n = lv_obj_get_child_cnt(menuList);
-  for (uint32_t i = 0; i < n; i++) lv_group_add_obj(group, lv_obj_get_child(menuList, i));
+  for (uint32_t i = 0; i < n; i++) focusable(lv_obj_get_child(menuList, i));
   if (n) lv_group_focus_obj(lv_obj_get_child(menuList, 0));
 }
 static void onBack(lv_event_t *) { showMenu(); }
@@ -335,7 +345,7 @@ static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
   lv_label_set_text(l, txt);
   lv_obj_center(l);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-  lv_group_add_obj(group, b);
+  focusable(b);
   return b;
 }
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
@@ -413,13 +423,13 @@ static void openLog(lv_event_t *) {
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(logPage, LV_OBJ_FLAG_HIDDEN);
-  lv_group_add_obj(group, logBack);
+  focusable(logBack);
   // Make every log line a focus target so rotating the wheel scrolls the log
   // (focus auto-scrolls into view). New lines are added to the group in
   // screenPush() while logActive; leaving the page clears the group.
   logActive = true;
   uint32_t n = lv_obj_get_child_cnt(logList);
-  for (uint32_t i = 0; i < n; i++) lv_group_add_obj(group, lv_obj_get_child(logList, i));
+  for (uint32_t i = 0; i < n; i++) focusable(lv_obj_get_child(logList, i));
   lv_group_focus_obj(logBack);
 }
 static void applyRadioCb(lv_event_t *) {
@@ -433,13 +443,13 @@ static void openRadio(lv_event_t *) {
   { String o; for (uint8_t i = 0; i < REGION_COUNT; i++) { if (i) o += "\n"; o += REGIONS[i].name; } lv_dropdown_set_options(ddRegion, o.c_str()); }
   lv_dropdown_set_selected(ddRegion, config.region);
   fullWidth(ddRegion);
-  lv_group_add_obj(group, ddRegion);
+  focusable(ddRegion);
   fieldLabel(page, "modem preset");
   ddModem = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < MODEM_COUNT; i++) { if (i) o += "\n"; o += MODEMS[i].name; } lv_dropdown_set_options(ddModem, o.c_str()); }
   lv_dropdown_set_selected(ddModem, config.modem);
   fullWidth(ddModem);
-  lv_group_add_obj(group, ddModem);
+  focusable(ddModem);
   addBtn(page, "Apply", applyRadioCb);
   addBtn(page, "Back", onBack);
   lv_group_focus_obj(ddRegion);
@@ -490,28 +500,28 @@ static void openWifi(lv_event_t *) {
   lv_dropdown_set_options(ddMode, "AP only\nSTA\nAP+STA");
   lv_dropdown_set_selected(ddMode, w.mode);
   fullWidth(ddMode);
-  lv_group_add_obj(group, ddMode);
+  focusable(ddMode);
   addBtn(page, LV_SYMBOL_WIFI " Scan", scanCb);
   fieldLabel(page, "scan results");
   ddScan = lv_dropdown_create(page);
   lv_dropdown_set_options(ddScan, "(scan)");
   fullWidth(ddScan);
   lv_obj_add_event_cb(ddScan, ssidPickCb, LV_EVENT_VALUE_CHANGED, NULL);
-  lv_group_add_obj(group, ddScan);
+  focusable(ddScan);
   fieldLabel(page, "join SSID");
   taSsid = lv_textarea_create(page);
   lv_textarea_set_one_line(taSsid, true);
   lv_textarea_set_placeholder_text(taSsid, "join SSID");
   lv_textarea_set_text(taSsid, w.sta_ssid);
   fullWidth(taSsid);
-  lv_group_add_obj(group, taSsid);
+  focusable(taSsid);
   fieldLabel(page, "password (blank = keep)");
   taPass = lv_textarea_create(page);
   lv_textarea_set_one_line(taPass, true);
   lv_textarea_set_password_mode(taPass, true);
   lv_textarea_set_placeholder_text(taPass, "join pass (blank = keep)");
   fullWidth(taPass);
-  lv_group_add_obj(group, taPass);
+  focusable(taPass);
   addBtn(page, "Apply", applyWifiCb);
   addBtn(page, "Back", netBackCb);
   lv_group_focus_obj(ddMode);
@@ -531,7 +541,7 @@ static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) 
   lv_textarea_set_accepted_chars(t, "0123456789");
   lv_textarea_set_text(t, val);
   fullWidth(t);
-  lv_group_add_obj(group, t);
+  focusable(t);
   return t;
 }
 static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) {
@@ -540,7 +550,7 @@ static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) 
   lv_textarea_set_one_line(t, true);
   lv_textarea_set_text(t, val);
   fullWidth(t);
-  lv_group_add_obj(group, t);
+  focusable(t);
   return t;
 }
 static void blastStopCb(lv_event_t *) { cmdNodeBlast(true); }
@@ -595,7 +605,7 @@ static void openBlast(lv_event_t *) {
     lv_dropdown_set_options(ddBlChan, o.c_str()); }
   fullWidth(ddBlChan);
   lv_obj_add_event_cb(ddBlChan, blChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
-  lv_group_add_obj(group, ddBlChan);
+  focusable(ddBlChan);
   taBlChan = numField(page, "channel hash", "8");
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
@@ -702,7 +712,7 @@ static void editChannel(int idx) {
   for (int i = 0; i < (int)g_keys.keys_count; i++) if (g_keys.keys[i].id == kid) { selSel = i + 1; break; }
   lv_dropdown_set_selected(ddChKey, selSel);
   fullWidth(ddChKey);
-  lv_group_add_obj(group, ddChKey);
+  focusable(ddChKey);
   addBtn(page, LV_SYMBOL_SAVE " Save", chSaveCb);
   if (idx >= 0) addBtn(page, LV_SYMBOL_TRASH " Delete", chDeleteCb);
   addBtn(page, "Back", chBackCb);
@@ -824,14 +834,14 @@ static void openDF(lv_event_t *) {
   ddDf = lv_dropdown_create(page);
   lv_dropdown_set_options(ddDf, o.c_str());
   fullWidth(ddDf);
-  lv_group_add_obj(group, ddDf);
+  focusable(ddDf);
   fieldLabel(page, "spoof source (real node = safe probe)");
   ddDfSrc = lv_dropdown_create(page);
   { String s = "(default)";
     for (int i = 0; i < dfN; i++) { char nm[40]; nodeDbAt(i, nullptr, nm, sizeof(nm), nullptr); s += "\n"; s += nm; }
     lv_dropdown_set_options(ddDfSrc, s.c_str()); }
   fullWidth(ddDfSrc);
-  lv_group_add_obj(group, ddDfSrc);
+  focusable(ddDfSrc);
   taDfId = txtField(page, "manual id (hex)", "f115aa60");
   taDfChan = txtField(page, "channel hash (hex)", "23");
   addBtn(page, dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)", [](lv_event_t *e) {
@@ -929,6 +939,16 @@ void screenBegin() {
   lv_obj_add_style(lv_layer_sys(), &fontStyle, 0);
 
   group = lv_group_create();
+  // Bright-green focus highlight applied per-widget by focusable(). Use a BORDER
+  // (drawn inside the widget's own bounds) plus a green bg tint — NOT outline or
+  // shadow, which draw outside the widget and bleed onto tightly-stacked neighbors.
+  lv_style_init(&s_focusStyle);
+  lv_style_set_border_color(&s_focusStyle, lv_color_hex(0x50fa7b));
+  lv_style_set_border_width(&s_focusStyle, 3);
+  lv_style_set_border_opa(&s_focusStyle, LV_OPA_COVER);
+  lv_style_set_bg_color(&s_focusStyle, lv_color_hex(0x1e3a24));
+  lv_style_set_bg_opa(&s_focusStyle, LV_OPA_COVER);
+  lv_style_set_outline_width(&s_focusStyle, 0);  // kill the theme's default focus outline
   static lv_indev_drv_t encDrv;
   lv_indev_drv_init(&encDrv);
   encDrv.type = LV_INDEV_TYPE_ENCODER;
@@ -1014,7 +1034,7 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   lv_obj_set_width(l, LV_PCT(100));
   lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   lv_label_set_text(l, txt);
-  lv_group_add_obj(group, l);  // focus stop so the wheel can scroll a read-only page
+  focusable(l);  // focus stop so the wheel can scroll a read-only page
   return l;
 }
 static void pktBackCb(lv_event_t *) { openLog(nullptr); }
@@ -1100,7 +1120,7 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
       lv_obj_add_event_cb(btn, pktRowCb, LV_EVENT_CLICKED, NULL);
     }
   }
-  if (logActive) lv_group_add_obj(group, btn);  // scrollable via the wheel while viewing
+  if (logActive) focusable(btn);  // scrollable via the wheel while viewing
   while (lv_obj_get_child_cnt(logList) > 60) lv_obj_del(lv_obj_get_child(logList, 0));
   lv_obj_scroll_to_view(lv_obj_get_child(logList, lv_obj_get_child_cnt(logList) - 1), LV_ANIM_OFF);
 }
