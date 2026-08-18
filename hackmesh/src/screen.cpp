@@ -188,6 +188,7 @@ static uint32_t translateKey(unsigned char val, bool typing) {
 static uint32_t kbKey = 0;
 static bool kbPressed = false;
 static uint8_t kbMod = 0;  // sticky one-shot: SHIFT / SYM bits
+static bool backReq = false;  // Backspace pressed outside a text field -> menu
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (i2cRead(TCA8418_ADDR, 0x03) & 0x0F) {  // events pending in the FIFO
     uint8_t ev = i2cRead(TCA8418_ADDR, 0x04);
@@ -207,8 +208,14 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
         kbMod = 0;  // modifiers apply to a single key, then clear
         lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
         bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
-        kbKey = translateKey(val, typing);
-        kbPressed = kbKey != 0;
+        if (!typing && val == 0x08) {  // Backspace outside a text field = back to menu
+          backReq = true;
+          kbKey = 0;
+          kbPressed = false;
+        } else {
+          kbKey = translateKey(val, typing);
+          kbPressed = kbKey != 0;
+        }
       }
     } else {
       kbPressed = false;  // key released
@@ -252,25 +259,29 @@ static void cmdNodeBlast(bool stop) {
 }
 
 // ---- view management: menu <-> one sub-page; group holds only what's active --
-static void showMenu() {
+// Tear down the current sub-page + reset its transient state. ASYNC delete:
+// this often runs inside a child button's own click event (a list row opening
+// its editor, or a Back button), where a synchronous lv_obj_del(page) would
+// free the object mid-event (use-after-free) and orphan a page over the screen.
+static void killPage() {
   ddScan = nullptr;
   scanPending = false;
   logActive = false;
-  blastStatus = nullptr;
-  if (page) { lv_obj_del(page); page = nullptr; }
+  blastStatus = blastStartBtn = blastStopBtn = nullptr;
+  lv_group_remove_all_objs(group);
+  if (page) { lv_obj_del_async(page); page = nullptr; }
+}
+static void showMenu() {
+  killPage();
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
-  lv_group_remove_all_objs(group);
   uint32_t n = lv_obj_get_child_cnt(menuList);
   for (uint32_t i = 0; i < n; i++) lv_group_add_obj(group, lv_obj_get_child(menuList, i));
   if (n) lv_group_focus_obj(lv_obj_get_child(menuList, 0));
 }
 static void onBack(lv_event_t *) { showMenu(); }
 static lv_obj_t *newPage() {
-  ddScan = nullptr;  // a fresh page invalidates the WiFi-scan dropdown
-  scanPending = false;
-  logActive = false;
-  blastStatus = nullptr;
+  killPage();  // delete the outgoing page (async) before building the new one
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t *p = lv_obj_create(lv_scr_act());
@@ -357,12 +368,9 @@ static void editKey(int idx);
 static void editChannel(int idx);
 
 static void openLog(lv_event_t *) {
-  ddScan = nullptr;
-  scanPending = false;
-  if (page) { lv_obj_del(page); page = nullptr; }
+  killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(logPage, LV_OBJ_FLAG_HIDDEN);
-  lv_group_remove_all_objs(group);
   lv_group_add_obj(group, logBack);
   // Make every log line a focus target so rotating the wheel scrolls the log
   // (focus auto-scrolls into view). New lines are added to the group in
@@ -784,6 +792,7 @@ void screenService() {
   lv_tick_inc(last ? now - last : 0);  // LV_TICK_CUSTOM=0 -> feed ticks manually
   last = now;
   lv_timer_handler();
+  if (backReq) { backReq = false; showMenu(); }  // Backspace -> menu (deferred)
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
     lastBatt = now;
