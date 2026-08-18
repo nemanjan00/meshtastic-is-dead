@@ -383,6 +383,7 @@ static void openKeys(lv_event_t *);
 static void openChannels(lv_event_t *);
 static void editKey(int idx);
 static void editChannel(int idx);
+static void openNetworking(lv_event_t *);
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
@@ -439,6 +440,24 @@ static void ssidPickCb(lv_event_t *) {
   lv_dropdown_get_selected_str(ddScan, sel, sizeof(sel));
   if (sel[0]) lv_textarea_set_text(taSsid, sel);
 }
+static void netBackCb(lv_event_t *) { openNetworking(nullptr); }
+static void openNetStatus(lv_event_t *) {
+  page = newPage();
+  char l[64];
+  bool sta = WiFi.status() == WL_CONNECTED;
+  snprintf(l, sizeof(l), "state: %s", sta ? "connected" : "AP only");
+  infoRow(page, l);
+  if (sta) {
+    snprintf(l, sizeof(l), "STA IP: %s", WiFi.localIP().toString().c_str());
+    infoRow(page, l);
+    snprintf(l, sizeof(l), "SSID: %s  %ddBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
+    infoRow(page, l);
+  }
+  snprintf(l, sizeof(l), "AP IP: %s", WiFi.softAPIP().toString().c_str());
+  infoRow(page, l);
+  addBtn(page, "Back", netBackCb);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
+}
 static void openWifi(lv_event_t *) {
   page = newPage();
   hackmesh_WifiConfig w;
@@ -471,8 +490,16 @@ static void openWifi(lv_event_t *) {
   fullWidth(taPass);
   lv_group_add_obj(group, taPass);
   addBtn(page, "Apply", applyWifiCb);
-  addBtn(page, "Back", onBack);
+  addBtn(page, "Back", netBackCb);
   lv_group_focus_obj(ddMode);
+}
+// Networking submenu — mirrors the web: network status + WiFi config.
+static void openNetworking(lv_event_t *) {
+  page = newPage();
+  addBtn(page, "Network status", openNetStatus);
+  addBtn(page, "WiFi config", openWifi);
+  addBtn(page, "Back", onBack);
+  lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
   fieldLabel(parent, label);
@@ -808,7 +835,7 @@ void screenBegin() {
   lv_obj_set_size(menuList, W - 8, H - 24);
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
   struct { const char *t; lv_event_cb_t cb; } items[] = {
-      {"Log", openLog}, {"Radio", openRadio}, {"WiFi", openWifi},
+      {"Log", openLog}, {"Radio", openRadio}, {"Networking", openNetworking},
       {"Channels", openChannels}, {"Keys", openKeys},
       {"GPS/Time", openTime}, {"Node Blast", openBlast}, {"System", openSystem},
   };
