@@ -22,7 +22,11 @@ class LGFX_Pager : public lgfx::LGFX_Device {
       c.freq_read = 16000000;
       c.spi_3wire = false;
       c.use_lock = false;
-      c.dma_channel = SPI_DMA_CH_AUTO;
+      // No DMA: the factory (LilyGoLib) drives this panel with plain Arduino SPI
+      // (no DMA) because the bus is SHARED with LoRa/SD. LovyanGFX's DMA path
+      // coexisting with RadioLib's Arduino-SPI transactions on the same FSPI
+      // peripheral corrupts the display (constant garble/ghosting/vignetting).
+      c.dma_channel = 0;
       c.pin_sclk = 35;
       c.pin_mosi = 34;
       c.pin_miso = 33;
