@@ -52,7 +52,20 @@ static void onFrame(const Frame &f) {
 void sdcapBegin(PacketBus &bus) {
   s_bus = &bus;
   xSemaphoreTake(spiLock(), portMAX_DELAY);
-  s_present = SD.begin(SD_CS, SPI, 4000000U, "/sd");  // shared FSPI bus @ 4 MHz
+  // Deselect the other devices sharing FSPI so none holds the bus low during SD
+  // init (LilyGoLib does the same before SD.begin).
+#ifdef LORA_CS
+  pinMode(LORA_CS, OUTPUT); digitalWrite(LORA_CS, HIGH);  // LoRa CS
+#endif
+#ifdef HAS_SCREEN
+  pinMode(38, OUTPUT); digitalWrite(38, HIGH);  // ST7796 CS
+  pinMode(39, OUTPUT); digitalWrite(39, HIGH);  // NFC CS
+#endif
+  pinMode(SD_CS, OUTPUT); digitalWrite(SD_CS, HIGH);
+  for (int i = 0; i < 3 && !s_present; i++) {  // a couple of retries
+    s_present = SD.begin(SD_CS, SPI, 4000000U, "/sd");  // shared FSPI bus @ 4 MHz
+    if (!s_present) { SD.end(); delay(20); }
+  }
   xSemaphoreGive(spiLock());
   if (s_present)
     logf("sd: mounted (%u MB)", (unsigned)(SD.cardSize() / (1024ULL * 1024ULL)));

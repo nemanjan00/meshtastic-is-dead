@@ -1158,13 +1158,15 @@ void screenBegin() {
   modLbl = lv_label_create(scr);  // keyboard modifier latch indicator, left of battery
   lv_obj_set_style_text_color(modLbl, lv_color_hex(0xffb86c), 0);  // orange, like the SYM key
   lv_label_set_text(modLbl, "");
-  lv_obj_align_to(modLbl, battLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  // Fixed right-anchored slots (NOT chained align_to — the labels are usually
+  // empty, so relative alignment collapsed them onto the battery). Battery is ~56px.
+  lv_obj_align(modLbl, LV_ALIGN_TOP_RIGHT, -62, 2);
   gpsLbl = lv_label_create(scr);  // GPS status, left of the modifier indicator
   lv_label_set_text(gpsLbl, "");
-  lv_obj_align_to(gpsLbl, modLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  lv_obj_align(gpsLbl, LV_ALIGN_TOP_RIGHT, -92, 2);
   rfLbl = lv_label_create(scr);   // TX/RX activity, left of GPS
   lv_label_set_text(rfLbl, "");
-  lv_obj_align_to(rfLbl, gpsLbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  lv_obj_align(rfLbl, LV_ALIGN_TOP_RIGHT, -114, 2);
 
   // root menu — mirrors the web tabs; each item opens a sub-page that posts the
   // same CmdType the web/serial front-ends use.

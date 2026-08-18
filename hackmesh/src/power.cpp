@@ -83,6 +83,8 @@ static void xlSetPin(uint8_t pin, bool on) {
 void powerGpsEnable(bool on) {
   xlSetPin(EXP_GPS_EN, on);
   s_gpsPowered = on;
+  Preferences p;  // persist so the choice survives reboots
+  if (p.begin("hm-pwr", false)) { p.putBool("gps", on); p.end(); }
 }
 bool powerGpsEnabled() { return s_gpsPowered; }
 void powerAmpEnable(bool on) { xlSetPin(1, on); }  // XL9555 bit1 = ES8311 speaker/HP amp
@@ -143,7 +145,9 @@ void powerBegin() {
       }
     }
   }
-  powerGpsEnable(true);       // power the GPS rail (XL9555) — off by default otherwise
+  bool gpsOn = true;  // restore the persisted GPS-rail choice (default on)
+  { Preferences p; if (p.begin("hm-pwr", true)) { gpsOn = p.getBool("gps", true); p.end(); } }
+  powerGpsEnable(gpsOn);       // power the GPS rail (XL9555) per saved preference
   xlSetPin(EXP_DRV_EN, true);  // power the haptic driver rail
 }
 
