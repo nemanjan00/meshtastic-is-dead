@@ -418,9 +418,10 @@ static void scanCb(lv_event_t *) {
 // Picking a scanned SSID fills the join field.
 static void ssidPickCb(lv_event_t *) {
   if (!ddScan || !taSsid || scanPending) return;
+  if (lv_dropdown_get_selected(ddScan) == 0) return;  // placeholder / "(scan)" / "(none)"
   char sel[64];
   lv_dropdown_get_selected_str(ddScan, sel, sizeof(sel));
-  if (sel[0] && strcmp(sel, "(scan)") != 0) lv_textarea_set_text(taSsid, sel);
+  if (sel[0]) lv_textarea_set_text(taSsid, sel);
 }
 static void openWifi(lv_event_t *) {
   page = newPage();
@@ -911,15 +912,17 @@ void screenService() {
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
     int n = WiFi.scanComplete();
     if (n >= 0) {
-      String opts;
-      int shown = 0;
+      String opts = "select network";  // placeholder at index 0 so any real pick
+      int shown = 0;                    // is an index change -> fires VALUE_CHANGED
       for (int i = 0; i < n && shown < 24; i++) {
         String s = WiFi.SSID(i);
         if (!s.length()) continue;  // skip hidden
-        if (shown++) opts += "\n";
+        opts += "\n";
         opts += s;
+        shown++;
       }
       lv_dropdown_set_options(ddScan, shown ? opts.c_str() : "(none found)");
+      lv_dropdown_set_selected(ddScan, 0);
       WiFi.scanDelete();
       scanPending = false;
     } else if (n == WIFI_SCAN_FAILED) {
