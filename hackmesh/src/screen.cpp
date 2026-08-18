@@ -89,6 +89,8 @@ static void focusable(lv_obj_t *o) {
 static void focusStop(lv_obj_t *o) {
   lv_group_add_obj( group, o);
   lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // scroll the page to this row on focus
+                                                    // (labels lack it by default; buttons have it)
   lv_obj_remove_style(o, &s_focusTextStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
   lv_obj_add_style(o, &s_focusTextStyle, LV_STATE_FOCUSED);
 }
@@ -96,6 +98,7 @@ static void focusStop(lv_obj_t *o) {
 // re-selects it instead of snapping to the top. Set by child openers, read by the
 // parent opener via focusIdx().
 static int s_rootFocus = 0, s_appsFocus = 0, s_meshFocus = 0, s_netFocus = 0;
+static lv_event_cb_t s_backCb = nullptr;  // current page's Back action (for Backspace)
 static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
   int n = (int)lv_obj_get_child_cnt(page);
   if (i < 0 || i >= n) i = 0;
@@ -336,6 +339,7 @@ static void killPage() {
   if (page) { lv_obj_del_async(page); page = nullptr; }
 }
 static void showMenu() {
+  s_backCb = nullptr;  // at root: Backspace has nowhere further to go
   dfSetActive(false);  // back at the main menu -> stop DF probing (no background TX)
   killPage();
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -367,6 +371,13 @@ static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
   focusable(b);
   return b;
+}
+// addBack() records the current page's Back action into s_backCb (declared up top)
+// so the Backspace key mirrors the Back BUTTON (up one level) instead of jumping
+// straight to the root menu.
+static lv_obj_t *addBack(lv_obj_t *parent, lv_event_cb_t cb) {
+  s_backCb = cb;
+  return addBtn(parent, "Back", cb);
 }
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
 static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
@@ -441,6 +452,7 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near sc
 
 static void openLog(lv_event_t *) {
   s_rootFocus = 0;
+  s_backCb = onBack;  // log's Back (logBack) goes to the menu; Backspace matches
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -473,7 +485,7 @@ static void openRadio(lv_event_t *) {
   fullWidth(ddModem);
   focusable(ddModem);
   addBtn(page, "Apply", applyRadioCb);
-  addBtn(page, "Back", onBack);
+  addBack(page, onBack);
   lv_group_focus_obj(ddRegion);
 }
 static void applyWifiCb(lv_event_t *) {
@@ -508,10 +520,14 @@ static void openNetStatus(lv_event_t *) {
     infoRow(page, l);
     snprintf(l, sizeof(l), "SSID: %s  %ddBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
     infoRow(page, l);
+    snprintf(l, sizeof(l), "gateway: %s", WiFi.gatewayIP().toString().c_str());
+    infoRow(page, l);
+    snprintf(l, sizeof(l), "DNS: %s", WiFi.dnsIP().toString().c_str());
+    infoRow(page, l);
   }
   snprintf(l, sizeof(l), "AP IP: %s", WiFi.softAPIP().toString().c_str());
   infoRow(page, l);
-  addBtn(page, "Back", netBackCb);
+  addBack(page, netBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 static void openWifi(lv_event_t *) {
@@ -547,7 +563,7 @@ static void openWifi(lv_event_t *) {
   fullWidth(taPass);
   focusable(taPass);
   addBtn(page, "Apply", applyWifiCb);
-  addBtn(page, "Back", netBackCb);
+  addBack(page, netBackCb);
   lv_group_focus_obj(ddMode);
 }
 // Networking submenu — mirrors the web: network status + WiFi config.
@@ -556,7 +572,7 @@ static void openNetworking(lv_event_t *) {
   page = newPage();
   addBtn(page, "Network status", openNetStatus);
   addBtn(page, "WiFi config", openWifi);
-  addBtn(page, "Back", onBack);
+  addBack(page, onBack);
   focusIdx(s_netFocus);
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
@@ -636,7 +652,7 @@ static void openBlast(lv_event_t *) {
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
-  addBtn(page, "Back", appsBackCb);
+  addBack(page, appsBackCb);
   lv_group_focus_obj(taBlNames);
 }
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
@@ -676,7 +692,7 @@ static void editKey(int idx) {
   taKeyPsk = txtField(page, "PSK base64 (AQ==)", b64);
   addBtn(page, LV_SYMBOL_SAVE " Save", keySaveCb);
   if (idx >= 0) addBtn(page, LV_SYMBOL_TRASH " Delete", keyDeleteCb);
-  addBtn(page, "Back", keysBackCb);
+  addBack(page, keysBackCb);
   lv_group_focus_obj(taKeyName);
 }
 static void keyRowCb(lv_event_t *e) {
@@ -692,7 +708,7 @@ static void openKeys(lv_event_t *) {
     lv_obj_set_user_data(b, (void *)(intptr_t)i);
   }
   addBtn(page, LV_SYMBOL_PLUS " Add key", addKeyCb);
-  addBtn(page, "Back", meshBackCb);
+  addBack(page, meshBackCb);
 }
 
 // ---- Channels editor (name + header hash + a key reference) ------------------
@@ -742,7 +758,7 @@ static void editChannel(int idx) {
   focusable(ddChKey);
   addBtn(page, LV_SYMBOL_SAVE " Save", chSaveCb);
   if (idx >= 0) addBtn(page, LV_SYMBOL_TRASH " Delete", chDeleteCb);
-  addBtn(page, "Back", chBackCb);
+  addBack(page, chBackCb);
   lv_group_focus_obj(taChName);
 }
 static void chRowCb(lv_event_t *e) {
@@ -758,7 +774,7 @@ static void openChannels(lv_event_t *) {
     lv_obj_set_user_data(b, (void *)(intptr_t)i);
   }
   addBtn(page, LV_SYMBOL_PLUS " Add channel", addChCb);
-  addBtn(page, "Back", meshBackCb);
+  addBack(page, meshBackCb);
 }
 
 static void openTime(lv_event_t *);
@@ -789,7 +805,7 @@ static void openTime(lv_event_t *) {
   snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   infoRow(page, l);
   addBtn(page, powerGpsEnabled() ? "GPS power: ON" : "GPS power: OFF", gpsPowerToggleCb);
-  addBtn(page, "Back", onBack);
+  addBack(page, onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 static void openBingo(lv_event_t *);
@@ -803,7 +819,7 @@ static void openBingo(lv_event_t *) {
   snprintf(v, sizeof(v), "%d", s_bingoThresh);
   taBingoT = txtField(page, "threshold dBm (e.g. -50)", v);
   addBtn(page, "Apply", bingoApplyCb);
-  addBtn(page, "Back", appsBackCb);
+  addBack(page, appsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 // ---- Direction finding ------------------------------------------------------
@@ -817,7 +833,7 @@ static void openDFView() {
   char nm[40];
   uint32_t t = dfTarget();
   if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
-  fieldLabel(page, nm);
+  infoRow(page, nm);  // target name — a focus stop so it can be scrolled into view
   dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
   // Relabel in place (never rebuild the page) so the encoder keeps its focus.
   addBtn(page, dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)", [](lv_event_t *e) {
@@ -833,21 +849,9 @@ static void openDFView() {
     snprintf(hh, sizeof(hh), "hop limit: %u", dfHop());
     lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
   });
-  char iv[28];
-  snprintf(iv, sizeof(iv), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
-           (unsigned)((dfPeriod() % 1000) / 100));
-  addBtn(page, iv, [](lv_event_t *e) {
-    uint32_t p = dfPeriod();
-    p = p >= 10000 ? 500 : p >= 5000 ? 10000 : p >= 2000 ? 5000 : p >= 1000 ? 2000 : 1000;
-    dfSetPeriod(p);
-    char ii[28];
-    snprintf(ii, sizeof(ii), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
-             (unsigned)((dfPeriod() % 1000) / 100));
-    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), ii);
-  });
   addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); openDF(nullptr); });
-  addBtn(page, "Back", [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
-  lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 2));  // Stop
+  addBack(page, [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
+  lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top so name + RSSI are visible
 }
 static void dfStartCb(lv_event_t *) {
   int ss = lv_dropdown_get_selected(ddDfSrc);  // spoofed source: 0 = default, else node
@@ -892,8 +896,22 @@ static void openDF(lv_event_t *) {
     lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0),
                       dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)");
   });
+  {
+    char iv[28];
+    snprintf(iv, sizeof(iv), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
+             (unsigned)((dfPeriod() % 1000) / 100));
+    addBtn(page, iv, [](lv_event_t *e) {  // configurable before Start
+      uint32_t p = dfPeriod();
+      p = p >= 10000 ? 500 : p >= 5000 ? 10000 : p >= 2000 ? 5000 : p >= 1000 ? 2000 : 1000;
+      dfSetPeriod(p);
+      char ii[28];
+      snprintf(ii, sizeof(ii), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
+               (unsigned)((dfPeriod() % 1000) / 100));
+      lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), ii);
+    });
+  }
   addBtn(page, "Start", dfStartCb);
-  addBtn(page, "Back", appsBackCb);
+  addBack(page, appsBackCb);
   lv_group_focus_obj(ddDf);
 }
 
@@ -903,7 +921,7 @@ static void openApps(lv_event_t *) {
   addBtn(page, "Node Blast", openBlast);
   addBtn(page, "Direction Find", openDF);
   addBtn(page, "BINGO", openBingo);
-  addBtn(page, "Back", onBack);
+  addBack(page, onBack);
   focusIdx(s_appsFocus);
 }
 static void openNodeDb(lv_event_t *) {
@@ -919,7 +937,7 @@ static void openNodeDb(lv_event_t *) {
     snprintf(l, sizeof(l), "%s  !%08x  ch:%02x", nm, (unsigned)num, ch);
     infoRow(page, l);  // read-only, scrollable
   }
-  addBtn(page, "Back", meshBackCb);
+  addBack(page, meshBackCb);
   focusIdx(0);
 }
 static void openMesh(lv_event_t *) {
@@ -928,7 +946,7 @@ static void openMesh(lv_event_t *) {
   addBtn(page, "Channels", openChannels);
   addBtn(page, "Keys", openKeys);
   addBtn(page, "Node DB", openNodeDb);
-  addBtn(page, "Back", onBack);
+  addBack(page, onBack);
   focusIdx(s_meshFocus);
 }
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
@@ -952,7 +970,7 @@ static void openSystem(lv_event_t *) {
   }
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
-  addBtn(page, "Back", onBack);
+  addBack(page, onBack);
 }
 
 void screenBegin() {
@@ -1133,7 +1151,7 @@ static void openPacket(PktInfo *pi) {
   for (int i = 0; i < n && i < 64; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", b[i]); hex += x; }
   if (n > 64) hex += "...";
   infoRow(page, hex.c_str());
-  addBtn(page, "Back", pktBackCb);
+  addBack(page, pktBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top; wheel scrolls down
 }
 static void pktFreeCb(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_target(e))); }
@@ -1228,7 +1246,10 @@ void screenService() {
   lv_tick_inc(last ? now - last : 0);  // LV_TICK_CUSTOM=0 -> feed ticks manually
   last = now;
   lv_timer_handler();
-  if (backReq) { backReq = false; showMenu(); }  // Backspace -> menu (deferred)
+  if (backReq) {  // Backspace (deferred): mirror the current page's Back button
+    backReq = false;
+    if (s_backCb) s_backCb(nullptr); else showMenu();
+  }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
     lastBatt = now;
