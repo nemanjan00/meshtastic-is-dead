@@ -9,7 +9,9 @@ namespace hm {
 
 // Fixed source id for our probes — the reply is addressed here, but DF measures
 // any frame heard FROM the target, so the value only needs to be plausible.
-#define DF_FROM 0x48414348u  // "HACH"
+#define DF_FROM 0x48414348u  // "HACH" (fallback)
+static uint32_t s_from = DF_FROM;  // spoofed source — pick a REAL node so the
+                                   // target can route its reply back (no crash)
 
 struct __attribute__((packed)) MeshHeader {
   uint32_t to, from, id;
@@ -91,6 +93,7 @@ static void txTraceroute() {
 
 void dfSetProbe(bool on) { s_probe = on; }
 bool dfProbe() { return s_probe; }
+void dfSetSource(uint32_t n) { s_from = n ? n : DF_FROM; }
 
 void dfTick() {
   if (!s_active || !s_probe) return;  // passive unless the probe is explicitly on

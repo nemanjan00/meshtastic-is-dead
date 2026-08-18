@@ -141,7 +141,15 @@ void radioBegin() {
     uint32_t t0 = millis();
     int tst = radio.transmit((uint8_t *)f.payload, f.len);
     uint32_t took = millis() - t0;
-    radio.startReceive();
+    // Fully re-arm RX. transmit() leaves the LR1121 in standby with the DIO
+    // mapped to TxDone and the RF switch on the TX path; just calling
+    // startReceive() sometimes left it deaf until a HARD power cycle (a soft
+    // reboot doesn't reset the separate radio chip). Force standby, re-attach
+    // the RX action, then startReceive so the DIO/rfswitch flip back to RX.
+    radio.standby();
+    radio.setPacketReceivedAction(onRx);
+    int rst = radio.startReceive();
+    if (rst != RADIOLIB_ERR_NONE) logf("radio: startReceive after TX err %d", rst);
     rxFlag = false;  // drop any edge the guard couldn't (belt & suspenders)
     txing = false;
     xSemaphoreGive(spiLock());

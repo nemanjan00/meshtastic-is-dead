@@ -21,5 +21,6 @@ void dfSetHop(uint8_t h);
 uint8_t dfHop();
 void dfSetProbe(bool on);  // active traceroute probes (default OFF; can crash buggy nodes)
 bool dfProbe();
+void dfSetSource(uint32_t n);  // spoofed source id for probes (pick a real node)
 
 }  // namespace hm

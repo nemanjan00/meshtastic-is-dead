@@ -767,7 +767,7 @@ static void openBingo(lv_event_t *) {
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 // ---- Direction finding ------------------------------------------------------
-static lv_obj_t *taDfId, *taDfChan, *ddDf;
+static lv_obj_t *taDfId, *taDfChan, *ddDf, *ddDfSrc;
 static uint32_t dfNums[32];
 static uint8_t dfChans[32];
 static int dfN = 0;
@@ -789,7 +789,9 @@ static void openDFView() {
   lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 2));  // Stop
 }
 static void dfStartCb(lv_event_t *) {
-  int sel = lv_dropdown_get_selected(ddDf);  // 0 = "(manual)", else node index+1
+  int ss = lv_dropdown_get_selected(ddDfSrc);  // spoofed source: 0 = default, else node
+  dfSetSource((ss > 0 && ss - 1 < dfN) ? dfNums[ss - 1] : 0);
+  int sel = lv_dropdown_get_selected(ddDf);  // target: 0 = "(manual)", else node index+1
   if (sel > 0 && sel - 1 < dfN) { dfSetTarget(dfNums[sel - 1], dfChans[sel - 1]); dfSetActive(true); openDFView(); return; }
   uint32_t num = strtoul(lv_textarea_get_text(taDfId), nullptr, 16);
   uint8_t chan = (uint8_t)strtoul(lv_textarea_get_text(taDfChan), nullptr, 16);
@@ -814,6 +816,13 @@ static void openDF(lv_event_t *) {
   lv_dropdown_set_options(ddDf, o.c_str());
   fullWidth(ddDf);
   lv_group_add_obj(group, ddDf);
+  fieldLabel(page, "spoof source (real node = safe probe)");
+  ddDfSrc = lv_dropdown_create(page);
+  { String s = "(default)";
+    for (int i = 0; i < dfN; i++) { char nm[40]; nodeDbAt(i, nullptr, nm, sizeof(nm), nullptr); s += "\n"; s += nm; }
+    lv_dropdown_set_options(ddDfSrc, s.c_str()); }
+  fullWidth(ddDfSrc);
+  lv_group_add_obj(group, ddDfSrc);
   taDfId = txtField(page, "manual id (hex)", "f115aa60");
   taDfChan = txtField(page, "channel hash (hex)", "23");
   addBtn(page, "Start", dfStartCb);
