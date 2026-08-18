@@ -92,6 +92,60 @@ static void streamFrame(const Frame &f) {
   if (pb_encode(&os, hackmesh_Envelope_fields, &env)) ws.binaryAll(buf, os.bytes_written);
 }
 
+// --- RF backfill ring: keep the last N RF frames in RAM so a web client that
+// connects LATER gets recent history, not just frames from the moment it joined.
+// Buffered unconditionally (even with no client), replayed on WS_EVT_CONNECT.
+struct RfEntry {
+  uint8_t payload[256];
+  uint16_t len;
+  uint8_t dir, preset;
+  int16_t rssi;
+  float snr;
+  uint32_t freq, ts;
+  float lat, lon;
+};
+static constexpr int RF_RING = 128;
+static RfEntry *s_rfRing = nullptr;
+static int s_rfHead = 0, s_rfCount = 0;
+
+static void rfRingStore(const Frame &f) {
+  if (f.kind != Frame::RF || !f.payload || !f.len || !s_rfRing) return;
+  RfEntry &e = s_rfRing[s_rfHead];
+  size_t n = f.len < sizeof(e.payload) ? f.len : sizeof(e.payload);
+  memcpy(e.payload, f.payload, n);
+  e.len = n;
+  e.dir = f.dir;
+  e.preset = f.preset;
+  e.rssi = f.rssi;
+  e.snr = f.snr;
+  e.freq = f.frequency;
+  e.ts = f.timestampMs;
+  e.lat = f.lat;
+  e.lon = f.lon;
+  s_rfHead = (s_rfHead + 1) % RF_RING;
+  if (s_rfCount < RF_RING) s_rfCount++;
+}
+
+// Encode one buffered RF frame as an Envelope (mirror of streamFrame's RF path).
+static size_t encodeRfEntry(const RfEntry &e, uint8_t *buf, size_t cap) {
+  hackmesh_Envelope env = hackmesh_Envelope_init_zero;
+  env.which_msg = hackmesh_Envelope_frame_tag;
+  hackmesh_Frame &m = env.msg.frame;
+  m.direction = (e.dir == Frame::TX) ? hackmesh_Direction_DIRECTION_TX
+                                     : hackmesh_Direction_DIRECTION_RX;
+  m.timestamp_ms = e.ts;
+  m.rssi = e.rssi;
+  m.snr = e.snr;
+  m.frequency = e.freq;
+  m.preset = e.preset;
+  m.lat = e.lat;
+  m.lon = e.lon;
+  memcpy(m.payload.bytes, e.payload, e.len);
+  m.payload.size = e.len;
+  pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+  return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
+}
+
 static size_t encodeConfigEnvelope(uint8_t *buf, size_t cap) {
   hackmesh_Envelope env = hackmesh_Envelope_init_zero;
   env.which_msg = hackmesh_Envelope_config_tag;
@@ -268,6 +322,13 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
       size_t n = enc(buf, sizeof(buf));
       if (n) client->binary(buf, n);
     }
+    if (s_rfRing && s_rfCount) {  // backfill recent RF frames from the RAM ring
+      int start = (s_rfHead - s_rfCount + RF_RING) % RF_RING;
+      for (int i = 0; i < s_rfCount; i++) {
+        size_t n = encodeRfEntry(s_rfRing[(start + i) % RF_RING], buf, sizeof(buf));
+        if (n) client->binary(buf, n);
+      }
+    }
   } else if (type == WS_EVT_DISCONNECT) {
     logf("ws client disconnected");
   }
@@ -386,6 +447,11 @@ void setup() {
   ws.onEvent(onWsEvent);
   server.addHandler(&ws);
   bus.subscribe(streamFrame);
+  // RF backfill ring in PSRAM (falls back to heap): buffers recent RF frames so a
+  // web client that connects later sees history, not just live traffic.
+  s_rfRing = (RfEntry *)heap_caps_malloc(RF_RING * sizeof(RfEntry), MALLOC_CAP_SPIRAM);
+  if (!s_rfRing) s_rfRing = (RfEntry *)malloc(RF_RING * sizeof(RfEntry));
+  if (s_rfRing) bus.subscribe(rfRingStore);
 
   // Other bus legs.
   serialBus.begin(bus);  // serial leg (frames RF only; logs go via Serial.println)
