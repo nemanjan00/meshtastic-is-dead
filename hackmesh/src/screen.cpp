@@ -964,7 +964,7 @@ static void openSdCap(lv_event_t *) {
   focusIdx(0);
 }
 static void openApps(lv_event_t *) {
-  s_rootFocus = 5;  // "Apps" in the root menu
+  s_rootFocus = 5;  // "Tools" in the root menu
   page = newPage();
   addBtn(page, "Node Blast", openBlast);
   addBtn(page, "Direction Find", openDF);
@@ -1129,7 +1129,7 @@ void screenBegin() {
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
       {"\U0001F4CB", "Log", openLog},        {"\U0001F4E1", "Radio", openRadio},
       {"\U0001F4F6", "Networking", openNetworking}, {"\U0001F310", "Meshtastic", openMesh},
-      {"\U0001F4CD", "GPS/Time", openTime},  {"\U0001F3AE", "Apps", openApps},
+      {"\U0001F4CD", "GPS/Time", openTime},  {"\U0001F9F0", "Tools", openApps},
       {"\U0001F527", "System", openSystem},
   };
   for (auto &it : items)
