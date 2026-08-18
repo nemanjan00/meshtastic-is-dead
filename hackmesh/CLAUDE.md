@@ -219,12 +219,14 @@ Real T-Pager on the bench this session (no longer compile-only for these):
   keyboard LED backlight (System > Keyboard light, GPIO46 LEDC).
 
 **Pending — need the bench (can't verify blind):**
-- **Keyboard "act like factory"**: factory uses LATCHING sym/caps/alt modifiers
-  at key values sym=0x1E caps=0x1C alt=0x14, with **ALT+B = keyboard LED**
-  (char_b=0x19). Ours uses one-shot SYM/SHIFT at different positions. A blind
-  remap risks bricking input (matrix keyEvent numbering unconfirmed vs factory
-  `matrix(4,10)`) — verify key positions on-bench before remapping. Ref:
-  `LilyGoLib/src/LilyGoKeyboard.cpp` (handleSpecialKeys / handleBrightnessAdjustment).
+- **Keyboard "act like factory"**: DONE — modifiers now LATCH (tap to toggle a
+  mode) with a top-bar sym/CAP indicator, matching stock feel. Grid confirmed =
+  factory (our idx == factory 0-based k: our SYM=idx20=factory ALT, SHIFT=idx28=
+  CAPS, BSP=idx29, 'b'=idx25). STILL bench-pending: full 3-modifier parity
+  (factory has separate ALT vs symbol keys; we have one orange = one-modifier
+  conflict) and **ALT+B = keyboard LED** (char_b=0x19) — keyboard LED is meanwhile
+  on System > Keyboard light. Verify key positions on-bench before any deeper
+  remap. Ref: `LilyGoLib/src/LilyGoKeyboard.cpp`.
 - **DF audio** (RSSI→pitch on headphone): IMPLEMENTED (`src/audio.cpp`) but
   **UNTESTED on-bench** — ES8311 16kHz/16-bit/slave, ESP MCLK=256fs, tone task,
   DF maps RSSI→200-2000Hz. Pins: I2S BCK 11 / WS 18 / DOUT 45 / DIN 17 / MCLK 10,
