@@ -72,7 +72,7 @@ static void txTraceroute() {
   h.to = s_target;
   h.from = DF_FROM;
   h.id = id;
-  h.flags = (s_hop & 0x07) | 0x08 | ((s_hop & 0x07) << 5);  // hop_limit, want_ack, hop_start
+  h.flags = (s_hop & 0x07) | ((s_hop & 0x07) << 5);  // hop_limit, hop_start (no want_ack)
   h.channel = s_chan;
   h.next_hop = 0;
   h.relay_node = 0;

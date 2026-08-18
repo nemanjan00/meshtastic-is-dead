@@ -307,6 +307,7 @@ static void killPage() {
   if (page) { lv_obj_del_async(page); page = nullptr; }
 }
 static void showMenu() {
+  dfSetActive(false);  // back at the main menu -> stop DF probing (no background TX)
   killPage();
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -766,7 +767,10 @@ static void openBingo(lv_event_t *) {
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 // ---- Direction finding ------------------------------------------------------
-static lv_obj_t *taDfId, *taDfChan;
+static lv_obj_t *taDfId, *taDfChan, *ddDf;
+static uint32_t dfNums[32];
+static uint8_t dfChans[32];
+static int dfN = 0;
 static void openDF(lv_event_t *);
 static void openDFView() {
   page = newPage();
@@ -782,34 +786,37 @@ static void openDFView() {
   addBtn(page, "Back", [](lv_event_t *) { dfSetActive(false); openApps(nullptr); });
   lv_group_focus_obj(lv_obj_get_child(page, lv_obj_get_child_cnt(page) - 2));  // Stop
 }
-static void dfRowCb(lv_event_t *e) {
-  uint32_t num;
-  uint8_t chan;
-  int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
-  if (nodeDbAt(i, &num, nullptr, 0, &chan)) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
-}
-static void dfManualCb(lv_event_t *) {
+static void dfStartCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddDf);  // 0 = "(manual)", else node index+1
+  if (sel > 0 && sel - 1 < dfN) { dfSetTarget(dfNums[sel - 1], dfChans[sel - 1]); dfSetActive(true); openDFView(); return; }
   uint32_t num = strtoul(lv_textarea_get_text(taDfId), nullptr, 16);
   uint8_t chan = (uint8_t)strtoul(lv_textarea_get_text(taDfChan), nullptr, 16);
   if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
 }
 static void openDF(lv_event_t *) {
   page = newPage();
-  int n = nodeDbCount();
-  for (int i = 0; i < n; i++) {
-    uint32_t num;
-    uint8_t chan;
+  dfN = nodeDbCount();
+  if (dfN > 32) dfN = 32;
+  String o = "(manual entry)";
+  for (int i = 0; i < dfN; i++) {
     char nm[40];
-    nodeDbAt(i, &num, nm, sizeof(nm), &chan);
-    char l[56];
-    snprintf(l, sizeof(l), "%s (0x%02x)", nm, chan);
-    lv_obj_set_user_data(addBtn(page, l, dfRowCb), (void *)(intptr_t)i);
+    nodeDbAt(i, &dfNums[i], nm, sizeof(nm), &dfChans[i]);
+    o += "\n";
+    o += nm;
+    o += " (0x";
+    o += String(dfChans[i], HEX);
+    o += ")";
   }
-  taDfId = txtField(page, "or target id (hex)", "20a3bd60");
+  fieldLabel(page, "target (node db)");
+  ddDf = lv_dropdown_create(page);
+  lv_dropdown_set_options(ddDf, o.c_str());
+  fullWidth(ddDf);
+  lv_group_add_obj(group, ddDf);
+  taDfId = txtField(page, "manual id (hex)", "f115aa60");
   taDfChan = txtField(page, "channel hash (hex)", "23");
-  addBtn(page, "Start", dfManualCb);
+  addBtn(page, "Start", dfStartCb);
   addBtn(page, "Back", appsBackCb);
-  lv_group_focus_obj(lv_obj_get_child(page, 0));
+  lv_group_focus_obj(ddDf);
 }
 
 static void openApps(lv_event_t *) {
