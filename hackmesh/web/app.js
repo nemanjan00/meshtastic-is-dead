@@ -315,7 +315,9 @@ function connect() {
           snr: f.snr,
           frequency: f.frequency,
           preset: f.preset,
-        }, { at: Date.now() }); // browser arrival time (device has no wall clock)
+          lat: f.lat,
+          lon: f.lon,
+        }, { at: Date.now() }); // browser arrival time
       } else if (env.config) {
         ui.region = env.config.region;
         ui.modem = env.config.modem;
@@ -548,6 +550,19 @@ function analyzerTab() {
         el("button", { class: "btn go", onclick: replayTx }, "TX"),
         el("span", { class: () => "blast-stat" + (editor.status.includes("✓") ? " on" : "") }, () => editor.status),
       ]),
+      // rx metadata: when it arrived, signal, frequency, and the receiver's
+      // geotag (lat/lon) if the capturing node had a GPS fix (wardriving).
+      el("p", { class: "dim" }, () => {
+        const p = selected();
+        if (!p) return "";
+        const bits = [];
+        if (p.at) bits.push("rx " + new Date(p.at).toLocaleString());
+        if (p.rssi) bits.push(p.rssi + " dBm");
+        if (p.snr != null) bits.push("snr " + p.snr);
+        if (p.frequency) bits.push((p.frequency / 1e6).toFixed(3) + " MHz");
+        if (p.lat || p.lon) bits.push("📍 " + p.lat.toFixed(5) + ", " + p.lon.toFixed(5));
+        return bits.join("   ");
+      }),
       // hex on top — two-way with the fields (onchange = commit, so no focus loss)
       el("textarea", {
         class: "hexedit", rows: "2", spellcheck: "false", value: editor.hex,
