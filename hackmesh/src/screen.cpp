@@ -1342,15 +1342,22 @@ static void showBingo(uint32_t from, int rssi) {
   lv_obj_set_style_bg_color(bingoOverlay, lv_color_hex(0x50fa7b), 0);
   lv_obj_set_style_bg_opa(bingoOverlay, LV_OPA_COVER, 0);
   lv_obj_clear_flag(bingoOverlay, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *l = lv_label_create(bingoOverlay);
   char name[48];
   if (!nodeDbName(from, name, sizeof(name))) snprintf(name, sizeof(name), "!%08x", (unsigned)from);
+  // Big "BINGO!" title (montserrat_28) + detail line in hm_font so node names
+  // keep their Serbian/emoji glyphs (montserrat is ASCII-only).
+  lv_obj_t *title = lv_label_create(bingoOverlay);
+  lv_label_set_text(title, "BINGO!");  // montserrat_28 is ASCII-only, so no emoji here
+  lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
+  lv_obj_set_style_text_color(title, lv_color_hex(0x282a36), 0);
+  lv_obj_align(title, LV_ALIGN_CENTER, 0, -46);
+  lv_obj_t *det = lv_label_create(bingoOverlay);
   char t[96];
-  snprintf(t, sizeof(t), "\xF0\x9F\x8E\x89 BINGO!\nare you\n%s?\n%d dBm", name, rssi);  // 🎉
-  lv_label_set_text(l, t);
-  lv_obj_set_style_text_color(l, lv_color_hex(0x282a36), 0);
-  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_center(l);
+  snprintf(t, sizeof(t), "are you\n%s?\n%d dBm", name, rssi);
+  lv_label_set_text(det, t);
+  lv_obj_set_style_text_color(det, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_text_align(det, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(det, LV_ALIGN_CENTER, 0, 24);
   bingoUntil = millis() + 6000;
   powerHaptic();
 }
