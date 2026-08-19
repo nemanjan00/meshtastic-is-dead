@@ -35,6 +35,7 @@
 // hm_font.c is C, so declare with C linkage (not hm::hm_font).
 extern "C" {
 LV_FONT_DECLARE(hm_font);
+LV_FONT_DECLARE(hm_font_big);  // size-30 Montserrat+Serbian, for the BINGO splash
 }
 
 namespace hm {
@@ -1424,17 +1425,18 @@ static void showBingo(uint32_t from, int rssi) {
   lv_obj_clear_flag(bingoOverlay, LV_OBJ_FLAG_SCROLLABLE);
   char name[48];
   if (!nodeDbName(from, name, sizeof(name))) snprintf(name, sizeof(name), "!%08x", (unsigned)from);
-  // Big "BINGO!" title (montserrat_28) + detail line in hm_font so node names
-  // keep their Serbian/emoji glyphs (montserrat is ASCII-only).
+  // Whole splash in the big font (size 30, keeps Serbian glyphs in node names) so
+  // it's legible across the room — not just the title.
   lv_obj_t *title = lv_label_create(bingoOverlay);
-  lv_label_set_text(title, "BINGO!");  // montserrat_28 is ASCII-only, so no emoji here
-  lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
+  lv_label_set_text(title, "BINGO!");
+  lv_obj_set_style_text_font(title, &hm_font_big, 0);
   lv_obj_set_style_text_color(title, lv_color_hex(0x282a36), 0);
-  lv_obj_align(title, LV_ALIGN_CENTER, 0, -46);
+  lv_obj_align(title, LV_ALIGN_CENTER, 0, -56);
   lv_obj_t *det = lv_label_create(bingoOverlay);
   char t[96];
   snprintf(t, sizeof(t), "are you\n%s?\n%d dBm", name, rssi);
   lv_label_set_text(det, t);
+  lv_obj_set_style_text_font(det, &hm_font_big, 0);
   lv_obj_set_style_text_color(det, lv_color_hex(0x282a36), 0);
   lv_obj_set_style_text_align(det, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(det, LV_ALIGN_CENTER, 0, 24);
