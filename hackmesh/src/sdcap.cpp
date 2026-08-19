@@ -7,6 +7,7 @@
 
 #include "hm_log.h"
 #include "hwlock.h"
+#include "power.h"
 
 namespace hm {
 
@@ -56,6 +57,8 @@ static void onFrame(const Frame &f) {
 
 void sdcapBegin(PacketBus &bus) {
   s_bus = &bus;
+  powerSdEnable(true);  // power the SD slot (XL9555 pin 12) BEFORE SD.begin, else
+  delay(10);            // the card is unpowered and mount fails ("no SD")
   xSemaphoreTake(spiLock(), portMAX_DELAY);
   // Deselect the other devices sharing FSPI so none holds the bus low during SD
   // init (LilyGoLib does the same before SD.begin).

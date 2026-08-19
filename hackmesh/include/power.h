@@ -21,7 +21,8 @@ struct Power {
 };
 
 void powerBegin();     // read RTC (PCF85063) -> settimeofday (UTC); TZ=UTC0
-Power powerRead();     // read BQ27220
+Power powerRead();     // read BQ27220 (UI task only — shared I2C bus)
+Power powerLast();     // last cached reading, I2C-free (safe from the web task)
 
 // Time. The device clock is kept in UTC; timezone is a display concern (web).
 // powerSetTime() is safe from any task: it sets the system clock immediately
@@ -45,6 +46,7 @@ void powerSetTzMin(int32_t m);
 void powerGpsEnable(bool on);
 bool powerGpsEnabled();
 void powerAmpEnable(bool on);  // ES8311 audio amplifier rail (XL9555 bit1)
+void powerSdEnable(bool on);   // microSD power rail (XL9555 pin 12) — call before SD.begin()
 
 void powerHaptic();  // pulse the DRV2605 motor (UI-task only — shared I2C)
 

@@ -531,6 +531,27 @@ void setup() {
     pb_encode(&os, hackmesh_WifiStatus_fields, &s);
     res.proto(buf, os.bytes_written);
   });
+  // Live status for the web dashboard (radio TX/RX activity, GPS, battery, SD).
+  // JSON (polled by the UI). Battery comes from powerLast() — the UI task's last
+  // cached BQ27220 read — so this handler never touches I2C off-task.
+  api.get("/api/status", [](Req &, Res &res) {
+    Power p = powerLast();
+    GpsFix g = gpsFix();
+    uint32_t now = millis();
+    long txAgo = radioLastTxMs() ? (long)(now - radioLastTxMs()) : -1;
+    long rxAgo = radioLastRxMs() ? (long)(now - radioLastRxMs()) : -1;
+    char b[420];
+    snprintf(b, sizeof(b),
+             "{\"radio\":{\"ready\":%s,\"tx_ago_ms\":%ld,\"rx_ago_ms\":%ld},"
+             "\"gps\":{\"enabled\":%s,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sats\":%u},"
+             "\"batt\":{\"present\":%s,\"mv\":%u,\"soc\":%u,\"charging\":%s,\"current_ma\":%d,\"temp_c\":%d},"
+             "\"sd\":{\"present\":%s,\"capturing\":%s,\"count\":%u}}",
+             radioReady() ? "true" : "false", txAgo, rxAgo,
+             powerGpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats,
+             p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC,
+             sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount());
+    res.json(b);
+  });
   // WiFi scan: async + poll. First call kicks off a background scan and returns
   // {"scanning":true}; poll until it returns {"networks":[{ssid,rssi},...]}.
   api.get("/api/wifi/scan", [](Req &, Res &res) {

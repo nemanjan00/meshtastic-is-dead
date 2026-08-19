@@ -20,10 +20,13 @@ namespace hm {
 // XL9555 I2C GPIO expander (PCA9555 map) gates peripheral power rails. GPS_EN is
 // port-0 bit 4; hackmesh must drive it or the GPS never powers on.
 #define XL9555_ADDR 0x20
-#define XL9555_OUT0 0x02
-#define XL9555_CFG0 0x06
+#define XL9555_OUT0 0x02  // output port 0 (pins 0..7)
+#define XL9555_OUT1 0x03  // output port 1 (pins 8..15)
+#define XL9555_CFG0 0x06  // direction port 0
+#define XL9555_CFG1 0x07  // direction port 1
 #define EXP_DRV_EN 0   // haptic driver power rail
 #define EXP_GPS_EN 4
+#define EXP_SD_EN 12   // microSD power/enable (XL9555 pin 12, port1 bit4) — HIGH = on
 #define DRV2605_ADDR 0x5A
 // BQ25896 charger/PMU (separate from the BQ27220 gauge). The factory (LilyGoLib)
 // configures it at boot; we previously left it on power-on defaults (4.208V /
@@ -73,15 +76,22 @@ static void i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *data, uint8_t n) 
 // Drive one XL9555 output pin (read-modify-write: other rails/pins are left
 // exactly as they are — LoRa/keyboard/display run on their power-up defaults).
 static void xlSetPin(uint8_t pin, bool on) {
+  const uint8_t cfgReg = pin < 8 ? XL9555_CFG0 : XL9555_CFG1;  // port0 (0..7) / port1 (8..15)
+  const uint8_t outReg = pin < 8 ? XL9555_OUT0 : XL9555_OUT1;
+  const uint8_t bit = pin & 7;
   uint8_t cfg, out;
-  if (!i2cReadN(XL9555_ADDR, XL9555_CFG0, &cfg, 1)) return;  // no expander -> skip
-  cfg &= ~(1 << pin);  // as output
-  i2cWrite(XL9555_ADDR, XL9555_CFG0, &cfg, 1);
-  if (!i2cReadN(XL9555_ADDR, XL9555_OUT0, &out, 1)) return;
-  if (on) out |= (1 << pin);
-  else out &= ~(1 << pin);
-  i2cWrite(XL9555_ADDR, XL9555_OUT0, &out, 1);
+  if (!i2cReadN(XL9555_ADDR, cfgReg, &cfg, 1)) return;  // no expander -> skip
+  cfg &= ~(1 << bit);  // as output
+  i2cWrite(XL9555_ADDR, cfgReg, &cfg, 1);
+  if (!i2cReadN(XL9555_ADDR, outReg, &out, 1)) return;
+  if (on) out |= (1 << bit);
+  else out &= ~(1 << bit);
+  i2cWrite(XL9555_ADDR, outReg, &out, 1);
 }
+// Power the microSD slot via the XL9555 (pin 12). Must run before SD.begin(),
+// or the card is unpowered and SD.begin fails (the "no SD" bug). I2C, so call it
+// at boot (setup, single-task) — not from the web task.
+void powerSdEnable(bool on) { xlSetPin(EXP_SD_EN, on); }
 void powerGpsEnable(bool on) {
   xlSetPin(EXP_GPS_EN, on);
   s_gpsPowered = on;
@@ -205,6 +215,8 @@ void powerServiceRtc() {
 
 bool powerRtcPresent() { return s_rtcPresent; }
 
+static Power s_lastPower;  // last reading, so other tasks can read battery w/o I2C
+
 Power powerRead() {
   Power p;
   uint16_t mv = bqWord(0x08);  // Voltage (mV)
@@ -219,7 +231,12 @@ Power powerRead() {
     p.tteMin = bqWord(0x16);               // TimeToEmpty (min, 0xFFFF = N/A)
     p.ttfMin = bqWord(0x18);               // TimeToFull  (min, 0xFFFF = N/A)
   }
+  s_lastPower = p;  // cache for powerLast() (called from the web/AsyncTCP task)
   return p;
 }
+
+// Last cached reading. I2C-free, so it's safe to call off the UI task (the web
+// server task) — powerRead() itself must stay UI-task only (shared I2C bus).
+Power powerLast() { return s_lastPower; }
 
 }  // namespace hm
