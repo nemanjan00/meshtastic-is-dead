@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <RadioLib.h>
 #include <SPI.h>
+#include <time.h>
 
 #include "config.h"
 #include "frame.h"
@@ -210,6 +211,7 @@ void radioLoop() {
     Frame f;
     f.dir = Frame::RX;
     f.timestampMs = millis();
+    f.epoch = (uint32_t)time(nullptr);  // wall-clock capture (uptime-ish if RTC unset)
     f.rssi = rssi;
     f.snr = snr;
     f.frequency = (uint32_t)(radioFreqMHz(config.region, config.modem) * 1e6f);

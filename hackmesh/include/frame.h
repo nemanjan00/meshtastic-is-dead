@@ -29,6 +29,7 @@ struct Frame {
   Kind kind = RF;
   Dir dir = RX;
   uint32_t timestampMs = 0;
+  uint32_t epoch = 0;       // RF: wall-clock capture time (UTC seconds, RTC); 0 = no clock
   int16_t rssi = 0;         // RF: dBm
   float snr = 0.0f;         // RF: dB
   uint32_t frequency = 0;   // RF: Hz

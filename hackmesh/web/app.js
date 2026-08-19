@@ -317,7 +317,10 @@ function connect() {
           snr: f.snr,
           frequency: f.frequency,
           preset: f.preset,
-        }, { at: Date.now() }); // browser arrival time (device has no wall clock)
+        // Prefer the device's RTC capture time (epoch seconds) so backfilled/
+        // replayed frames show when they were HEARD, not when we received them.
+        // Fall back to browser arrival if the device has no valid clock.
+        }, { at: f.epoch > 1600000000 ? f.epoch * 1000 : Date.now() });
       } else if (env.config) {
         ui.region = env.config.region;
         ui.modem = env.config.modem;

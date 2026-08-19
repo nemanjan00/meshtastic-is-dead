@@ -26,6 +26,7 @@ message Frame {
   uint32 preset = 7;        // modem index this frame used
   float lat = 8;            // receiver location at capture (wardriving), 0 = no fix
   float lon = 9;
+  uint32 epoch = 10;        // wall-clock capture time (UTC seconds from RTC); 0 = no clock
 }
 
 // Settings — two knobs. Indices into the region / modem tables.

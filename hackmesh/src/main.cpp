@@ -69,6 +69,7 @@ static void streamFrame(const Frame &f) {
     m.preset = f.preset;
     m.lat = f.lat;
     m.lon = f.lon;
+    m.epoch = f.epoch;
     size_t n = f.len < sizeof(m.payload.bytes) ? f.len : sizeof(m.payload.bytes);
     if (n && f.payload) memcpy(m.payload.bytes, f.payload, n);
     m.payload.size = n;
@@ -102,7 +103,7 @@ struct RfEntry {
   uint8_t dir, preset;
   int16_t rssi;
   float snr;
-  uint32_t freq, ts;
+  uint32_t freq, ts, epoch;
   float lat, lon;
 };
 static constexpr int RF_RING = 128;
@@ -121,6 +122,7 @@ static void rfRingStore(const Frame &f) {
   e.snr = f.snr;
   e.freq = f.frequency;
   e.ts = f.timestampMs;
+  e.epoch = f.epoch;
   e.lat = f.lat;
   e.lon = f.lon;
   s_rfHead = (s_rfHead + 1) % RF_RING;
@@ -141,6 +143,7 @@ static size_t encodeRfEntry(const RfEntry &e, uint8_t *buf, size_t cap) {
   m.preset = e.preset;
   m.lat = e.lat;
   m.lon = e.lon;
+  m.epoch = e.epoch;
   memcpy(m.payload.bytes, e.payload, e.len);
   m.payload.size = e.len;
   pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
