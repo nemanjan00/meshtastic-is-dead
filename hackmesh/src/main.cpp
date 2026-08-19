@@ -373,9 +373,13 @@ static void drainCommands() {
         ESP.restart();
         break;
       case CMD_SHUTDOWN:
-        logf("shutdown requested (deep sleep)");
+        logf("shutdown requested (PMU power-off)");
+#ifdef HAS_SCREEN
+        powerRequestShutdown();  // UI task opens BATFET (ship mode) — real power-off
+#else
         delay(100);
-        esp_deep_sleep_start();  // T-Pager true power-off needs the PMU; TODO
+        esp_deep_sleep_start();  // Heltec: no BQ25896/menu, just halt the CPU
+#endif
         break;
       case CMD_SET_CHANNELS: {
         hackmesh_Channels ch = hackmesh_Channels_init_zero;

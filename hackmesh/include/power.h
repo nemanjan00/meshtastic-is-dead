@@ -28,8 +28,15 @@ Power powerRead();     // read BQ27220
 // and QUEUES the battery-backed RTC chip write, which powerServiceRtc() flushes
 // on the UI task (I2C is shared with the keyboard/gauge there — no bus race).
 void powerSetTime(time_t epochUtc);
-void powerServiceRtc();  // call from the UI task; writes a queued RTC update
+void powerServiceRtc();  // call from the UI task; flushes a queued RTC write + services shutdown
 bool powerRtcPresent();  // did the PCF85063 answer at boot?
+
+// True power-off. Safe from any task: it only sets a flag; the actual BQ25896
+// PMU write (ship mode — opens BATFET, cutting battery power) runs on the UI
+// task via powerServiceRtc(), because I2C is shared there and Wire isn't
+// thread-safe. (esp_deep_sleep, the old behaviour, left the radio/display/GPS
+// rails powered and drained a full battery overnight.)
+void powerRequestShutdown();
 
 int32_t powerTzMin();          // display timezone offset (minutes), persisted (NVS)
 void powerSetTzMin(int32_t m);

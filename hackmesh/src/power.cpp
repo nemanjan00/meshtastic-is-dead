@@ -2,6 +2,7 @@
 
 #include <Preferences.h>
 #include <Wire.h>
+#include <esp_sleep.h>
 #include <sys/time.h>
 #include <time.h>
 
@@ -34,6 +35,7 @@ static bool s_gpsPowered = false;
 static bool s_rtcPresent = false;
 static volatile bool s_rtcPending = false;
 static volatile time_t s_rtcEpoch = 0;
+static volatile bool s_shutdownPending = false;
 static int32_t s_tzMin = 0;
 
 int32_t powerTzMin() { return s_tzMin; }
@@ -170,10 +172,35 @@ void powerSetTime(time_t epochUtc) {
   s_rtcPending = true;
 }
 
+// True power-off (UI-task only — I2C). Drop the peripheral rails, then tell the
+// BQ25896 to open BATFET (ship mode) so the battery is disconnected and the board
+// powers down. REG09 bit5 = BATFET_DIS (force off), bit3 = BATFET_DLY (0 = now).
+// On USB the system stays up on VBUS and on Heltec there's no BQ25896, so fall
+// back to deep sleep to at least halt the CPU. Power button re-enables BATFET.
+static void doPowerOff() {
+  xlSetPin(EXP_GPS_EN, false);   // GPS rail off
+  xlSetPin(EXP_DRV_EN, false);   // haptic driver rail off
+  powerAmpEnable(false);         // audio amp off
+  uint8_t v;
+  if (i2cReadN(BQ25896_ADDR, 0x09, &v, 1)) {
+    v = (uint8_t)((v | 0x20) & ~0x08);  // BATFET_DIS=1, BATFET_DLY=0
+    i2cWrite(BQ25896_ADDR, 0x09, &v, 1);
+  }
+  delay(120);               // let the FET open on the battery path
+  esp_deep_sleep_start();   // fallback (USB / no PMU): halt the CPU
+}
+
+void powerRequestShutdown() { s_shutdownPending = true; }
+
 void powerServiceRtc() {
-  if (!s_rtcPending) return;
-  s_rtcPending = false;
-  rtcWrite(s_rtcEpoch);
+  if (s_rtcPending) {
+    s_rtcPending = false;
+    rtcWrite(s_rtcEpoch);
+  }
+  if (s_shutdownPending) {  // serviced here so the PMU I2C write stays on the UI task
+    s_shutdownPending = false;
+    doPowerOff();
+  }
 }
 
 bool powerRtcPresent() { return s_rtcPresent; }
