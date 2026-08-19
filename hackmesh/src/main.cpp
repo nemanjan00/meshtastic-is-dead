@@ -108,7 +108,7 @@ struct RfEntry {
   uint32_t freq, ts, epoch;
   float lat, lon;
 };
-static constexpr int RF_RING = 128;
+static constexpr int RF_RING = 2048;  // ~600 KB in PSRAM (RfEntry ~292 B) — deep history
 static RfEntry *s_rfRing = nullptr;
 static int s_rfHead = 0, s_rfCount = 0;
 
@@ -341,7 +341,7 @@ static void wsBackfillTick() {
     if (!b.active) continue;
     AsyncWebSocketClient *c = ws.client(b.id);
     if (!c || c->status() != WS_CONNECTED) { b.active = false; continue; }
-    for (int k = 0; k < 6 && b.left > 0 && !c->queueIsFull(); k++) {
+    for (int k = 0; k < 16 && b.left > 0 && !c->queueIsFull(); k++) {  // paced by queueIsFull; deep ring needs a faster drain
       size_t n = encodeRfEntry(s_rfRing[b.idx], buf, sizeof(buf));
       if (n) c->binary(buf, n);
       b.idx = (b.idx + 1) % RF_RING;
