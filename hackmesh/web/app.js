@@ -1012,7 +1012,9 @@ function nodesTab() {
         ];
       }));
     }),
-    el("button", { class: "btn del", onclick: () => { for (const k of Object.keys(nodes)) delete nodes[k]; bumpNodes(); } }, "clear node db"),
+    // Clears the DEVICE's NodeDB (RAM + SD); the empty set then comes back over
+    // the WS. Clearing only the local view would refill on the next push.
+    el("button", { class: "btn del", onclick: () => fetch("/api/nodedb/clear", { method: "POST" }).catch(() => {}) }, "clear node db (device)"),
   ]);
 }
 

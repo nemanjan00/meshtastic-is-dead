@@ -427,6 +427,9 @@ static void drainCommands() {
       case CMD_IMPERSONATE:
         impersonate.applyCmd(c.data, c.len);
         break;
+      case CMD_NODEDB_CLEAR:
+        nodeDbClear();
+        break;
       case CMD_REBOOT:
         logf("reboot requested");
         delay(100);
@@ -651,6 +654,10 @@ void setup() {
     out += "]}";
     WiFi.scanDelete();
     res.json(out);
+  });
+  api.post("/api/nodedb/clear", [](Req &, Res &res) {
+    controlPostBody(CMD_NODEDB_CLEAR, nullptr, 0);
+    res.status(202, "cleared");
   });
   api.post("/api/sd/format", [](Req &, Res &res) {
     controlPostBody(CMD_SD_FORMAT, nullptr, 0);  // UNCONDITIONAL wipe+FAT32; web must confirm first

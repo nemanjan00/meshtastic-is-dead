@@ -214,6 +214,21 @@ void nodeDbLoadSd() {
   logf("nodedb: restored %d nodes from SD", s_count);
 }
 
+// Wipe the whole registry (RAM + the SD file). Loop task. Pushes the now-empty
+// set to web clients (s_dirty) and drops the persisted copy so it stays empty
+// across reboot.
+void nodeDbClear() {
+  { NdbLock g; s_count = 0; }
+  s_dirty = true;      // broadcast the empty table
+  s_sdDirty = false;   // nothing to persist
+  if (sdcapPresent()) {
+    xSemaphoreTake(spiLock(), portMAX_DELAY);
+    SD.remove(NODEDB_FILE);
+    xSemaphoreGive(spiLock());
+  }
+  logf("nodedb: cleared");
+}
+
 // Throttled save on change — SD writes are slow and wear the card, so coalesce.
 void nodeDbTick() {
   if (!s_sdDirty) return;
