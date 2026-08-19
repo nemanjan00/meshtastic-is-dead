@@ -151,16 +151,14 @@ const numDec = (s) => { const v = parseInt(String(s), 10); return Number.isNaN(v
 
 // Tracked decode results — reads subscribe, writes notify. No decodeVersion.
 const dec = state({}); // id -> { mode, data?, plain? }  (full decode; stored, not cached)
-const NODES_KEY = "hm-nodes";
-const loadNodes = () => { try { return JSON.parse(localStorage.getItem(NODES_KEY)) || {}; } catch { return {}; } };
-const nodes = state(loadNodes()); // fromId -> { long, short }  (persisted NodeInfo registry)
+// Node registry — MIRRORS the device's NodeDB (fed by the WS node_db envelope),
+// session-only. No localStorage, no browser-side merge: the node is the single
+// source of truth, so the list can't drift or keep stale/evicted entries.
+const nodes = state({}); // fromId -> { long, short }
 // Explicit revision counter: qrp per-key tracking doesn't cover Object.keys()
 // enumeration, so the Node-DB list subscribes to this instead (bumped on change).
 const nodesMeta = state({ rev: 0 });
-const saveNodes = () => {
-  try { localStorage.setItem(NODES_KEY, JSON.stringify(nodes)); } catch { /* quota */ }
-  nodesMeta.rev++;
-};
+const bumpNodes = () => nodesMeta.rev++;
 const seen = state({ portnums: {}, nodes: {}, channels: {} }); // distinct value sets for dropdowns
 const view = state({ list: [] }); // the filtered, newest-first view the list renders
 const byId = new Map(); // id -> packet (O(1) selection)
@@ -206,10 +204,8 @@ async function decodePacket(p, d, key, gen) {
   const pn = result.data && typeof result.data.portnum === "string" ? result.data.portnum : null;
   if (pn) {
     if (!seen.portnums[pn]) seen.portnums = { ...seen.portnums, [pn]: 1 };
-    if (pn === "NODEINFO_APP" && result.data.payload && result.data.payload.long_name) {
-      nodes[hv(d, "from") >>> 0] = { long: result.data.payload.long_name, short: result.data.payload.short_name };
-      saveNodes();  // persist across reloads
-    }
+    // NB: node names come ONLY from the device's node_db push (no browser-side
+    // merge) — the device is authoritative.
   }
   const nid = nodeIdStr(hv(d, "from"));
   if (!seen.nodes[nid]) seen.nodes = { ...seen.nodes, [nid]: 1 };
@@ -292,6 +288,7 @@ effect(() => {
   seen.nodes = {};
   for (const id of Object.keys(dec)) delete dec[id];
   for (const id of Object.keys(nodes)) delete nodes[id];
+  bumpNodes();
   // Snapshot before the loop: correct by design, not by rAF timing — a packet
   // arriving mid-loop (its own valid keyGen) won't perturb this iteration.
   for (const p of Array.from(byId.values())) {
@@ -368,10 +365,11 @@ function connect() {
       } else if (env.channels) {
         store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
       } else if (env.node_db) {
+        for (const k of Object.keys(nodes)) delete nodes[k];  // mirror the device exactly (no merge)
         (env.node_db.nodes || []).forEach((n) => {
           nodes[n.num >>> 0] = { long: n.long_name || "", short: n.short_name || "" };
         });
-        saveNodes();  // merge device registry into the persisted map
+        bumpNodes();  // refresh the Node-DB list
       } else if (env.gps_rtc) {
         const g = env.gps_rtc;
         gps.present = !!g.gps_present; gps.fix = !!g.gps_fix;
@@ -1014,7 +1012,7 @@ function nodesTab() {
         ];
       }));
     }),
-    el("button", { class: "btn del", onclick: () => { for (const k of Object.keys(nodes)) delete nodes[k]; saveNodes(); } }, "clear node db"),
+    el("button", { class: "btn del", onclick: () => { for (const k of Object.keys(nodes)) delete nodes[k]; bumpNodes(); } }, "clear node db"),
   ]);
 }
 
@@ -1084,8 +1082,21 @@ function nodePicker(onpick) {
   ]);
 }
 
+// <select> of configured channels -> onpick(hashHex, keyB64), prefilling both.
+function channelPicker(onpick) {
+  return el("select", { class: "keyin", onchange: (e) => {
+    const c = store.channels[+e.target.value];
+    if (!c) return; // "(custom)"
+    const k = store.keys.find((x) => x.id === c.key_id);
+    onpick("0x" + hx(c.hash & 0xff, 2), k && k.psk && k.psk.length ? b64enc(k.psk) : "AQ==");
+  } }, () => [
+    el("option", { value: "-1" }, "(custom)"),
+    ...store.channels.map((c, i) => el("option", { value: String(i) }, c.name || "(unnamed)")),
+  ]);
+}
+
 // Position spoof — craft a POSITION_APP as another node (from = spoofed) and TX.
-const pos = state({ from: "", lat: "45.2500", lon: "19.8300", alt: "100", channel: "8", key: "AQ==", status: "" });
+const pos = state({ from: "", lat: "45.2500", lon: "19.8300", alt: "100", channel: "0x08", key: "AQ==", status: "" });
 async function sendPosition() {
   const from = (parseInt(pos.from, 16) || 0) >>> 0;
   if (!from) { pos.status = "need target id (hex)"; return; }
@@ -1104,7 +1115,7 @@ async function sendPosition() {
     dv.setUint32(4, from, true);        // from = spoofed target
     dv.setUint32(8, id, true);          // id
     pkt[12] = 0x63;                     // flags: hop_limit 3, hop_start 3
-    pkt[13] = (parseInt(pos.channel, 10) || 0) & 0xff;  // channel hash
+    pkt[13] = (parseInt(pos.channel, 16) || 0) & 0xff;  // channel hash (hex)
     pkt.set(ct, 16);
     await http("").tx(pkt);
     pos.status = `sent ${pkt.length} B ✓`;
@@ -1122,7 +1133,8 @@ function positionTab() {
     row("target id (hex)", "from", "e.g. da56f678"),
     row("latitude", "lat"), row("longitude", "lon"), row("altitude (m)", "alt"),
     el("button", { class: "btn", onclick: () => { pos.lat = (Math.random() * 180 - 90).toFixed(4); pos.lon = (Math.random() * 360 - 180).toFixed(4); } }, "randomize location"),
-    row("channel hash", "channel"), row("key (base64)", "key"),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "channel"), channelPicker((ch, key) => { pos.channel = ch; pos.key = key; })]),
+    row("channel hash (hex)", "channel"), row("key (base64)", "key"),
     el("button", { class: "btn go", onclick: sendPosition }, "send position"),
     el("p", { class: "todo" }, () => pos.status || "—"),
   ]);
@@ -1131,13 +1143,6 @@ function positionTab() {
 // Impersonate — send a TEXT_MESSAGE_APP spoofed as a chosen node on a chosen
 // channel (crafted client-side, TX'd via /api/tx).
 const imp = state({ from: "", to: "", text: "hello mesh", channel: "0x08", key: "AQ==", status: "" });
-function impPickChannel(idx) {
-  const c = store.channels[idx];
-  if (!c) return; // "(custom)"
-  imp.channel = "0x" + hx(c.hash & 0xff, 2);
-  const k = store.keys.find((x) => x.id === c.key_id);
-  imp.key = k && k.psk && k.psk.length ? b64enc(k.psk) : "AQ==";
-}
 async function sendImpersonate() {
   const from = (parseInt(imp.from, 16) || 0) >>> 0;
   if (!from) { imp.status = "need spoof id (hex) — pick a node"; return; }
@@ -1170,13 +1175,7 @@ function impersonateTab() {
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "node db"), nodePicker((hex) => (imp.from = hex))]),
     row("spoof id (hex)", "from", "e.g. da56f678"),
     row("to (hex, blank = bcast)", "to", "broadcast"),
-    el("div", {}, () => el("div", { class: "keyrow" }, [
-      el("span", { class: "keylbl" }, "channel"),
-      el("select", { class: "keyin", onchange: (e) => impPickChannel(+e.target.value) }, [
-        el("option", { value: "-1" }, "(custom)"),
-        ...store.channels.map((c, i) => el("option", { value: String(i) }, c.name || "(unnamed)")),
-      ]),
-    ])),
+    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "channel"), channelPicker((ch, key) => { imp.channel = ch; imp.key = key; })]),
     row("channel hash (hex)", "channel"),
     row("key (base64)", "key"),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "message"), el("input", { class: "keyin", spellcheck: "false", bind: [imp, "text"] })]),
