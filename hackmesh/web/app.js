@@ -228,10 +228,19 @@ function scheduleFlush() {
   else queueMicrotask(run);
 }
 
+const seenFrames = new Set(); // dedup key from+id+device-ts (HTTP history vs live WS)
 export function addFrame(frame, meta) {
+  const d = dissect(frame.payload);
+  // The same physical frame can arrive twice — once in the HTTP history pull and
+  // once live over the WS. Dedup by header from+id + device timestamp so the list
+  // stays clean. (Imported captures skip this.)
+  if (d.ok && !(meta && meta.imported)) {
+    const key = (hv(d, "from") >>> 0) + ":" + (hv(d, "id") >>> 0) + ":" + (frame.timestampMs >>> 0);
+    if (seenFrames.has(key)) return null;
+    seenFrames.add(key);
+  }
   const p = { id: ++seq, ...frame, ...(meta || {}) };
   byId.set(p.id, p);
-  const d = dissect(p.payload);
   p.hdr = d.ok
     ? { ok: true, from: hv(d, "from"), to: hv(d, "to"), channel: hv(d, "channel") }
     : { ok: false };
@@ -299,6 +308,38 @@ effect(() => {
 });
 
 // --- transport ---------------------------------------------------------------
+// Pull the node's RF history over reliable HTTP (TCP) — immune to the WS
+// reconnect churn during page load that was silently dropping backfill. Paged:
+// each page is a concatenation of [uint16 LE len][Envelope bytes] records; an
+// empty page ends it. Dedup in addFrame keeps live WS frames from doubling.
+async function loadHistory() {
+  for (let off = 0; ; ) {
+    let ab;
+    try { ab = await (await fetch(`/api/history?off=${off}`)).arrayBuffer(); }
+    catch { return; }
+    if (!ab || !ab.byteLength) return;
+    const u = new Uint8Array(ab);
+    let p = 0, got = 0;
+    while (p + 2 <= u.length) {
+      const len = u[p] | (u[p + 1] << 8); p += 2;
+      if (!len || p + len > u.length) break;
+      try {
+        const env = Envelope.decode(u.subarray(p, p + len));
+        if (env.frame) {
+          const f = env.frame;
+          addFrame(
+            { direction: f.direction, timestampMs: f.timestamp_ms, payload: f.payload, rssi: f.rssi, snr: f.snr, frequency: f.frequency, preset: f.preset },
+            { at: f.epoch > 1600000000 ? f.epoch * 1000 : Date.now() }
+          );
+        }
+      } catch { /* skip a corrupt record */ }
+      p += len; got++;
+    }
+    if (!got) return;
+    off += got;
+  }
+}
+
 // Exponential backoff (1s → 10s cap): a rebooting ESP32-S3 shouldn't face a 1 Hz
 // reconnect storm from a constrained device. Reset on a successful open.
 let reconnectDelay = 1000;
@@ -392,6 +433,7 @@ function connect() {
 if (typeof location !== "undefined") {
   if (document.readyState === "complete") connect();
   else window.addEventListener("load", connect, { once: true });
+  loadHistory();                  // pull RF history over HTTP (WS is live-only now)
   setInterval(pollStatus, 1500);  // top-bar battery / TX-RX / GPS indicators
   pollStatus();
 }

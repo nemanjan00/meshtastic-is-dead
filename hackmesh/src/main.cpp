@@ -304,52 +304,7 @@ static size_t encodeNodeDbEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
-// Per-client RF backfill cursor. Dumping the whole ring (~128 sends) inside the
-// WS connect callback stalled the async task and triggered a reconnect storm
-// (each reconnect re-dumped the ring). Instead, register the new client here and
-// trickle the ring to it from loop() a few frames at a time, pacing on the
-// client's send queue so it never overflows.
-struct Backfill {
-  uint32_t id;
-  int idx, left;
-  bool active;
-};
-static Backfill s_bf[4] = {};
-
-// Set by the WS handshake handler when the client connects with ?reconnect=1, so
-// a reconnecting client (which already has history) doesn't get the whole RF ring
-// re-dumped. Read+cleared in the very next WS_EVT_CONNECT (same async task, so
-// handshake->connect is sequential — no race).
-static bool s_wsSkipBackfill = false;
-
-static void backfillStart(uint32_t clientId) {
-  if (!s_rfRing || !s_rfCount) return;
-  for (auto &b : s_bf) {
-    if (!b.active) {
-      b.id = clientId;
-      b.idx = (s_rfHead - s_rfCount + RF_RING) % RF_RING;
-      b.left = s_rfCount;
-      b.active = true;
-      return;
-    }
-  }  // all slots busy (>4 clients connecting at once) -> that client just misses backfill
-}
-
-static void wsBackfillTick() {
-  uint8_t buf[512];
-  for (auto &b : s_bf) {
-    if (!b.active) continue;
-    AsyncWebSocketClient *c = ws.client(b.id);
-    if (!c || c->status() != WS_CONNECTED) { b.active = false; continue; }
-    for (int k = 0; k < 16 && b.left > 0 && !c->queueIsFull(); k++) {  // paced by queueIsFull; deep ring needs a faster drain
-      size_t n = encodeRfEntry(s_rfRing[b.idx], buf, sizeof(buf));
-      if (n) c->binary(buf, n);
-      b.idx = (b.idx + 1) % RF_RING;
-      b.left--;
-    }
-    if (b.left <= 0) b.active = false;
-  }
-}
+static volatile int s_wsConn = 0, s_wsDisc = 0;  // WS connect/disconnect churn (debug)
 
 using EnvEncoder = size_t (*)(uint8_t *, size_t);
 
@@ -385,10 +340,11 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
       }
       free(buf);
     }
-    if (!s_wsSkipBackfill) backfillStart(client->id());  // trickled from loop(); skipped on reconnect
-    s_wsSkipBackfill = false;
+    // RF history is pulled by the client over HTTP (/api/history) — reliable and
+    // immune to the reconnect churn during page load. WS carries only live state.
+    s_wsConn++;
   } else if (type == WS_EVT_DISCONNECT) {
-    logf("ws client disconnected");
+    s_wsDisc++;
   }
 }
 
@@ -516,10 +472,6 @@ void setup() {
 
   // WS leg first, so early logs reach any client that connects.
   ws.onEvent(onWsEvent);
-  ws.handleHandshake([](AsyncWebServerRequest *req) {
-    s_wsSkipBackfill = req->hasParam("reconnect");  // ?reconnect=1 -> don't re-dump the RF ring
-    return true;                                     // always accept the upgrade
-  });
   server.addHandler(&ws);
   bus.subscribe(streamFrame);
   // RF backfill ring in PSRAM (falls back to heap): buffers recent RF frames so a
@@ -612,19 +564,47 @@ void setup() {
     long txAgo = radioLastTxMs() ? (long)(now - radioLastTxMs()) : -1;
     long rxAgo = radioLastRxMs() ? (long)(now - radioLastRxMs()) : -1;
     long gAgo = gpsLastRxMs() ? (long)(now - gpsLastRxMs()) : -1;  // GPS UART link liveness
-    char b[440];
+    char b[640];
     snprintf(b, sizeof(b),
              "{\"radio\":{\"ready\":%s,\"tx_ago_ms\":%ld,\"rx_ago_ms\":%ld},"
              "\"gps\":{\"enabled\":%s,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sats\":%u,\"rx_ago_ms\":%ld},"
              "\"batt\":{\"present\":%s,\"mv\":%u,\"soc\":%u,\"charging\":%s,\"current_ma\":%d,\"temp_c\":%d},"
              "\"sd\":{\"present\":%s,\"capturing\":%s,\"count\":%u},"
-             "\"nodes\":%d,\"psram_free\":%u,\"heap_free\":%u}",
+             "\"nodes\":%d,\"psram_free\":%u,\"heap_free\":%u,"
+             "\"ws\":{\"count\":%u,\"conn\":%d,\"disc\":%d}}",
              radioReady() ? "true" : "false", txAgo, rxAgo,
              powerGpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats, gAgo,
              p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC,
              sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount(),
-             nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap());
+             nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap(),
+             (unsigned)ws.count(), s_wsConn, s_wsDisc);
     res.json(b);
+  });
+  // RF history (the backfill ring) over reliable HTTP, paged — the web pulls this
+  // on load instead of relying on the timing-fragile WS backfill. Each page is a
+  // concatenation of [uint16 LE len][Envelope bytes] records. Deterministic while
+  // the ring isn't wrapped (count < RF_RING). off = frame offset from oldest.
+  api.get("/api/history", [](Req &req, Res &res) {
+    const int PAGE = 64;
+    int off = req.query("off").toInt();
+    int count = s_rfCount;
+    int start = (s_rfHead - s_rfCount + RF_RING) % RF_RING;
+    const size_t cap = PAGE * 340;  // ~22 KB; one Envelope <= ~320 B
+    uint8_t *page = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (!page) { res.proto(nullptr, 0); return; }
+    uint8_t env[512];
+    size_t total = 0;
+    for (int i = 0; i < PAGE && off + i < count; i++) {
+      int idx = (start + off + i) % RF_RING;
+      size_t n = encodeRfEntry(s_rfRing[idx], env, sizeof(env));
+      if (!n || total + 2 + n > cap) break;
+      page[total++] = (uint8_t)(n & 0xff);
+      page[total++] = (uint8_t)((n >> 8) & 0xff);
+      memcpy(page + total, env, n);
+      total += n;
+    }
+    res.proto(page, total);  // empty body => end of history
+    free(page);
   });
   // WiFi scan: async + poll. First call kicks off a background scan and returns
   // {"scanning":true}; poll until it returns {"networks":[{ssid,rssi},...]}.
@@ -717,7 +697,6 @@ void loop() {
   sdcapTick();       // paces SD replay (re-TX) when active
   relayTick();       // forwards relayed frames after their random backoff
   nodeDbTick();      // throttled persist of the node registry to SD
-  wsBackfillTick();  // trickle the RF ring to newly-connected web clients
   // Push the node registry to web clients on change, throttled: at 1000 nodes the
   // envelope is ~57 KB, so coalesce (short-circuit keeps the dirty flag until we
   // actually push).
