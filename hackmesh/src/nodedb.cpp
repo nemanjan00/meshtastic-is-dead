@@ -1,8 +1,19 @@
 #include "nodedb.h"
 
+#include <SD.h>
 #include <string.h>
 
+#include <pb_decode.h>
+#include <pb_encode.h>
+
+#include "hm_log.h"
+#include "hwlock.h"
 #include "meshcrypto.h"
+#include "sdcap.h"
+
+// Paths are relative to the SD mount root — the SD object prepends its "/sd"
+// mountpoint, so a leading "/sd" here would open "/sd/sd/...".
+#define NODEDB_FILE "/nodedb.pb"
 
 namespace hm {
 
@@ -16,7 +27,8 @@ struct Node {
 };
 static Node s_nodes[MAX_NODES];
 static int s_count = 0;
-static volatile bool s_dirty = false;
+static volatile bool s_dirty = false;    // changed since the last WS push
+static volatile bool s_sdDirty = false;  // changed since the last SD save
 
 // The table is written on the loop task (onFrame -> upsert, which memmoves on
 // eviction) and read on the UI task (nodeDbName/Count/At for the DF + Node DB
@@ -60,6 +72,7 @@ static void upsert(uint32_t num, const char *lng, const char *sht, uint8_t chan)
   if (sht && sht[0]) strlcpy(s_nodes[idx].sht, sht, sizeof(s_nodes[idx].sht));
   s_nodes[idx].chan = chan;
   s_dirty = true;
+  s_sdDirty = true;
 }
 
 // Meshtastic User: field2=long_name (string), field3=short_name (string).
@@ -133,6 +146,70 @@ bool nodeDbName(uint32_t num, char *out, size_t cap) {
       if (n[0]) { strlcpy(out, n, cap); return true; }
     }
   return false;
+}
+
+// --- SD persistence: survive reboots ----------------------------------------
+// Save the table as a hackmesh_NodeDb protobuf to /sd/nodedb.pb. Loop task only
+// (nodeDbTick / boot). The channel-hash byte isn't in the proto, so it resets to
+// 0 on reload (repopulated the next time each node is heard) — names/ids persist.
+void nodeDbSaveSd() {
+  if (!sdcapPresent()) return;
+  static hackmesh_NodeDb db;  // ~1.8 KB — off the stack
+  nodeDbFill(&db);            // snapshot (takes NdbLock internally)
+  static uint8_t buf[hackmesh_NodeDb_size];
+  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+  if (!pb_encode(&os, hackmesh_NodeDb_fields, &db)) { logf("nodedb: encode failed"); return; }
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(NODEDB_FILE, FILE_WRITE);  // truncates/rewrites
+  bool ok = false;
+  if (f) {
+    ok = f.write(buf, os.bytes_written) == os.bytes_written;
+    f.close();
+  }
+  xSemaphoreGive(spiLock());
+  logf(ok ? "nodedb: saved %d nodes (%u B) to SD" : "nodedb: SAVE FAILED (open=%d)",
+       (int)db.nodes_count, (unsigned)os.bytes_written);
+}
+
+void nodeDbLoadSd() {
+  if (!sdcapPresent()) return;
+  static uint8_t buf[hackmesh_NodeDb_size];
+  size_t n = 0;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(NODEDB_FILE, FILE_READ);
+  if (f) {
+    n = f.read(buf, sizeof(buf));
+    f.close();
+  }
+  xSemaphoreGive(spiLock());
+  if (!n) { logf("nodedb: no SD file to restore"); return; }
+  static hackmesh_NodeDb db = hackmesh_NodeDb_init_zero;
+  pb_istream_t is = pb_istream_from_buffer(buf, n);
+  if (!pb_decode(&is, hackmesh_NodeDb_fields, &db)) { logf("nodedb: SD decode failed (%u B)", (unsigned)n); return; }
+  {
+    NdbLock g;
+    s_count = 0;
+    for (int i = 0; i < (int)db.nodes_count && s_count < MAX_NODES; i++) {
+      Node &nd = s_nodes[s_count++];
+      nd.num = db.nodes[i].num;
+      strlcpy(nd.lng, db.nodes[i].long_name, sizeof(nd.lng));
+      strlcpy(nd.sht, db.nodes[i].short_name, sizeof(nd.sht));
+      nd.chan = 0;
+    }
+  }
+  s_dirty = true;  // push the restored set to web clients on connect
+  logf("nodedb: restored %d nodes from SD", s_count);
+}
+
+// Throttled save on change — SD writes are slow and wear the card, so coalesce.
+void nodeDbTick() {
+  if (!s_sdDirty) return;
+  static uint32_t last = 0;
+  uint32_t now = millis();
+  if (last && now - last < 15000) return;  // at most every 15 s
+  last = now;
+  s_sdDirty = false;
+  nodeDbSaveSd();
 }
 
 int nodeDbCount() { return s_count; }

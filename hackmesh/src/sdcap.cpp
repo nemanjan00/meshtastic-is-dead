@@ -92,7 +92,7 @@ const char *sdcapStartCapture() {
   if (!s_present || s_capturing || s_replaying) return nullptr;
   char name[32];
   for (;;) {
-    snprintf(name, sizeof(name), "/sd/cap-%04u.hmc", (unsigned)s_seq++);
+    snprintf(name, sizeof(name), "/cap-%04u.hmc", (unsigned)s_seq++);  // root-relative (SD prepends /sd)
     if (!SD.exists(name)) break;
     if (s_seq > 9999) return nullptr;
   }

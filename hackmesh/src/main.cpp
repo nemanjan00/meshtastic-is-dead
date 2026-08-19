@@ -467,6 +467,7 @@ void setup() {
   nodeDbBegin(bus);      // decode NodeInfo -> id->name registry (RAM, bounded)
   dfBegin(bus);          // direction finding: RSSI tracking + traceroute probes
   sdcapBegin(bus);       // microSD capture/replay leg (RF frames -> file)
+  nodeDbLoadSd();        // restore the node registry from SD (after the mount above)
   relayBegin(bus);       // rogue relay: dedup + re-TX (background, toggled in UI)
   uiBegin(bus);          // on-screen UI leg (IN ring + task)
 
@@ -548,11 +549,13 @@ void setup() {
              "{\"radio\":{\"ready\":%s,\"tx_ago_ms\":%ld,\"rx_ago_ms\":%ld},"
              "\"gps\":{\"enabled\":%s,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sats\":%u},"
              "\"batt\":{\"present\":%s,\"mv\":%u,\"soc\":%u,\"charging\":%s,\"current_ma\":%d,\"temp_c\":%d},"
-             "\"sd\":{\"present\":%s,\"capturing\":%s,\"count\":%u}}",
+             "\"sd\":{\"present\":%s,\"capturing\":%s,\"count\":%u},"
+             "\"nodes\":%d,\"psram_free\":%u,\"heap_free\":%u}",
              radioReady() ? "true" : "false", txAgo, rxAgo,
              powerGpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats,
              p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC,
-             sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount());
+             sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount(),
+             nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap());
     res.json(b);
   });
   // WiFi scan: async + poll. First call kicks off a background scan and returns
@@ -640,5 +643,6 @@ void loop() {
   dfTick();          // direction-finding traceroute probes (every ~5s while active)
   sdcapTick();       // paces SD replay (re-TX) when active
   relayTick();       // forwards relayed frames after their random backoff
+  nodeDbTick();      // throttled persist of the node registry to SD
   if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
 }
