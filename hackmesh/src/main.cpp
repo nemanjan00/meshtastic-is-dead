@@ -381,6 +381,9 @@ static void drainCommands() {
         esp_deep_sleep_start();  // Heltec: no BQ25896/menu, just halt the CPU
 #endif
         break;
+      case CMD_SD_FORMAT:
+        sdcapFormat();  // unconditional FAT32 format (UI already confirmed); WDT-safe
+        break;
       case CMD_SET_CHANNELS: {
         hackmesh_Channels ch = hackmesh_Channels_init_zero;
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
@@ -581,6 +584,10 @@ void setup() {
     out += "]}";
     WiFi.scanDelete();
     res.json(out);
+  });
+  api.post("/api/sd/format", [](Req &, Res &res) {
+    controlPostBody(CMD_SD_FORMAT, nullptr, 0);  // UNCONDITIONAL wipe+FAT32; web must confirm first
+    res.status(202, "formatting");
   });
   api.post("/api/reboot", [](Req &, Res &res) {
     controlPostBody(CMD_REBOOT, nullptr, 0);

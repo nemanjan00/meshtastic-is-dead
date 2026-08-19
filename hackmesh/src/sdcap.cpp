@@ -125,6 +125,40 @@ void sdcapStopCapture() {
   logf("sd: captured %u frames -> %s", (unsigned)s_count, s_lastName);
 }
 
+// User-initiated, UNCONDITIONAL reformat to FAT32 — only ever called when the
+// user explicitly confirms (never at boot; boot is mount-only). It ALWAYS makes
+// a fresh filesystem regardless of what the card held.
+//
+// Arduino's SD has no format() call — the ONLY hook that invokes f_mkfs is
+// SD.begin(format_if_empty=true), which formats when (and only when) the mount
+// fails with "no FAT". So to format *unconditionally* we guarantee the mount
+// fails first, then let that one hook do the mkfs:
+//   - card already has a valid FAT  -> begin() mounts it; wipe sector 0 (its
+//     MBR/VBR), unmount -> now it has no FAT.
+//   - card is exFAT/blank/corrupt   -> begin(false) fails and uninits the card
+//     (SDFS::begin does that), so it already has no FAT.
+// Either way the final begin(true) hits a card with no valid FAT -> f_mkfs runs.
+// f_mkfs is slow (~40 s on a big card at 4 MHz); the SD driver yields, so the
+// watchdogs stay fed. Refused only mid capture/replay (would corrupt the file).
+bool sdcapFormat() {
+  if (s_capturing || s_replaying) return false;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  SD.end();
+  if (SD.begin(SD_CS, SPI, 4000000U, "/sd", 5, false)) {  // a mountable FAT is present
+    uint8_t zero[512];
+    memset(zero, 0, sizeof(zero));
+    SD.writeRAW(zero, 0);  // wipe it so the reformat below is forced (unconditional)
+    SD.end();
+  }
+  bool ok = SD.begin(SD_CS, SPI, 4000000U, "/sd", 5, true);  // mount fails -> f_mkfs -> fresh FAT32
+  s_present = ok;
+  s_count = 0;
+  s_lastName[0] = 0;
+  xSemaphoreGive(spiLock());
+  logf(ok ? "sd: formatted (FAT32)" : "sd: format failed (no card?)");
+  return ok;
+}
+
 bool sdcapReplayLast() {
   if (!s_present || s_replaying || s_capturing || !s_lastName[0]) return false;
   xSemaphoreTake(spiLock(), portMAX_DELAY);

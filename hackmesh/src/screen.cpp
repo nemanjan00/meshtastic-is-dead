@@ -1015,12 +1015,27 @@ static void openDF(lv_event_t *) {
   lv_group_focus_obj(ddDf);
 }
 
+static void openSdCap(lv_event_t *);
+// Destructive-format confirm gate. Format wipes the card no matter what, so it
+// never fires on a single tap — this second screen is the confirmation.
+static void openSdFormatConfirm(lv_event_t *) {
+  page = newPage();
+  infoRow(page, LV_SYMBOL_WARNING " Format SD card?");
+  infoRow(page, "ERASES everything on it.");
+  addBtn(page, LV_SYMBOL_SD_CARD " Format (FAT32)", [](lv_event_t *) {
+    sdcapFormat();       // runs here on the UI task (WDT held off inside); ~seconds
+    openSdCap(nullptr);  // rebuild with the freshly-mounted card
+  });
+  addBtn(page, "Cancel", [](lv_event_t *) { openSdCap(nullptr); });
+  addBack(page, [](lv_event_t *) { openSdCap(nullptr); });
+  focusIdx(1);  // default to Cancel — Format is the deliberate choice
+}
 static void openSdCap(lv_event_t *) {
   s_appsFocus = 3;  // "SD Capture" in the Apps submenu
   page = newPage();
   char l[48];
   if (!sdcapPresent()) {
-    infoRow(page, "no SD card");
+    infoRow(page, "no card / not mounted");
   } else {
     snprintf(l, sizeof(l), "%s  %u frames", sdcapCapturing() ? "CAPTURING" : "idle",
              (unsigned)sdcapCount());
@@ -1037,6 +1052,7 @@ static void openSdCap(lv_event_t *) {
     });
     addBtn(page, "Replay last (TX)", [](lv_event_t *) { sdcapReplayLast(); });
   }
+  addBtn(page, "Format card", openSdFormatConfirm);  // works even if unmounted
   addBack(page, appsBackCb);
   focusIdx(0);
 }

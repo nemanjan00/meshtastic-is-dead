@@ -18,6 +18,7 @@ const char *sdcapLastFile();       // most recent capture filename ("" if none)
 const char *sdcapStartCapture();   // open a new file; returns its name or nullptr
 void sdcapStopCapture();
 bool sdcapReplayLast();            // replay the last captured file (re-TX on-air)
+bool sdcapFormat();                // user-initiated FAT32 format (only if no valid FAT; never wipes a working card)
 void sdcapTick();                  // paces replay; call from loop()
 
 }  // namespace hm
