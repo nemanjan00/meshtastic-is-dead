@@ -622,31 +622,6 @@ void setup() {
              nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap());
     res.json(b);
   });
-  // Node DB as JSON, for the web pickers (impersonate / position spoof). nodeDbAt
-  // is mutex-guarded so it's safe from this (AsyncTCP) task.
-  api.get("/api/nodes", [](Req &, Res &res) {
-    String out = "[";
-    out.reserve(2048);
-    int n = nodeDbCount();
-    bool first = true;
-    for (int i = 0; i < n; i++) {
-      uint32_t num = 0;
-      char name[48];
-      if (!nodeDbAt(i, &num, name, sizeof(name), nullptr)) continue;
-      String esc;  // JSON-escape (UTF-8 passes through)
-      for (size_t j = 0; name[j]; j++) {
-        char c = name[j];
-        if (c == '"' || c == '\\') { esc += '\\'; esc += c; }
-        else if ((uint8_t)c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); esc += b; }
-        else esc += c;
-      }
-      if (!first) out += ",";
-      first = false;
-      out += "{\"num\":" + String((unsigned)num) + ",\"name\":\"" + esc + "\"}";
-    }
-    out += "]";
-    res.json(out);
-  });
   // WiFi scan: async + poll. First call kicks off a background scan and returns
   // {"scanning":true}; poll until it returns {"networks":[{ssid,rssi},...]}.
   api.get("/api/wifi/scan", [](Req &, Res &res) {
