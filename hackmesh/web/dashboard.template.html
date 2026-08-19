@@ -29,7 +29,11 @@ button{font-family:inherit;font-size:.9rem}
 .topbar{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
 .brand{color:var(--purple);font-weight:700;letter-spacing:.5px}
 .tagline{color:var(--dim)}
-.link{margin-left:auto;font-size:.82rem}
+.sysbar{margin-left:auto;display:flex;align-items:center;gap:12px}
+.sysind{font-size:.82rem;color:var(--dim);white-space:nowrap}
+.sysind.on{color:var(--green)}
+.sysind.warn{color:var(--orange)}
+.link{font-size:.82rem}
 .link-connected{color:var(--green)}
 .link-connecting{color:var(--yellow)}
 .link-disconnected{color:var(--red)}
@@ -67,6 +71,7 @@ button{font-family:inherit;font-size:.9rem}
 .dir-RX{color:var(--green)} .dir-TX{color:var(--orange)} .dir-x{color:var(--dim)}
 .pk-node{color:var(--cyan);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pk-type{color:var(--purple);width:5rem;flex:none;overflow:hidden}
+.pk-chan{color:var(--yellow);width:4.6rem;flex:none;overflow:hidden;text-overflow:ellipsis;font-size:.78rem}
 .pk-rssi{color:var(--dim);margin-left:auto;flex:none}
 
 /* --- tabs --- */
