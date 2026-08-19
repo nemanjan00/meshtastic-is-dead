@@ -611,15 +611,16 @@ void setup() {
     uint32_t now = millis();
     long txAgo = radioLastTxMs() ? (long)(now - radioLastTxMs()) : -1;
     long rxAgo = radioLastRxMs() ? (long)(now - radioLastRxMs()) : -1;
-    char b[420];
+    long gAgo = gpsLastRxMs() ? (long)(now - gpsLastRxMs()) : -1;  // GPS UART link liveness
+    char b[440];
     snprintf(b, sizeof(b),
              "{\"radio\":{\"ready\":%s,\"tx_ago_ms\":%ld,\"rx_ago_ms\":%ld},"
-             "\"gps\":{\"enabled\":%s,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sats\":%u},"
+             "\"gps\":{\"enabled\":%s,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sats\":%u,\"rx_ago_ms\":%ld},"
              "\"batt\":{\"present\":%s,\"mv\":%u,\"soc\":%u,\"charging\":%s,\"current_ma\":%d,\"temp_c\":%d},"
              "\"sd\":{\"present\":%s,\"capturing\":%s,\"count\":%u},"
              "\"nodes\":%d,\"psram_free\":%u,\"heap_free\":%u}",
              radioReady() ? "true" : "false", txAgo, rxAgo,
-             powerGpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats,
+             powerGpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats, gAgo,
              p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC,
              sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount(),
              nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap());

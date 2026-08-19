@@ -10,6 +10,7 @@ namespace hm {
 void gpsBegin() {}
 void gpsLoop() {}
 GpsFix gpsFix() { return GpsFix{}; }
+uint32_t gpsLastRxMs() { return 0; }
 #else
 
 #include <Arduino.h>
@@ -30,6 +31,7 @@ static HardwareSerial gpsSerial(1);
 static GpsFix fix;
 static char line[100];
 static uint8_t pos = 0;
+static uint32_t s_lastRx = 0;  // millis of the last byte off the UART (link liveness)
 
 // NMEA ddmm.mmmm + hemisphere -> decimal degrees.
 static float nmeaCoord(const char *v, const char *hemi) {
@@ -100,6 +102,8 @@ void gpsBegin() {
 void gpsLoop() {
   while (gpsSerial.available()) {
     char c = gpsSerial.read();
+    s_lastRx = millis();  // bytes flowing => we ARE talking to the module
+
     if (c == '\n' || pos >= sizeof(line) - 1) {
       line[pos] = 0;
       if (!strncmp(line, "$GPGGA", 6) || !strncmp(line, "$GNGGA", 6)) parseGGA(line);
@@ -112,6 +116,7 @@ void gpsLoop() {
 }
 
 GpsFix gpsFix() { return fix; }
+uint32_t gpsLastRxMs() { return s_lastRx; }
 
 #endif  // HAS_GPS
 

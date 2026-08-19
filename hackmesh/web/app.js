@@ -76,7 +76,7 @@ const timeform = state({ dt: "", tz: -new Date().getTimezoneOffset() });
 
 // Live device status for the top-bar indicators (battery + TX/RX activity aren't
 // in the WS stream), polled from /api/status. Flat scalars so reads are reactive.
-const sys = state({ battPresent: false, soc: 0, charging: false, txAgo: -1, rxAgo: -1, gEnabled: false, gfix: false, gsats: 0 });
+const sys = state({ battPresent: false, soc: 0, charging: false, txAgo: -1, rxAgo: -1, gEnabled: false, gfix: false, gsats: 0, gLink: -1 });
 function pollStatus() {
   fetch("/api/status").then((r) => r.json()).then((s) => {
     sys.battPresent = !!(s.batt && s.batt.present);
@@ -87,6 +87,7 @@ function pollStatus() {
     sys.gEnabled = !!(s.gps && s.gps.enabled);
     sys.gfix = !!(s.gps && s.gps.fix);
     sys.gsats = s.gps ? s.gps.sats : 0;
+    sys.gLink = s.gps ? s.gps.rx_ago_ms : -1;  // ms since last NMEA byte (-1 = never)
   }).catch(() => {});
 }
 
@@ -1221,9 +1222,14 @@ if (root)
       el("span", { class: "brand" }, "hackmesh"),
       el("span", { class: "tagline" }, "meshtastic multitool"),
       el("div", { class: "sysbar" }, [
-        // GPS: off / searching / fix+sats
-        el("span", { class: () => "sysind" + (sys.gfix ? " on" : sys.gEnabled ? " warn" : "") },
-          () => sys.gEnabled ? (sys.gfix ? "GPS " + sys.gsats : "GPS…") : "GPS off"),
+        // GPS: off / silent(⚠, powered but no NMEA) / streaming N sats / fix
+        el("span", { class: () => sys.gfix ? "sysind on" : sys.gEnabled ? " sysind warn" : "sysind" },
+          () => {
+            if (!sys.gEnabled) return "GPS off";
+            const live = sys.gLink >= 0 && sys.gLink < 3000;
+            if (!live) return "GPS ⚠";  // powered but not talking (silent/dead)
+            return "GPS " + sys.gsats + (sys.gfix ? "" : "…");  // streaming; … until a fix
+          }),
         // battery: SoC % + charging bolt
         el("span", { class: () => "sysind" + (sys.charging ? " on" : sys.battPresent && sys.soc <= 15 ? " warn" : "") },
           () => sys.battPresent ? sys.soc + "%" + (sys.charging ? "⚡" : "") : "batt —"),

@@ -19,5 +19,6 @@ struct GpsFix {
 void gpsBegin();
 void gpsLoop();      // call from loop(): drain UART, parse
 GpsFix gpsFix();
+uint32_t gpsLastRxMs();  // millis() of the last byte from the module (0 = never) — "are we talking to it?"
 
 }  // namespace hm

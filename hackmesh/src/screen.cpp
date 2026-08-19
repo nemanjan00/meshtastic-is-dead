@@ -447,6 +447,7 @@ static void fieldLabel(lv_obj_t *parent, const char *txt) {
   lv_label_set_text(l, txt);
   lv_obj_set_style_text_color(l, lv_color_hex(0x9aa0b0), 0);
   lv_obj_set_style_pad_top(l, 2, 0);
+  focusStop(l);  // a focus stop so the wheel can scroll TO the label (was skipped -> off-screen)
 }
 
 // ---- pages (mirror the web tabs) --------------------------------------------
@@ -964,6 +965,16 @@ static void openTime(lv_event_t *) {
   fmtLocalTime(l, sizeof(l));
   timeLbl = infoRow(page, l);  // ticked live in screenService()
   GpsFix fx = gpsFix();
+  // Link liveness — proves we're actually talking to the module (vs powered but
+  // silent = dead/miswired), independent of whether it has a fix yet.
+  uint32_t rx = gpsLastRxMs();
+  uint32_t age = rx ? (millis() - rx) : 0;
+  const char *link = !powerGpsEnabled() ? "powered off"
+                     : rx == 0            ? "NO DATA (silent)"
+                     : age < 3000         ? "LIVE (NMEA streaming)"
+                                          : "stale (no recent data)";
+  snprintf(l, sizeof(l), "link: %s", link);
+  infoRow(page, l);
   snprintf(l, sizeof(l), "GPS: %s   sats %u", fx.valid ? "fix" : "no fix", (unsigned)fx.sats);
   infoRow(page, l);
   if (fx.valid) {
