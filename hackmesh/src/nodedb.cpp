@@ -1,9 +1,9 @@
 #include "nodedb.h"
 
 #include <SD.h>
+#include <esp_heap_caps.h>
 #include <string.h>
 
-#include <pb_decode.h>
 #include <pb_encode.h>
 
 #include "hm_log.h"
@@ -13,11 +13,12 @@
 
 // Paths are relative to the SD mount root — the SD object prepends its "/sd"
 // mountpoint, so a leading "/sd" here would open "/sd/sd/...".
-#define NODEDB_FILE "/nodedb.pb"
+#define NODEDB_FILE "/nodedb.bin"
+#define NODEDB_MAGIC 0x314e4d48u  // "HMN1"
 
 namespace hm {
 
-#define MAX_NODES 32
+#define MAX_NODES 1000  // ~56 KB in PSRAM; the mesh can be large
 
 struct Node {
   uint32_t num;
@@ -25,7 +26,9 @@ struct Node {
   char sht[9];
   uint8_t chan;  // channel hash byte last heard on (for direction-finding TX)
 };
-static Node s_nodes[MAX_NODES];
+// In PSRAM (8 MB, mostly free): 1000*sizeof(Node) ~ 56 KB, too big for internal
+// DRAM static. Allocated in nodeDbBegin(); everything guards a null s_nodes.
+static Node *s_nodes = nullptr;
 static int s_count = 0;
 static volatile bool s_dirty = false;    // changed since the last WS push
 static volatile bool s_sdDirty = false;  // changed since the last SD save
@@ -56,6 +59,7 @@ static uint32_t rvarint(const uint8_t *b, size_t len, size_t &i) {
 }
 
 static void upsert(uint32_t num, const char *lng, const char *sht, uint8_t chan) {
+  if (!s_nodes) return;
   NdbLock g;
   int idx = -1;
   for (int i = 0; i < s_count; i++)
@@ -118,18 +122,33 @@ static void onFrame(const Frame &f) {
 
 void nodeDbBegin(PacketBus &bus) {
   s_lock = xSemaphoreCreateMutex();
+  s_nodes = (Node *)heap_caps_malloc(sizeof(Node) * MAX_NODES, MALLOC_CAP_SPIRAM);
+  if (!s_nodes) s_nodes = (Node *)malloc(sizeof(Node) * MAX_NODES);  // unlikely fallback
   bus.subscribe(onFrame);
 }
 
-void nodeDbFill(hackmesh_NodeDb *out) {
+// nanopb encode callback for the repeated NodeDb.nodes field. Streaming the nodes
+// (FT_CALLBACK) keeps them OUT of the Envelope union, so the union stays ~1 KB —
+// a fixed nodes[1000] array would balloon every Envelope (incl. per-frame LOG/RF
+// ones on the stack) to ~56 KB. Streamed one submessage at a time under the lock.
+static bool encodeNodesCb(pb_ostream_t *stream, const pb_field_t *field, void *const *arg) {
+  (void)arg;
+  if (!s_nodes) return true;
   NdbLock g;
-  int n = s_count < MAX_NODES ? s_count : MAX_NODES;
-  out->nodes_count = n;
-  for (int i = 0; i < n; i++) {
-    out->nodes[i].num = s_nodes[i].num;
-    strlcpy(out->nodes[i].long_name, s_nodes[i].lng, sizeof(out->nodes[i].long_name));
-    strlcpy(out->nodes[i].short_name, s_nodes[i].sht, sizeof(out->nodes[i].short_name));
+  for (int i = 0; i < s_count; i++) {
+    hackmesh_NodeInfo ni = hackmesh_NodeInfo_init_zero;
+    ni.num = s_nodes[i].num;
+    strlcpy(ni.long_name, s_nodes[i].lng, sizeof(ni.long_name));
+    strlcpy(ni.short_name, s_nodes[i].sht, sizeof(ni.short_name));
+    if (!pb_encode_tag_for_field(stream, field)) return false;
+    if (!pb_encode_submessage(stream, hackmesh_NodeInfo_fields, &ni)) return false;
   }
+  return true;
+}
+
+void nodeDbFill(hackmesh_NodeDb *out) {
+  out->nodes.funcs.encode = encodeNodesCb;  // streamed at pb_encode time (see cb)
+  out->nodes.arg = nullptr;
 }
 
 bool nodeDbTakeDirty() {
@@ -149,54 +168,48 @@ bool nodeDbName(uint32_t num, char *out, size_t cap) {
 }
 
 // --- SD persistence: survive reboots ----------------------------------------
-// Save the table as a hackmesh_NodeDb protobuf to /sd/nodedb.pb. Loop task only
-// (nodeDbTick / boot). The channel-hash byte isn't in the proto, so it resets to
-// 0 on reload (repopulated the next time each node is heard) — names/ids persist.
+// Raw binary (magic + count + Node records) to /nodedb.bin — NOT protobuf, since
+// NodeDb.nodes is now a callback field with no fixed max. Node is POD; we dump/
+// slurp the array directly. Both run on the loop task (save via tick, load at
+// boot before other tasks touch the table), so no lock is needed for the array.
 void nodeDbSaveSd() {
-  if (!sdcapPresent()) return;
-  static hackmesh_NodeDb db;  // ~1.8 KB — off the stack
-  nodeDbFill(&db);            // snapshot (takes NdbLock internally)
-  static uint8_t buf[hackmesh_NodeDb_size];
-  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
-  if (!pb_encode(&os, hackmesh_NodeDb_fields, &db)) { logf("nodedb: encode failed"); return; }
+  if (!sdcapPresent() || !s_nodes) return;
+  int count = s_count;  // loop-task snapshot
   xSemaphoreTake(spiLock(), portMAX_DELAY);
   File f = SD.open(NODEDB_FILE, FILE_WRITE);  // truncates/rewrites
   bool ok = false;
   if (f) {
-    ok = f.write(buf, os.bytes_written) == os.bytes_written;
+    uint32_t hdr[2] = {NODEDB_MAGIC, (uint32_t)count};
+    ok = f.write((const uint8_t *)hdr, sizeof(hdr)) == sizeof(hdr);
+    if (ok && count) {
+      size_t bytes = sizeof(Node) * (size_t)count;
+      ok = f.write((const uint8_t *)s_nodes, bytes) == bytes;
+    }
     f.close();
   }
   xSemaphoreGive(spiLock());
-  logf(ok ? "nodedb: saved %d nodes (%u B) to SD" : "nodedb: SAVE FAILED (open=%d)",
-       (int)db.nodes_count, (unsigned)os.bytes_written);
+  logf(ok ? "nodedb: saved %d nodes to SD" : "nodedb: save failed", count);
 }
 
 void nodeDbLoadSd() {
-  if (!sdcapPresent()) return;
-  static uint8_t buf[hackmesh_NodeDb_size];
-  size_t n = 0;
+  if (!sdcapPresent() || !s_nodes) return;
+  int count = 0;
   xSemaphoreTake(spiLock(), portMAX_DELAY);
   File f = SD.open(NODEDB_FILE, FILE_READ);
   if (f) {
-    n = f.read(buf, sizeof(buf));
+    uint32_t hdr[2] = {0, 0};
+    if (f.read((uint8_t *)hdr, sizeof(hdr)) == sizeof(hdr) && hdr[0] == NODEDB_MAGIC) {
+      count = (int)hdr[1];
+      if (count > MAX_NODES) count = MAX_NODES;
+      if (count > 0) {
+        size_t bytes = sizeof(Node) * (size_t)count;
+        if ((size_t)f.read((uint8_t *)s_nodes, bytes) != bytes) count = 0;  // short read -> discard
+      }
+    }
     f.close();
   }
   xSemaphoreGive(spiLock());
-  if (!n) { logf("nodedb: no SD file to restore"); return; }
-  static hackmesh_NodeDb db = hackmesh_NodeDb_init_zero;
-  pb_istream_t is = pb_istream_from_buffer(buf, n);
-  if (!pb_decode(&is, hackmesh_NodeDb_fields, &db)) { logf("nodedb: SD decode failed (%u B)", (unsigned)n); return; }
-  {
-    NdbLock g;
-    s_count = 0;
-    for (int i = 0; i < (int)db.nodes_count && s_count < MAX_NODES; i++) {
-      Node &nd = s_nodes[s_count++];
-      nd.num = db.nodes[i].num;
-      strlcpy(nd.lng, db.nodes[i].long_name, sizeof(nd.lng));
-      strlcpy(nd.sht, db.nodes[i].short_name, sizeof(nd.sht));
-      nd.chan = 0;
-    }
-  }
+  s_count = count;
   s_dirty = true;  // push the restored set to web clients on connect
   logf("nodedb: restored %d nodes from SD", s_count);
 }

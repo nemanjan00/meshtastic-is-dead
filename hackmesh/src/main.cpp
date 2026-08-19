@@ -358,20 +358,30 @@ static EnvEncoder const kStateEncoders[] = {
     encodeNodeDbEnvelope,
 };
 
+// NodeDb streams its nodes (callback), so a full 1000-node envelope can reach
+// ~57 KB — too big for the stack. Encode into a scratch PSRAM buffer (freed
+// immediately); other envelopes are tiny but share the path harmlessly.
 static void broadcast(EnvEncoder enc) {
-  uint8_t buf[2048];  // sized for the largest envelope (32-node NodeDb ~1.7 KB)
-  size_t n = enc(buf, sizeof(buf));
+  const size_t cap = 80 * 1024;
+  uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+  if (!buf) return;
+  size_t n = enc(buf, cap);
   if (n) ws.binaryAll(buf, n);
+  free(buf);
 }
 
 static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
                       AwsEventType type, void *, uint8_t *, size_t) {
   if (type == WS_EVT_CONNECT) {
     logf("ws client %u connected", client->id());
-    uint8_t buf[2048];  // largest envelope: 32-node NodeDb (~1.7 KB)
-    for (EnvEncoder enc : kStateEncoders) {  // sync full state to the new client
-      size_t n = enc(buf, sizeof(buf));
-      if (n) client->binary(buf, n);
+    const size_t cap = 80 * 1024;  // NodeDb envelope can be large (streamed nodes)
+    uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (buf) {
+      for (EnvEncoder enc : kStateEncoders) {  // sync full state to the new client
+        size_t n = enc(buf, cap);
+        if (n) client->binary(buf, n);
+      }
+      free(buf);
     }
     if (!s_wsSkipBackfill) backfillStart(client->id());  // trickled from loop(); skipped on reconnect
     s_wsSkipBackfill = false;
@@ -694,5 +704,12 @@ void loop() {
   relayTick();       // forwards relayed frames after their random backoff
   nodeDbTick();      // throttled persist of the node registry to SD
   wsBackfillTick();  // trickle the RF ring to newly-connected web clients
-  if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
+  // Push the node registry to web clients on change, throttled: at 1000 nodes the
+  // envelope is ~57 KB, so coalesce (short-circuit keeps the dirty flag until we
+  // actually push).
+  static uint32_t lastNodeDbPush = 0;
+  if (millis() - lastNodeDbPush > 3000 && nodeDbTakeDirty()) {
+    lastNodeDbPush = millis();
+    broadcast(encodeNodeDbEnvelope);
+  }
 }
