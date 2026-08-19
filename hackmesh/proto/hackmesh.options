@@ -8,6 +8,8 @@ hackmesh.MeshData.payload max_size:256
 hackmesh.NodeBlast.names max_count:64 max_size:40
 hackmesh.NodeBlast.short_name max_size:8
 hackmesh.NodeBlast.key max_size:32
+hackmesh.Impersonate.key max_size:32
+hackmesh.Impersonate.text max_size:200
 hackmesh.Log.text max_size:160
 hackmesh.Key.name max_size:16
 hackmesh.Key.psk max_size:32

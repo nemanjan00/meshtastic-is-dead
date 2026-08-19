@@ -452,6 +452,8 @@ static void fieldLabel(lv_obj_t *parent, const char *txt) {
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
+static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
+static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
 
 // Minimal base64 decoder for PSK entry (matches the web's AQ== convention).
 static size_t b64decode(const char *in, uint8_t *out, size_t cap) {
@@ -737,6 +739,72 @@ static void openBlast(lv_event_t *) {
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
   addBack(page, appsBackCb);
   lv_group_focus_obj(taBlNames);
+}
+// ---- Impersonate: send one spoofed text message as a picked node ------------
+static void impNodePickCb(lv_event_t *) {
+  uint32_t num = 0;
+  if (nodeDbAt(lv_dropdown_get_selected(ddImpNode), &num, nullptr, 0, nullptr)) s_impFrom = num;
+}
+static void impChanPickCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddImpChan);  // 0 = (custom) -> leave fields
+  if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
+  const hackmesh_Channel &c = g_chans.channels[sel - 1];
+  char h[8];
+  snprintf(h, sizeof(h), "0x%02X", (unsigned)c.hash);
+  lv_textarea_set_text(taImpChan, h);
+  char b64[48] = "";
+  for (int i = 0; i < (int)g_keys.keys_count; i++)
+    if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
+  lv_textarea_set_text(taImpKey, b64);
+}
+static void impSendCb(lv_event_t *) {
+  hackmesh_Impersonate im = hackmesh_Impersonate_init_zero;
+  im.from = s_impFrom;  // 0 (no nodes) -> device picks a random spoofed id
+  im.channel = (uint8_t)strtoul(lv_textarea_get_text(taImpChan), nullptr, 16);
+  im.key.size = b64decode(lv_textarea_get_text(taImpKey), im.key.bytes, sizeof(im.key.bytes));
+  strlcpy(im.text, lv_textarea_get_text(taImpText), sizeof(im.text));
+  uint8_t buf[300];
+  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+  if (pb_encode(&os, hackmesh_Impersonate_fields, &im)) controlPostBody(CMD_IMPERSONATE, buf, os.bytes_written);
+  showMenu();
+}
+static void openImpersonate(lv_event_t *) {
+  s_appsFocus = 5;
+  page = newPage();
+  channelsGet(&g_chans);
+  keysGet(&g_keys);
+  fieldLabel(page, "spoof as node (from Node DB)");
+  ddImpNode = lv_dropdown_create(page);
+  { String o;
+    int n = nodeDbCount();
+    if (n > 100) n = 100;  // most-recent slice keeps the on-device picker usable
+    for (int i = 0; i < n; i++) {
+      char nm[48];
+      uint32_t num;
+      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
+      if (i) o += "\n";
+      o += nm;
+    }
+    if (!n) o = "(no nodes heard yet)";
+    lv_dropdown_set_options(ddImpNode, o.c_str()); }
+  fullWidth(ddImpNode);
+  lv_obj_add_event_cb(ddImpNode, impNodePickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(ddImpNode);
+  impNodePickCb(nullptr);  // seed s_impFrom with the first listed node
+  fieldLabel(page, "channel (prefills hash + key)");
+  ddImpChan = lv_dropdown_create(page);
+  { String o = "(custom)";
+    for (int i = 0; i < (int)g_chans.channels_count; i++) { o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
+    lv_dropdown_set_options(ddImpChan, o.c_str()); }
+  fullWidth(ddImpChan);
+  lv_obj_add_event_cb(ddImpChan, impChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(ddImpChan);
+  taImpChan = txtField(page, "channel hash (hex)", "0x08");
+  taImpKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taImpText = txtField(page, "message", "");
+  addBtn(page, LV_SYMBOL_PLAY " Send", impSendCb);
+  addBack(page, appsBackCb);
+  lv_group_focus_obj(taImpText);
 }
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
 static void keySaveCb(lv_event_t *) {
@@ -1079,6 +1147,7 @@ static void openApps(lv_event_t *) {
   addBtn(page, "BINGO", openBingo);
   addBtn(page, "SD Capture", openSdCap);
   addBtn(page, "Relay", openRelay);
+  addBtn(page, "Impersonate", openImpersonate);
   addBack(page, onBack);
   focusIdx(s_appsFocus);
 }

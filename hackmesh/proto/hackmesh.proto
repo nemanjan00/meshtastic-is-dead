@@ -111,6 +111,16 @@ message MeshData {
   bytes payload = 2;
 }
 
+// impersonate — send ONE spoofed text message as a chosen node on a chosen
+// channel (TEXT_MESSAGE_APP). The device UI + web both build this.
+message Impersonate {
+  uint32 from = 1;     // spoofed source node id (0 => random)
+  uint32 to = 2;       // dest node id (0 => broadcast)
+  uint32 channel = 3;  // header channel hash byte (0 => 0x08 default)
+  bytes key = 4;       // channel PSK (empty/1/16/32; empty => default)
+  string text = 5;     // the message text
+}
+
 // node-blast command — the REST body (protobuf, not JSON). Cycles through a
 // customizable list of node names. If `from` is pinned, each name gets a stable
 // spoofed id (from + index) so the mesh sees a fixed set of distinct nodes; if
