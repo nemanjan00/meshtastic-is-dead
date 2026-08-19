@@ -451,6 +451,18 @@ static void fieldLabel(lv_obj_t *parent, const char *txt) {
   focusStop(l);  // a focus stop so the wheel can scroll TO the label (was skipped -> off-screen)
 }
 
+// A labeled on/off switch row (fieldLabel + lv_switch): the clean way to render a
+// boolean setting. Focusable (encoder press toggles it); `cb` fires on change
+// (read state via lv_obj_has_state(target, LV_STATE_CHECKED)). Returns the switch.
+static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_event_cb_t cb) {
+  fieldLabel(parent, label);
+  lv_obj_t *sw = lv_switch_create(parent);
+  if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(sw);
+  return sw;
+}
+
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
@@ -739,9 +751,7 @@ static void openBlast(lv_event_t *) {
   focusable(ddBlChan);
   taBlChan = txtField(page, "channel hash (hex)", "0x08");
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
-  fieldLabel(page, "want response (make nodes reply)");
-  swBlWantResp = lv_switch_create(page);
-  focusable(swBlWantResp);
+  swBlWantResp = switchRow(page, "want response (make nodes reply)", false, nullptr);
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
   addBack(page, appsBackCb);
@@ -953,9 +963,9 @@ static void openChannels(lv_event_t *) {
 }
 
 static void openTime(lv_event_t *);
-static void gpsPowerToggleCb(lv_event_t *) {
-  powerGpsEnable(!powerGpsEnabled());  // UI task -> I2C safe
-  openTime(nullptr);                   // rebuild to refresh the label
+static void gpsPowerToggleCb(lv_event_t *e) {
+  powerGpsEnable(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));  // UI task -> I2C safe
+  openTime(nullptr);  // rebuild so the link/status rows reflect the new power state
 }
 static void fmtLocalTime(char *out, size_t cap) {
   time_t local = time(nullptr) + powerTzMin() * 60;  // device clock is UTC
@@ -989,7 +999,7 @@ static void openTime(lv_event_t *) {
   }
   snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   infoRow(page, l);
-  addBtn(page, powerGpsEnabled() ? "GPS power: ON" : "GPS power: OFF", gpsPowerToggleCb);
+  switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
   addBack(page, onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -1013,6 +1023,9 @@ static uint32_t dfNums[32];
 static uint8_t dfChans[32];
 static int dfN = 0;
 static void openDF(lv_event_t *);
+static void dfProbeToggleCb(lv_event_t *e) {
+  dfSetProbe(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
 static void openDFView() {
   page = newPage();
   char nm[40];
@@ -1021,11 +1034,7 @@ static void openDFView() {
   infoRow(page, nm);  // target name — a focus stop so it can be scrolled into view
   dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
   // Relabel in place (never rebuild the page) so the encoder keeps its focus.
-  addBtn(page, dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)", [](lv_event_t *e) {
-    dfSetProbe(!dfProbe());
-    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0),
-                      dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)");
-  });
+  switchRow(page, "probe (off = passive; may crash buggy nodes)", dfProbe(), dfProbeToggleCb);
   char h[20];
   snprintf(h, sizeof(h), "hop limit: %u", dfHop());
   addBtn(page, h, [](lv_event_t *e) {
@@ -1076,11 +1085,7 @@ static void openDF(lv_event_t *) {
   focusable(ddDfSrc);
   taDfId = txtField(page, "manual id (hex)", "f115aa60");
   taDfChan = txtField(page, "channel hash (hex)", "23");
-  addBtn(page, dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)", [](lv_event_t *e) {
-    dfSetProbe(!dfProbe());
-    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0),
-                      dfProbe() ? "probe: ON (crashes buggy!)" : "probe: OFF (passive)");
-  });
+  switchRow(page, "probe (off = passive; may crash buggy nodes)", dfProbe(), dfProbeToggleCb);
   {
     char iv[28];
     snprintf(iv, sizeof(iv), "interval: %u.%us", (unsigned)(dfPeriod() / 1000),
