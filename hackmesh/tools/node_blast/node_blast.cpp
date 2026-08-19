@@ -79,11 +79,12 @@ void NodeBlast::applyCmd(const uint8_t *data, size_t len) {
   keyLen_ = cmd.key.size > sizeof(key_) ? sizeof(key_) : cmd.key.size;
   memcpy(key_, cmd.key.bytes, keyLen_);
   channel_ = cmd.channel ? (uint8_t)cmd.channel : 0x08;
+  wantResponse_ = cmd.want_response;
   nameIdx_ = 0;
   active_ = true;
   last_ = 0;
-  logf("node-blast: start base=0x%08x names=%d count=%d interval=%d",
-       baseFrom_, nameCount_, count_, interval_);
+  logf("node-blast: start base=0x%08x names=%d count=%d interval=%d wantResp=%d",
+       baseFrom_, nameCount_, count_, interval_, wantResponse_);
 }
 
 void NodeBlast::tick() {
@@ -124,6 +125,10 @@ void NodeBlast::blastOne(const char *longName, uint32_t from) {
   data.portnum = 4;  // NODEINFO_APP
   data.payload.size = uos.bytes_written;
   memcpy(data.payload.bytes, userBuf, uos.bytes_written);
+  // want_response=true makes real nodes answer a NodeInfo with their OWN NodeInfo
+  // (Meshtastic NodeInfoModule replies to a request) — turns the blast into an
+  // active harvest that provokes the mesh to reveal every node in earshot.
+  data.want_response = wantResponse_;
 
   uint8_t dataBuf[160];
   pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));

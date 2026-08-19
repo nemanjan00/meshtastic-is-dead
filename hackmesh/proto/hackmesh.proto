@@ -109,6 +109,7 @@ message MeshUser {
 message MeshData {
   uint32 portnum = 1;  // 4 = NODEINFO_APP
   bytes payload = 2;
+  bool want_response = 3;  // ask hearing nodes to reply (NodeInfo -> their NodeInfo)
 }
 
 // impersonate — send ONE spoofed text message as a chosen node on a chosen
@@ -134,6 +135,8 @@ message NodeBlast {
   bool stop = 6;
   bytes key = 7;             // channel PSK (raw: empty/1/16/32 bytes; empty=default)
   uint32 channel = 8;        // channel hash byte for the header (0 => 0x08)
+  bool want_response = 9;    // set Data.want_response on the crafted NodeInfo so
+                             // hearing nodes reply with their own NodeInfo (harvest the mesh)
 }
 
 // Actual logs — first-class, typed, not loose text frames.

@@ -454,6 +454,7 @@ static void fieldLabel(lv_obj_t *parent, const char *txt) {
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
+static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
 
@@ -680,6 +681,7 @@ static void blastStartCb(lv_event_t *) {
   nb.count = atoi(lv_textarea_get_text(taBlCount));
   nb.channel = (uint8_t)strtoul(lv_textarea_get_text(taBlChan), nullptr, 16);
   nb.key.size = b64decode(lv_textarea_get_text(taBlKey), nb.key.bytes, sizeof(nb.key.bytes));
+  nb.want_response = lv_obj_has_state(swBlWantResp, LV_STATE_CHECKED);
   // 512 was far below hackmesh_NodeBlast_size (2698): a long 64-name list failed
   // to encode and the blast silently never started. Size to the worst case.
   // static: off the 8 KB UI-task stack (UI callbacks are single-threaded).
@@ -737,6 +739,9 @@ static void openBlast(lv_event_t *) {
   focusable(ddBlChan);
   taBlChan = txtField(page, "channel hash (hex)", "0x08");
   taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  fieldLabel(page, "want response (make nodes reply)");
+  swBlWantResp = lv_switch_create(page);
+  focusable(swBlWantResp);
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
   addBack(page, appsBackCb);

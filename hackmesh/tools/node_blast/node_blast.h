@@ -36,6 +36,7 @@ class NodeBlast : public Tool {
   uint8_t key_[32] = {0};   // channel PSK (raw)
   size_t keyLen_ = 0;
   uint8_t channel_ = 0x08;  // channel hash byte
+  bool wantResponse_ = false;  // set Data.want_response -> provoke NodeInfo replies
 };
 
 // Canned name-lists for the on-screen blast picker — so the flood can be set up

@@ -17,6 +17,7 @@ const nb = state({
   from: "",
   channel: 8,
   key: "AQ==",
+  wantResp: false,
   running: false,
 });
 
@@ -48,6 +49,7 @@ async function start() {
     count: 0,
     channel: nb.channel | 0,
     key,
+    want_response: nb.wantResp,
   });
   nb.running = true;
 }
@@ -83,6 +85,10 @@ function view() {
       el("input", { class: "blast-in sm", bind: [nb, "channel"] }),
       el("span", { class: "keylbl" }, "key (base64)"),
       el("input", { class: "blast-in", bind: [nb, "key"] }),
+    ]),
+    el("label", { class: "blast-row", title: "set Data.want_response so hearing nodes reply with their own NodeInfo — harvest the mesh" }, [
+      el("input", { type: "checkbox", bind: [nb, "wantResp"] }),
+      el("span", { class: "keylbl" }, "want response (make nodes reply)"),
     ]),
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (nb.running ? " on" : ""), onclick: start }, "start"),
