@@ -288,8 +288,10 @@ effect(() => {
 // Exponential backoff (1s → 10s cap): a rebooting ESP32-S3 shouldn't face a 1 Hz
 // reconnect storm from a constrained device. Reset on a successful open.
 let reconnectDelay = 1000;
+let wsReconnect = false; // first connect gets the RF backfill; reconnects skip it
 function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws`);
+  const ws = new WebSocket(`ws://${location.host}/ws${wsReconnect ? "?reconnect=1" : ""}`);
+  wsReconnect = true; // every later connect() (from onclose) is a reconnect
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
     ui.status = "connected";
@@ -366,7 +368,13 @@ function connect() {
     }
   };
 }
-if (typeof location !== "undefined") connect(); // browser only; headless tests skip
+// Browser only (headless tests skip). Defer the WS until the page has finished
+// loading: opening it mid-load makes it fight the gzipped bundle download for the
+// ESP32's few sockets, and the device drops it (1006) until the load completes.
+if (typeof location !== "undefined") {
+  if (document.readyState === "complete") connect();
+  else window.addEventListener("load", connect, { once: true });
+}
 
 // --- sidebar: filtered + scroll-virtualized packet list ----------------------
 const vp = state({ top: 0, h: 400 });

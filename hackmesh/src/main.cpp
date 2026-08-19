@@ -311,6 +311,12 @@ struct Backfill {
 };
 static Backfill s_bf[4] = {};
 
+// Set by the WS handshake handler when the client connects with ?reconnect=1, so
+// a reconnecting client (which already has history) doesn't get the whole RF ring
+// re-dumped. Read+cleared in the very next WS_EVT_CONNECT (same async task, so
+// handshake->connect is sequential — no race).
+static bool s_wsSkipBackfill = false;
+
 static void backfillStart(uint32_t clientId) {
   if (!s_rfRing || !s_rfCount) return;
   for (auto &b : s_bf) {
@@ -364,7 +370,8 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
       size_t n = enc(buf, sizeof(buf));
       if (n) client->binary(buf, n);
     }
-    backfillStart(client->id());  // RF ring is trickled from loop() (see wsBackfillTick)
+    if (!s_wsSkipBackfill) backfillStart(client->id());  // trickled from loop(); skipped on reconnect
+    s_wsSkipBackfill = false;
   } else if (type == WS_EVT_DISCONNECT) {
     logf("ws client disconnected");
   }
@@ -488,6 +495,10 @@ void setup() {
 
   // WS leg first, so early logs reach any client that connects.
   ws.onEvent(onWsEvent);
+  ws.handleHandshake([](AsyncWebServerRequest *req) {
+    s_wsSkipBackfill = req->hasParam("reconnect");  // ?reconnect=1 -> don't re-dump the RF ring
+    return true;                                     // always accept the upgrade
+  });
   server.addHandler(&ws);
   bus.subscribe(streamFrame);
   // RF backfill ring in PSRAM (falls back to heap): buffers recent RF frames so a
