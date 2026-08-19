@@ -299,6 +299,47 @@ static size_t encodeNodeDbEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
+// Per-client RF backfill cursor. Dumping the whole ring (~128 sends) inside the
+// WS connect callback stalled the async task and triggered a reconnect storm
+// (each reconnect re-dumped the ring). Instead, register the new client here and
+// trickle the ring to it from loop() a few frames at a time, pacing on the
+// client's send queue so it never overflows.
+struct Backfill {
+  uint32_t id;
+  int idx, left;
+  bool active;
+};
+static Backfill s_bf[4] = {};
+
+static void backfillStart(uint32_t clientId) {
+  if (!s_rfRing || !s_rfCount) return;
+  for (auto &b : s_bf) {
+    if (!b.active) {
+      b.id = clientId;
+      b.idx = (s_rfHead - s_rfCount + RF_RING) % RF_RING;
+      b.left = s_rfCount;
+      b.active = true;
+      return;
+    }
+  }  // all slots busy (>4 clients connecting at once) -> that client just misses backfill
+}
+
+static void wsBackfillTick() {
+  uint8_t buf[512];
+  for (auto &b : s_bf) {
+    if (!b.active) continue;
+    AsyncWebSocketClient *c = ws.client(b.id);
+    if (!c || c->status() != WS_CONNECTED) { b.active = false; continue; }
+    for (int k = 0; k < 6 && b.left > 0 && !c->queueIsFull(); k++) {
+      size_t n = encodeRfEntry(s_rfRing[b.idx], buf, sizeof(buf));
+      if (n) c->binary(buf, n);
+      b.idx = (b.idx + 1) % RF_RING;
+      b.left--;
+    }
+    if (b.left <= 0) b.active = false;
+  }
+}
+
 using EnvEncoder = size_t (*)(uint8_t *, size_t);
 
 // The device's mutable state, in the order a fresh client should receive it.
@@ -323,13 +364,7 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
       size_t n = enc(buf, sizeof(buf));
       if (n) client->binary(buf, n);
     }
-    if (s_rfRing && s_rfCount) {  // backfill recent RF frames from the RAM ring
-      int start = (s_rfHead - s_rfCount + RF_RING) % RF_RING;
-      for (int i = 0; i < s_rfCount; i++) {
-        size_t n = encodeRfEntry(s_rfRing[(start + i) % RF_RING], buf, sizeof(buf));
-        if (n) client->binary(buf, n);
-      }
-    }
+    backfillStart(client->id());  // RF ring is trickled from loop() (see wsBackfillTick)
   } else if (type == WS_EVT_DISCONNECT) {
     logf("ws client disconnected");
   }
@@ -644,5 +679,6 @@ void loop() {
   sdcapTick();       // paces SD replay (re-TX) when active
   relayTick();       // forwards relayed frames after their random backoff
   nodeDbTick();      // throttled persist of the node registry to SD
+  wsBackfillTick();  // trickle the RF ring to newly-connected web clients
   if (nodeDbTakeDirty()) broadcast(encodeNodeDbEnvelope);  // push node names on change
 }
