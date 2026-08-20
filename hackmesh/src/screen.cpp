@@ -41,7 +41,14 @@
 extern "C" {
 LV_FONT_DECLARE(hm_font);
 LV_FONT_DECLARE(hm_font_big);  // size-30 Montserrat+Serbian, for the BINGO splash
+LV_IMG_DECLARE(hm_splash);     // boot-splash emblem (tools/splash/gen.sh)
 }
+
+#if defined(HACKMESH_BOARD_TDECK)
+#define HM_BOARD_NAME "T-Deck Plus"
+#else
+#define HM_BOARD_NAME "T-Pager"
+#endif
 
 namespace hm {
 
@@ -1588,6 +1595,37 @@ static void openSystem(lv_event_t *) {
   addBack(page, onBack);
 }
 
+// Boot splash: the mesh emblem + wordmark on the top layer, auto-fades into the
+// UI. Overlaid above the menu (already built), so it just dissolves away.
+static void splashDoneCb(lv_timer_t *t) { lv_obj_del((lv_obj_t *)t->user_data); }
+static void showSplash() {
+  lv_obj_t *s = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(s);
+  lv_obj_set_size(s, lv_pct(100), lv_pct(100));
+  lv_obj_set_style_bg_color(s, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(s, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(s, 2, 0);
+
+  lv_obj_t *img = lv_img_create(s);
+  lv_img_set_src(img, &hm_splash);
+
+  lv_obj_t *title = lv_label_create(s);
+  lv_label_set_text(title, "hackmesh");
+  lv_obj_set_style_text_font(title, &hm_font_big, 0);
+  lv_obj_set_style_text_color(title, lv_color_hex(0x50fa7b), 0);
+
+  lv_obj_t *sub = lv_label_create(s);
+  lv_label_set_text(sub, "Meshtastic multitool  \xC2\xB7  " HM_BOARD_NAME);
+  lv_obj_set_style_text_color(sub, lv_color_hex(0x6272a4), 0);
+
+  lv_obj_fade_out(s, 450, 1400);  // hold ~1.4s, then dissolve over 0.45s
+  lv_timer_t *t = lv_timer_create(splashDoneCb, 1900, s);
+  lv_timer_set_repeat_count(t, 1);  // one-shot: delete the splash, then self-remove
+}
+
 void screenBegin() {
 #if defined(HACKMESH_BOARD_TDECK)
   // Trackball: 4 direction lines + centre press, all active-low with pulls. Each
@@ -1743,6 +1781,7 @@ void screenBegin() {
   lv_obj_set_flex_grow(logList, 1);
 
   showMenu();  // start on the menu (hides the log view)
+  showSplash();  // dissolve-in boot splash on top of the freshly built menu
 }
 
 // ---- packet preview: click an RF log row to inspect it ----------------------

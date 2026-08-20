@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="160" viewBox="0 0 200 160">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%"  stop-color="#50fa7b" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#50fa7b" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#282a36" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.1"/>
+    </filter>
+  </defs>
+
+  <!-- ambient glow -->
+  <rect x="0" y="0" width="200" height="160" fill="url(#glow)"/>
+
+  <!-- mesh links -->
+  <g stroke-linecap="round" filter="url(#soft)" fill="none">
+    <path d="M40 118 L100 72"  stroke="#8be9fd" stroke-width="2" opacity="0.85"/>
+    <path d="M100 72 L160 110" stroke="#8be9fd" stroke-width="2" opacity="0.85"/>
+    <path d="M40 118 L96 128"  stroke="#6272a4" stroke-width="2" opacity="0.8"/>
+    <path d="M96 128 L160 110" stroke="#6272a4" stroke-width="2" opacity="0.8"/>
+    <path d="M100 72 L70 40"   stroke="#bd93f9" stroke-width="2" opacity="0.85"/>
+    <path d="M100 72 L138 44"  stroke="#bd93f9" stroke-width="2" opacity="0.85"/>
+    <path d="M70 40 L138 44"   stroke="#44475a" stroke-width="2" opacity="0.7"/>
+    <path d="M138 44 L160 110" stroke="#44475a" stroke-width="2" opacity="0.7"/>
+    <path d="M40 118 L70 40"   stroke="#44475a" stroke-width="1.5" opacity="0.55"/>
+  </g>
+
+  <!-- nodes -->
+  <g>
+    <circle cx="100" cy="72" r="12" fill="#50fa7b"/>
+    <circle cx="100" cy="72" r="17" fill="none" stroke="#50fa7b" stroke-width="1.5" opacity="0.5"/>
+    <circle cx="40"  cy="118" r="7" fill="#8be9fd"/>
+    <circle cx="160" cy="110" r="8" fill="#8be9fd"/>
+    <circle cx="70"  cy="40"  r="7" fill="#bd93f9"/>
+    <circle cx="96"  cy="128" r="6" fill="#6272a4"/>
+    <!-- the intruder node -->
+    <circle cx="138" cy="44"  r="8" fill="#ff5555"/>
+    <circle cx="138" cy="44"  r="13" fill="none" stroke="#ff5555" stroke-width="1.5" opacity="0.55"/>
+  </g>
+</svg>
