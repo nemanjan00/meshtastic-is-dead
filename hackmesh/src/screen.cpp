@@ -620,7 +620,7 @@ static void meshBackCb(lv_event_t *) { openMesh(nullptr); }
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
-  s_rootFocus = 0;
+  s_rootFocus = 1;  // "Log" in the root menu
   s_backCb = onBack;  // log's Back (logBack) goes to the menu; Backspace matches
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -640,7 +640,7 @@ static void applyRadioCb(lv_event_t *) {
   showMenu();
 }
 static void openRadio(lv_event_t *) {
-  s_rootFocus = 1;
+  s_rootFocus = 2;  // "Radio" in the root menu
   page = newPage();
   fieldLabel(page, "region");
   ddRegion = lv_dropdown_create(page);
@@ -747,7 +747,7 @@ static void openWifi(lv_event_t *) {
 }
 // Networking submenu — mirrors the web: network status + WiFi config.
 static void openNetworking(lv_event_t *) {
-  s_rootFocus = 2;  // "Networking" in the root menu
+  s_rootFocus = 3;  // "Networking" in the root menu
   page = newPage();
   addBtn(page, "Network status", openNetStatus);
   addBtn(page, "WiFi config", openWifi);
@@ -1314,7 +1314,7 @@ static void fmtLocalTime(char *out, size_t cap) {
   strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
 }
 static void openTime(lv_event_t *) {
-  s_rootFocus = 4;
+  s_rootFocus = 5;  // "GPS/Time" in the root menu
   page = newPage();
   char l[64];
   fieldLabel(page, "local time");
@@ -1517,7 +1517,7 @@ static void openRelay(lv_event_t *) {
   focusIdx(0);
 }
 static void openApps(lv_event_t *) {
-  s_rootFocus = 5;  // "Tools" in the root menu
+  s_rootFocus = 0;  // "Tools" — now first in the root menu
   page = newPage();
   addBtn(page, "Node Blast", openBlast);
   addBtn(page, "Direction Find", openDF);
@@ -1572,7 +1572,7 @@ static void openNodeDb(lv_event_t *) {
   focusIdx(0);
 }
 static void openMesh(lv_event_t *) {
-  s_rootFocus = 3;  // "Meshtastic" in the root menu
+  s_rootFocus = 4;  // "Meshtastic" in the root menu
   page = newPage();
   addBtn(page, "Channels", openChannels);
   addBtn(page, "Keys", openKeys);
@@ -1791,9 +1791,9 @@ void screenBegin() {
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
   // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
-      {"\U0001F4CB", "Log", openLog},        {"\U0001F4E1", "Radio", openRadio},
-      {"\U0001F4F6", "Networking", openNetworking}, {"\U0001F310", "Meshtastic", openMesh},
-      {"\U0001F4CD", "GPS/Time", openTime},  {"\U0001F9F0", "Tools", openApps},
+      {"\U0001F9F0", "Tools", openApps},      {"\U0001F4CB", "Log", openLog},
+      {"\U0001F4E1", "Radio", openRadio},     {"\U0001F4F6", "Networking", openNetworking},
+      {"\U0001F310", "Meshtastic", openMesh}, {"\U0001F4CD", "GPS/Time", openTime},
       {"\U0001F527", "System", openSystem},
   };
   for (auto &it : items) {
