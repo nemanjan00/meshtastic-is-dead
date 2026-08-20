@@ -11,6 +11,15 @@
 
 namespace hm {
 
+#define SAMPLE_RATE 16000
+#if defined(HACKMESH_BOARD_TDECK)
+// T-Deck audio: MAX98357A I2S amp straight to the on-board speaker — no I2C
+// codec, no MCLK. Mute is software (the tone task writes silence). Pins from the
+// meshtastic t-deck variant (DAC_I2S_*).
+#define I2S_BCK TDECK_I2S_BCK
+#define I2S_WS TDECK_I2S_WS
+#define I2S_DOUT TDECK_I2S_DOUT
+#else
 // T-Pager audio: ES8311 codec @ I2C 0x18, amp on XL9555 bit1 (powerAmpEnable).
 // I2S pins from the Meshtastic tlora-pager variant.
 #define ES8311_ADDR 0x18
@@ -19,12 +28,14 @@ namespace hm {
 #define I2S_DOUT 45
 #define I2S_DIN 17
 #define I2S_MCLK 10
-#define SAMPLE_RATE 16000
+#endif
 
 static I2SClass s_i2s;
 static volatile uint32_t s_toneHz = 0;
+static volatile bool s_muted = false;  // software mute (speaker)
 static bool s_begun = false;
 
+#if !defined(HACKMESH_BOARD_TDECK)
 static void es8311W(uint8_t reg, uint8_t val) {
   Wire.beginTransmission(ES8311_ADDR);
   Wire.write(reg);
@@ -91,6 +102,7 @@ static bool es8311Init() {
   es8311W(0x31, 0x00);                            // unmute
   return true;
 }
+#endif  // !HACKMESH_BOARD_TDECK
 
 static void toneTask(void *) {
   const int N = 256;  // stereo frames per write
@@ -98,7 +110,7 @@ static void toneTask(void *) {
   float phase = 0.0f;
   for (;;) {
     uint32_t hz = s_toneHz;
-    if (hz == 0) {
+    if (hz == 0 || s_muted) {
       memset(buf, 0, sizeof(buf));
     } else {
       float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
@@ -116,6 +128,18 @@ static void toneTask(void *) {
 
 void audioBegin() {
   if (s_begun) return;
+#if defined(HACKMESH_BOARD_TDECK)
+  // MAX98357A: I2S in only (no MCLK, no I2C codec). Amp has no wired enable pin,
+  // so it's always powered — mute is software.
+  s_i2s.setPins(I2S_BCK, I2S_WS, I2S_DOUT, -1 /*DIN*/, -1 /*MCLK*/);
+  if (!s_i2s.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
+    logf("audio: I2S begin failed");
+    return;
+  }
+  s_begun = true;
+  xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
+  logf("audio: MAX98357A up (16kHz speaker)");
+#else
   powerAmpEnable(true);
   s_i2s.setPins(I2S_BCK, I2S_WS, I2S_DOUT, I2S_DIN, I2S_MCLK);
   if (!s_i2s.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
@@ -128,13 +152,19 @@ void audioBegin() {
   s_begun = true;
   xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
   logf("audio: ES8311 up (16kHz DAC)");
+#endif
 }
 
 void audioTone(uint16_t hz) { s_toneHz = hz; }
 
 void audioStop() {
   s_toneHz = 0;
+#if !defined(HACKMESH_BOARD_TDECK)
   powerAmpEnable(false);
+#endif
 }
+
+void audioSetMute(bool on) { s_muted = on; }
+bool audioMuted() { return s_muted; }
 
 }  // namespace hm

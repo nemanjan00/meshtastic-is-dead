@@ -17,7 +17,11 @@
 #include "gps.h"
 #include "hackmesh.pb.h"
 #include "hwlock.h"
-#include "lgfx_pager.h"
+#if defined(HACKMESH_BOARD_TDECK)
+#include "lgfx_tdeck.h"  // ST7789 + GT911 touch
+#else
+#include "lgfx_pager.h"   // ST7796
+#endif
 #include "meshcrypto.h"
 #include "power.h"
 #include "presets.h"
@@ -52,7 +56,11 @@ namespace hm {
 #endif
 #define TCA8418_ADDR 0x34
 
+#if defined(HACKMESH_BOARD_TDECK)
+static LGFX_TDeck gfx;
+#else
 static LGFX_Pager gfx;
+#endif
 static lv_disp_draw_buf_t drawBuf;
 static lv_disp_drv_t dispDrv;
 static lv_color_t *buf1 = nullptr;
@@ -135,6 +143,13 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
 // and the wheel felt unreliable. Decode on a pin-change ISR with Ben Buxton's
 // full-step state table instead: exactly one step per detent, bounce/illegal
 // transitions rejected, and the read callback just drains the accumulator.
+static volatile int32_t encAccum = 0;  // nav steps drained by encReadCb (both boards)
+#if defined(HACKMESH_BOARD_TDECK)
+// T-Deck: no rotary wheel — the trackball's 4 direction lines pulse like an
+// encoder. Up/Left = previous, Down/Right = next; each FALLING edge is one step.
+static void IRAM_ATTR tbPrevISR() { encAccum--; }
+static void IRAM_ATTR tbNextISR() { encAccum++; }
+#else
 #define R_START 0x0
 #define R_CW_FINAL 0x1
 #define R_CW_BEGIN 0x2
@@ -154,7 +169,6 @@ static const uint8_t encTable[7][4] = {
     {R_CCW_NEXT, R_CCW_FINAL, R_CCW_BEGIN, R_START},
 };
 static volatile uint8_t encState = R_START;
-static volatile int32_t encAccum = 0;
 static void IRAM_ATTR encISR() {
   uint8_t pins = (digitalRead(ROTARY_A) << 1) | digitalRead(ROTARY_B);
   encState = encTable[encState & 0x0f][pins];
@@ -162,6 +176,7 @@ static void IRAM_ATTR encISR() {
   if (dir == DIR_CW) encAccum--;  // wheel wired reversed on the T-Pager
   else if (dir == DIR_CCW) encAccum++;
 }
+#endif
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   noInterrupts();
   int32_t d = encAccum;
@@ -193,6 +208,11 @@ static uint8_t i2cRead(uint8_t addr, uint8_t reg) {
   return Wire.available() ? Wire.read() : 0;
 }
 static void kbBegin() {
+#if defined(HACKMESH_BOARD_TDECK)
+  // T-Deck: the keyboard is a self-contained I2C MCU (addr 0x55) that already
+  // returns ASCII — no matrix/config here. It's powered by KB_POWERON (GPIO10),
+  // driven HIGH in powerBegin(). Nothing to init.
+#else
   // T-Pager matrix = 4 rows x 10 cols. Rows on KP_GPIO1 (0x0F), cols 0-7 on
   // KP_GPIO2 (0xFF), cols 8-9 on KP_GPIO3 (0x03). The old 0xFF/0xFF/0x00 config
   // enabled 8 rows and DROPPED cols 8-9, so keys on those cols ('l', 'p', SYM,
@@ -201,6 +221,7 @@ static void kbBegin() {
   i2cWrite(TCA8418_ADDR, 0x1E, 0xFF);  // KP_GPIO2: cols 0-7
   i2cWrite(TCA8418_ADDR, 0x1F, 0x03);  // KP_GPIO3: cols 8-9
   i2cWrite(TCA8418_ADDR, 0x01, 0x01);  // CFG: key-event interrupt enable
+#endif
 }
 
 // T-Pager keymap (from firmware TLoraPagerKeyboard). Index = key number - 1;
@@ -282,13 +303,43 @@ static uint32_t translateKey(unsigned char val, bool typing) {
 
 static uint32_t kbKey = 0;
 static bool kbPressed = false;
-static uint8_t kbMod = 0;   // latched modifier layer: SHIFT / SYM
-static bool symDown = false, symChorded = false;  // yellow hold-chord vs tap-latch
+static uint8_t kbMod = 0;   // latched modifier layer: SHIFT / SYM (T-Pager only)
 static bool backReq = false;  // Backspace pressed outside a text field -> menu
 static void updateModLbl() {  // reflect the latched keyboard modifier in the top bar
   if (!modLbl) return;
   lv_label_set_text(modLbl, kbMod == MOD_SYM ? "sym" : kbMod == MOD_SHIFT ? "CAP" : "");
 }
+#if defined(HACKMESH_BOARD_TDECK)
+// T-Deck: the keyboard MCU (I2C 0x55) returns one ASCII byte per keypress (0 =
+// none); shift/sym are resolved on the MCU, so no matrix/modifier logic here.
+static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  Wire.requestFrom((int)TDECK_KB_ADDR, 1);
+  unsigned char c = Wire.available() ? Wire.read() : 0;
+  if (c) {
+    if (bingoOverlay) {  // any key dismisses the BINGO overlay
+      bingoDismiss = true;
+      kbKey = 0;
+      kbPressed = false;
+    } else {
+      lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
+      bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
+      if (!typing && c == 0x08) {  // Backspace outside a text field -> back to menu
+        backReq = true;
+        kbKey = 0;
+        kbPressed = false;
+      } else {
+        kbKey = translateKey(c, typing);
+        kbPressed = kbKey != 0;
+      }
+    }
+  } else {
+    kbPressed = false;
+  }
+  data->key = kbKey;
+  data->state = kbPressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+#else
+static bool symDown = false, symChorded = false;  // yellow hold-chord vs tap-latch
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (i2cRead(TCA8418_ADDR, 0x03) & 0x0F) {  // events pending in the FIFO
     uint8_t ev = i2cRead(TCA8418_ADDR, 0x04);
@@ -351,6 +402,24 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   data->key = kbKey;
   data->state = kbPressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
+#endif  // HACKMESH_BOARD_TDECK
+
+#if defined(HACKMESH_BOARD_TDECK)
+// GT911 capacitive touch -> LVGL pointer indev (tap the UI directly). Touch is
+// I2C (not the shared SPI), so no spiLock needed; LovyanGFX reads the panel's
+// GT911 via getTouch(). Registered as a POINTER indev alongside the trackball.
+static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  int32_t x = 0, y = 0;
+  if (gfx.getTouch(&x, &y)) {
+    data->state = LV_INDEV_STATE_PRESSED;
+    data->point.x = x;
+    data->point.y = y;
+    if (bingoOverlay) bingoDismiss = true;  // tap dismisses the BINGO overlay too
+  } else {
+    data->state = LV_INDEV_STATE_RELEASED;
+  }
+}
+#endif
 
 // ---- commands: the SAME CmdTypes the web/serial front-ends post -------------
 // The C-side analog of client.js build.*: encode a message and post its CmdType.
@@ -1358,12 +1427,30 @@ static void openSystem(lv_event_t *) {
     infoRow(page, l);
   }
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });
+  // Mute the DF tone / speaker (T-Deck plays to its speaker; T-Pager to headphones).
+  switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
+    audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+  });
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
   addBack(page, onBack);
 }
 
 void screenBegin() {
+#if defined(HACKMESH_BOARD_TDECK)
+  // Trackball: 4 direction lines + centre press, all active-low with pulls. Each
+  // FALLING edge is one nav step (up/left = prev, down/right = next).
+  pinMode(TB_UP, INPUT_PULLUP);
+  pinMode(TB_DOWN, INPUT_PULLUP);
+  pinMode(TB_LEFT, INPUT_PULLUP);
+  pinMode(TB_RIGHT, INPUT_PULLUP);
+  pinMode(ROTARY_PRESS, INPUT_PULLUP);  // trackball centre button (TB_PRESS = GPIO0)
+  attachInterrupt(digitalPinToInterrupt(TB_UP), tbPrevISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(TB_LEFT), tbPrevISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(TB_DOWN), tbNextISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(TB_RIGHT), tbNextISR, FALLING);
+  Wire.begin(18, 8);  // T-Deck I2C: SDA 18, SCL 8 (keyboard MCU + GT911 touch)
+#else
   pinMode(ROTARY_A, INPUT_PULLUP);
   pinMode(ROTARY_B, INPUT_PULLUP);
   pinMode(ROTARY_PRESS, INPUT_PULLUP);
@@ -1372,6 +1459,7 @@ void screenBegin() {
   attachInterrupt(digitalPinToInterrupt(ROTARY_A), encISR, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ROTARY_B), encISR, CHANGE);
   Wire.begin(3, 2);  // SDA 3, SCL 2
+#endif
   kbBegin();
 
   gfx.init();
@@ -1437,6 +1525,13 @@ void screenBegin() {
   kbDrv.type = LV_INDEV_TYPE_KEYPAD;
   kbDrv.read_cb = kbReadCb;
   lv_indev_set_group(lv_indev_drv_register(&kbDrv), group);
+#if defined(HACKMESH_BOARD_TDECK)
+  static lv_indev_drv_t touchDrv;  // GT911 pointer: tap the UI directly
+  lv_indev_drv_init(&touchDrv);
+  touchDrv.type = LV_INDEV_TYPE_POINTER;
+  touchDrv.read_cb = touchReadCb;
+  lv_indev_drv_register(&touchDrv);
+#endif
 
   lv_obj_t *scr = lv_scr_act();
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x282a36), 0);

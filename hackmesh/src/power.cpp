@@ -133,7 +133,15 @@ static void powerInitCharger() {
 }
 
 void powerBegin() {
+#if defined(HACKMESH_BOARD_TDECK)
+  // T-Deck: GPIO10 (KB_POWERON) gates the whole peripheral rail — keyboard, GPS,
+  // trackball, radio, display all need it HIGH. Drive it first, before any I2C.
+  pinMode(KB_POWERON, OUTPUT);
+  digitalWrite(KB_POWERON, HIGH);
+  Wire.begin(18, 8);  // SDA 18, SCL 8 (T-Deck; idempotent if screen begun it)
+#else
   Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
+#endif
   powerInitCharger();
   setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
   tzset();
@@ -219,6 +227,20 @@ static Power s_lastPower;  // last reading, so other tasks can read battery w/o 
 
 Power powerRead() {
   Power p;
+#if defined(HACKMESH_BOARD_TDECK)
+  // No fuel gauge on the T-Deck — read the battery via the ADC divider (pin 4,
+  // ratio 2.11 per the variant). SoC is a rough linear 3.3-4.2V map (no gauge).
+  uint32_t raw = analogReadMilliVolts(TDECK_BAT_ADC);
+  uint16_t mv = (uint16_t)(raw * 2.11f);
+  if (mv > 2500) {
+    p.present = true;
+    p.mv = mv;
+    int soc = (int)((mv - 3300) * 100 / (4200 - 3300));
+    p.soc = (uint8_t)(soc < 0 ? 0 : soc > 100 ? 100 : soc);
+  }
+  s_lastPower = p;
+  return p;
+#else
   uint16_t mv = bqWord(0x08);  // Voltage (mV)
   if (mv) {
     p.present = true;
@@ -233,6 +255,7 @@ Power powerRead() {
   }
   s_lastPower = p;  // cache for powerLast() (called from the web/AsyncTCP task)
   return p;
+#endif
 }
 
 // Last cached reading. I2C-free, so it's safe to call off the UI task (the web

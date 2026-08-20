@@ -9,8 +9,10 @@
 
 namespace hm {
 
-void audioBegin();            // idempotent: amp + ES8311 + I2S + tone task
+void audioBegin();            // idempotent: amp + codec/I2S + tone task
 void audioTone(uint16_t hz);  // set the current tone frequency (0 = silence)
 void audioStop();             // silence + power the amp down
+void audioSetMute(bool on);   // mute/unmute the output (T-Deck speaker)
+bool audioMuted();            // current mute state
 
 }  // namespace hm
