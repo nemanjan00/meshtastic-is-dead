@@ -219,6 +219,12 @@ static void doPowerOff() {
     v = (uint8_t)((v | 0x20) & ~0x08);  // BATFET_DIS=1, BATFET_DLY=0
     i2cWrite(BQ25896_ADDR, 0x09, &v, 1);
   }
+#if defined(HACKMESH_BOARD_TDECK)
+  // T-Deck has no BQ25896 ship-mode — cut the whole peripheral rail (KB_POWERON /
+  // GPIO10 powers display, radio, GPS, keyboard, speaker) so deep sleep is a real
+  // low-power off, not a lit screen draining the pack.
+  digitalWrite(KB_POWERON, LOW);
+#endif
   delay(120);               // let the FET open on the battery path
   esp_deep_sleep_start();   // fallback (USB / no PMU): halt the CPU
 }

@@ -279,6 +279,9 @@ static void toggleBacklight() {
   brightnessSave();
 }
 // Keyboard LED backlight — GPIO 46 (KB_BL_PIN), LEDC PWM like the factory.
+// T-Pager only: the T-Deck's keyboard backlight is MCU-driven and GPIO46 is a
+// strapping pin there, so the whole feature is compiled out on the T-Deck.
+#if !defined(HACKMESH_BOARD_TDECK)
 #define KB_BL_PIN 46
 static uint8_t s_kbBright = 0;
 static void kbBacklightSave() {
@@ -290,6 +293,7 @@ static void toggleKbBacklight() {
   ledcWrite(KB_BL_PIN, s_kbBright);
   kbBacklightSave();
 }
+#endif
 
 // Map a keymap value to what LVGL should receive. In a text field printable
 // chars type literally; elsewhere hjkl act as vim-style navigation.
@@ -1334,10 +1338,12 @@ static void openChannels(lv_event_t *) {
 }
 
 static void openTime(lv_event_t *);
+#if !defined(HACKMESH_BOARD_TDECK)
 static void gpsPowerToggleCb(lv_event_t *e) {
   powerGpsEnable(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));  // UI task -> I2C safe
   openTime(nullptr);  // rebuild so the link/status rows reflect the new power state
 }
+#endif
 static void fmtLocalTime(char *out, size_t cap) {
   time_t local = time(nullptr) + powerTzMin() * 60;  // device clock is UTC
   struct tm t;
@@ -1370,7 +1376,11 @@ static void openTime(lv_event_t *) {
   }
   snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   infoRow(page, l);
+#if !defined(HACKMESH_BOARD_TDECK)
+  // T-Pager gates the GPS rail via the XL9555. The T-Deck has no such gate (GPS
+  // shares the GPIO10 peripheral rail), so a toggle here would just lie — omit it.
   switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
+#endif
   addBack(page, onBack);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -1666,7 +1676,9 @@ static void openSystem(lv_event_t *) {
     snprintf(l, sizeof(l), "chg fault: 0x%02X", cs.fault);
     infoRow(page, l);
   }
-  addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });
+#if !defined(HACKMESH_BOARD_TDECK)
+  addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
+#endif
   // Mute the DF tone / speaker (T-Deck plays to its speaker; T-Pager to headphones).
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
@@ -1742,9 +1754,14 @@ void screenBegin() {
   gfx.init();
   brightnessLoad();
   gfx.setBrightness(s_brightness);
+#if !defined(HACKMESH_BOARD_TDECK)
+  // Keyboard LED PWM is a T-Pager thing (GPIO46). On the T-Deck GPIO46 is a
+  // strapping pin and the keyboard has its own MCU-driven backlight — don't
+  // attach LEDC to it.
   ledcAttach(KB_BL_PIN, 1000, 8);  // keyboard LED backlight (PWM), restore persisted level
   { Preferences kp; if (kp.begin("hm-scr", true)) { s_kbBright = kp.getUChar("kbbl", 0); kp.end(); } }
   ledcWrite(KB_BL_PIN, s_kbBright);
+#endif
   int W = gfx.width(), H = gfx.height();
   const int lines = 40;
   buf1 = (lv_color_t *)heap_caps_malloc(W * lines * sizeof(lv_color_t),
