@@ -1,0 +1,87 @@
+name: nightly
+
+# Build every board firmware and publish them to a rolling "nightly" prerelease
+# (bins + elfs). Runs daily, on every push to master (keeps nightly fresh + acts
+# as CI), and on demand.
+on:
+  schedule:
+    - cron: '0 3 * * *'   # 03:00 UTC daily
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create/replace the nightly release + tag
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [tlora-pager, tdeck, heltec-paper, esp32-s3]
+    steps:
+      - uses: actions/checkout@v4
+        # No submodules: the firmware build is self-contained (nanopb generates
+        # from hackmesh/proto/*.proto; the protobufs submodule is web-only).
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('hackmesh/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build ${{ matrix.env }}
+        working-directory: hackmesh
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Collect bin + elf
+        working-directory: hackmesh
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp ".pio/build/${{ matrix.env }}/firmware.bin" "$GITHUB_WORKSPACE/dist/hackmesh-${{ matrix.env }}.bin"
+          cp ".pio/build/${{ matrix.env }}/firmware.elf" "$GITHUB_WORKSPACE/dist/hackmesh-${{ matrix.env }}.elf"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hackmesh-${{ matrix.env }}
+          path: dist/*
+          if-no-files-found: error
+
+  nightly-release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true   # flatten every board's bin/elf into dist/
+
+      - name: Publish rolling nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Roll the tag: drop the old nightly release + tag, recreate at this commit.
+          gh release delete nightly --yes --cleanup-tag || true
+          gh release create nightly dist/* \
+            --title "hackmesh nightly ($(date -u +%Y-%m-%d))" \
+            --notes "Automated build from \`${{ github.sha }}\` at $(date -u +%Y-%m-%dT%H:%MZ).
+
+          Per-board application \`firmware.bin\` (app image at flash offset \`0x10000\`;
+          installable via bmorcelli/Launcher, SD or WebUI) plus \`firmware.elf\` for
+          debugging/symbolication. For a from-scratch USB flash use PlatformIO
+          (\`pio run -e <board> -t upload\`)." \
+            --prerelease \
+            --target "${{ github.sha }}"
