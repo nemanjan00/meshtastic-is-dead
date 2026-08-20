@@ -1063,6 +1063,11 @@ static void openChatOptions(lv_event_t *) {
     for (int i = 0; i < (int)g_chans.channels_count; i++) { o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
     lv_dropdown_set_options(ddChatChan, o.c_str()); }
   fullWidth(ddChatChan);
+  // Preselect the channel matching the current session hash (so it shows the
+  // active channel, not "(custom)"). Set BEFORE wiring the callback so it
+  // doesn't fire and clobber the fields.
+  for (int i = 0; i < (int)g_chans.channels_count; i++)
+    if (g_chans.channels[i].hash == s_chatChan) { lv_dropdown_set_selected(ddChatChan, i + 1); break; }
   lv_obj_add_event_cb(ddChatChan, chatChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddChatChan);
   char h[8], pn[8];
