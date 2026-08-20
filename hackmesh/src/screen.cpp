@@ -953,24 +953,44 @@ static void postChat(const hackmesh_Chat &ch) {  // text can be 200B: bigger tha
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_Chat_fields, &ch)) controlPostBody(CMD_CHAT, buf, os.bytes_written);
 }
-static hackmesh_Chat chatFromFields(uint32_t action) {
+// Chat session config held in statics so it survives page navigation — the
+// conversation screen and its Options screen are separate pages.
+static uint8_t s_chatChan = 0x08;
+static char s_chatKeyB64[48] = "AQ==";
+static uint32_t s_chatPort = 1;
+
+static void postChatAction(uint32_t action, const char *text) {
   hackmesh_Chat ch = hackmesh_Chat_init_zero;
   ch.action = action;
-  ch.channel = (uint8_t)strtoul(lv_textarea_get_text(taChatChan), nullptr, 16);
-  ch.key.size = b64decode(lv_textarea_get_text(taChatKey), ch.key.bytes, sizeof(ch.key.bytes));
-  ch.portnum = (uint32_t)strtoul(lv_textarea_get_text(taChatPort), nullptr, 10);
-  return ch;
-}
-static void chatListenCb(lv_event_t *) { postChat(chatFromFields(0)); }  // (re)tune RX decode
-static void chatSendCb(lv_event_t *) {
-  hackmesh_Chat ch = chatFromFields(1);
-  strlcpy(ch.text, lv_textarea_get_text(taChatText), sizeof(ch.text));
-  if (!ch.text[0]) return;
+  ch.channel = s_chatChan;
+  ch.key.size = b64decode(s_chatKeyB64, ch.key.bytes, sizeof(ch.key.bytes));
+  ch.portnum = s_chatPort;
+  if (text) strlcpy(ch.text, text, sizeof(ch.text));
   postChat(ch);
+}
+static void openChat(lv_event_t *);
+// Pull the Options-screen fields into the session statics.
+static void chatReadFields() {
+  s_chatChan = (uint8_t)strtoul(lv_textarea_get_text(taChatChan), nullptr, 16);
+  strlcpy(s_chatKeyB64, lv_textarea_get_text(taChatKey), sizeof(s_chatKeyB64));
+  s_chatPort = (uint32_t)strtoul(lv_textarea_get_text(taChatPort), nullptr, 10);
+}
+static void chatApplyCb(lv_event_t *) {  // Options: commit + listen + back to chat
+  chatReadFields();
+  postChatAction(0, nullptr);  // LISTEN on the chosen channel
+  openChat(nullptr);
+}
+static void chatAnnounceCb(lv_event_t *) {  // Options: announce our NodeInfo here
+  chatReadFields();
+  postChatAction(2, nullptr);
+}
+static void chatSendCb(lv_event_t *) {  // conversation: send the typed message
+  const char *t = lv_textarea_get_text(taChatText);
+  if (!t[0]) return;
+  postChatAction(1, t);
   lv_textarea_set_text(taChatText, "");
 }
-static void chatAnnounceCb(lv_event_t *) { postChat(chatFromFields(2)); }  // NodeInfo on this channel
-static void chatChanPickCb(lv_event_t *) {
+static void chatChanPickCb(lv_event_t *) {  // Options: prefill hash + key from a stored channel
   int sel = lv_dropdown_get_selected(ddChatChan);  // 0 = (custom)
   if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
   const hackmesh_Channel &c = g_chans.channels[sel - 1];
@@ -981,7 +1001,6 @@ static void chatChanPickCb(lv_event_t *) {
   for (int i = 0; i < (int)g_keys.keys_count; i++)
     if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
   lv_textarea_set_text(taChatKey, b64);
-  chatListenCb(nullptr);  // start listening on the picked channel immediately
 }
 // One chat bubble: a full-width row that aligns a rounded, colored bubble to the
 // right (me, green) or left (them, gray, with a purple sender name). The whole
@@ -1026,8 +1045,10 @@ static void addChatBubble(lv_obj_t *parent, uint32_t from, bool mine, const char
 
   focusStop(row);  // wheel/trackball scrolls the conversation
 }
-static void openChat(lv_event_t *) {
-  s_appsFocus = 6;
+// Chat Options — the setup that used to crowd the chat page: channel picker,
+// hash/key, portnum, and announce-NodeInfo. Reached from the chat's gear button;
+// Back returns to the conversation.
+static void openChatOptions(lv_event_t *) {
   page = newPage();
   channelsGet(&g_chans);
   keysGet(&g_keys);
@@ -1039,24 +1060,36 @@ static void openChat(lv_event_t *) {
   fullWidth(ddChatChan);
   lv_obj_add_event_cb(ddChatChan, chatChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddChatChan);
-  taChatChan = txtField(page, "channel hash (hex)", "0x08");
-  taChatKey = txtField(page, "key base64 (AQ==)", "AQ==");
-  taChatPort = numField(page, "portnum (1 = text)", "1");
-  taChatText = txtField(page, "message", "");
-  addBtn(page, LV_SYMBOL_PLAY " Send", chatSendCb);
-  addBtn(page, LV_SYMBOL_WIFI " Listen on channel", chatListenCb);
+  char h[8], pn[8];
+  snprintf(h, sizeof(h), "0x%02X", (unsigned)s_chatChan);
+  snprintf(pn, sizeof(pn), "%u", (unsigned)s_chatPort);
+  taChatChan = txtField(page, "channel hash (hex)", h);
+  taChatKey = txtField(page, "key base64 (AQ==)", s_chatKeyB64);
+  taChatPort = numField(page, "portnum (1 = text)", pn);
+  addBtn(page, LV_SYMBOL_OK " Apply & Listen", chatApplyCb);
   addBtn(page, LV_SYMBOL_UPLOAD " Announce NodeInfo", chatAnnounceCb);
-  fieldLabel(page, "--- messages ---");
-  chatLog = lv_obj_create(page);  // container that holds the received/sent lines
+  addBack(page, openChat);  // Back = return to the conversation
+  lv_group_focus_obj(ddChatChan);
+}
+// Chat — full-screen conversation (the home of the chat app). The bubble log
+// fills most of the screen; a message box + Send sit at the bottom; a gear
+// button opens Options (channel/portnum/announce). Back leaves the chat app.
+static void openChat(lv_event_t *) {
+  s_appsFocus = 6;
+  page = newPage();
+  addBtn(page, LV_SYMBOL_SETTINGS " Options", openChatOptions);
+  chatLog = lv_obj_create(page);  // the conversation — most of the screen, scrolls
   fullWidth(chatLog);
-  lv_obj_set_height(chatLog, LV_SIZE_CONTENT);
+  lv_obj_set_height(chatLog, lv_pct(66));
   lv_obj_set_flex_flow(chatLog, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_bg_opa(chatLog, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(chatLog, 0, 0);
-  lv_obj_set_style_pad_all(chatLog, 0, 0);
-  s_chatSeqSeen = 0;
-  chatListenCb(nullptr);  // begin listening with the default channel prefilled
-  addBack(page, appsBackCb);
+  lv_obj_set_style_pad_all(chatLog, 2, 0);
+  taChatText = txtField(page, "message", "");
+  addBtn(page, LV_SYMBOL_PLAY " Send", chatSendCb);
+  s_chatSeqSeen = 0;             // force a fresh render of history on entry
+  postChatAction(0, nullptr);    // (re)start listening on the session channel
+  addBack(page, appsBackCb);     // Back = leave the chat app (to Tools)
   lv_group_focus_obj(taChatText);
 }
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
