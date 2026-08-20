@@ -1,4 +1,10 @@
+<p align="center">
+  <img src="tools/splash/hackmesh_logo.svg" alt="hackmesh" width="220">
+</p>
+
 # hackmesh
+
+<p align="center"><em>“I solemnly swear that I am up to no good.”</em></p>
 
 A Swiss-army **multitool firmware for Meshtastic** debugging, research and
 mischief — custom ESP32‑S3 firmware (not a Meshtastic fork) that sniffs, decodes,
@@ -104,3 +110,7 @@ hackmesh/
   include/      board configs (lgfx_*.h), generated fonts/splash, headers
   platformio.ini  board envs
 ```
+
+---
+
+<p align="center"><em>Mischief managed.</em></p>
