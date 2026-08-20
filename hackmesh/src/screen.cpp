@@ -1074,22 +1074,53 @@ static void openChatOptions(lv_event_t *) {
 // Chat — full-screen conversation (the home of the chat app). The bubble log
 // fills most of the screen; a message box + Send sit at the bottom; a gear
 // button opens Options (channel/portnum/announce). Back leaves the chat app.
+// A transparent, non-scrollable horizontal strip that packs its children on one
+// row (used for the chat's top + bottom bars so controls sit side by side).
+static lv_obj_t *hBar(lv_obj_t *parent) {
+  lv_obj_t *b = lv_obj_create(parent);
+  lv_obj_remove_style_all(b);
+  lv_obj_set_width(b, lv_pct(100));
+  lv_obj_set_height(b, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(b, 4, 0);
+  lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+  return b;
+}
 static void openChat(lv_event_t *) {
   s_appsFocus = 6;
   page = newPage();
-  addBtn(page, LV_SYMBOL_SETTINGS " Options", openChatOptions);
-  chatLog = lv_obj_create(page);  // the conversation — most of the screen, scrolls
-  fullWidth(chatLog);
-  lv_obj_set_height(chatLog, lv_pct(66));
+  lv_obj_set_style_pad_row(page, 3, 0);  // tighter than the default stacked pages
+
+  // Top bar: gear (Options) + Back, side by side.
+  lv_obj_t *top = hBar(page);
+  lv_obj_t *opt = addBtn(top, LV_SYMBOL_SETTINGS, openChatOptions);
+  lv_obj_set_width(opt, LV_SIZE_CONTENT);
+  lv_obj_t *bk = addBtn(top, LV_SYMBOL_LEFT " Back", appsBackCb);
+  lv_obj_set_flex_grow(bk, 1);
+  s_backCb = appsBackCb;  // physical Backspace mirrors the Back button
+
+  // Conversation: fills all the leftover height between the two bars, scrolls.
+  chatLog = lv_obj_create(page);
+  lv_obj_set_width(chatLog, lv_pct(100));
+  lv_obj_set_flex_grow(chatLog, 1);
   lv_obj_set_flex_flow(chatLog, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_bg_opa(chatLog, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(chatLog, 0, 0);
   lv_obj_set_style_pad_all(chatLog, 2, 0);
-  taChatText = txtField(page, "message", "");
-  addBtn(page, LV_SYMBOL_PLAY " Send", chatSendCb);
+
+  // Bottom bar: message box (grows) + Send.
+  lv_obj_t *bottom = hBar(page);
+  taChatText = lv_textarea_create(bottom);
+  lv_textarea_set_one_line(taChatText, true);
+  lv_textarea_set_placeholder_text(taChatText, "message");
+  lv_obj_set_flex_grow(taChatText, 1);
+  focusable(taChatText);
+  lv_obj_t *send = addBtn(bottom, "Send", chatSendCb);
+  lv_obj_set_width(send, LV_SIZE_CONTENT);
+
   s_chatSeqSeen = 0;             // force a fresh render of history on entry
   postChatAction(0, nullptr);    // (re)start listening on the session channel
-  addBack(page, appsBackCb);     // Back = leave the chat app (to Tools)
   lv_group_focus_obj(taChatText);
 }
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
