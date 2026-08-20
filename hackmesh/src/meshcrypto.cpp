@@ -1,5 +1,6 @@
 #include "meshcrypto.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <mbedtls/aes.h>
@@ -67,6 +68,59 @@ void meshCrypt(const uint8_t *key, size_t keyBytes, uint32_t id, uint32_t from,
   size_t ncOff = 0;
   mbedtls_aes_crypt_ctr(&ctx, len, &ncOff, iv, streamBlock, in, out);
   mbedtls_aes_free(&ctx);
+}
+
+const char *portName(uint32_t portnum) {
+  switch (portnum) {
+    case 0:   return "UNKNOWN";
+    case 1:   return "TEXT_MESSAGE";
+    case 2:   return "REMOTE_HARDWARE";
+    case 3:   return "POSITION";
+    case 4:   return "NODEINFO";
+    case 5:   return "ROUTING";
+    case 6:   return "ADMIN";
+    case 7:   return "TEXT_COMPRESSED";
+    case 8:   return "WAYPOINT";
+    case 9:   return "AUDIO";
+    case 10:  return "DETECTION_SENSOR";
+    case 11:  return "ALERT";
+    case 12:  return "KEY_VERIFICATION";
+    case 13:  return "REMOTE_SHELL";
+    case 32:  return "REPLY";
+    case 33:  return "IP_TUNNEL";
+    case 34:  return "PAXCOUNTER";
+    case 35:  return "STORE_FWD++";
+    case 36:  return "NODE_STATUS";
+    case 37:  return "MESH_BEACON";
+    case 64:  return "SERIAL";
+    case 65:  return "STORE_FORWARD";
+    case 66:  return "RANGE_TEST";
+    case 67:  return "TELEMETRY";
+    case 68:  return "ZPS";
+    case 69:  return "SIMULATOR";
+    case 70:  return "TRACEROUTE";
+    case 71:  return "NEIGHBORINFO";
+    case 72:  return "ATAK_PLUGIN";
+    case 73:  return "MAP_REPORT";
+    case 74:  return "POWERSTRESS";
+    case 75:  return "LORAWAN_BRIDGE";
+    case 76:  return "RETICULUM_TUNNEL";
+    case 77:  return "CAYENNE";
+    case 78:  return "ATAK_PLUGIN_V2";
+    case 79:  return "LORA_OTA";
+    case 112: return "GROUPALARM";
+    case 256: return "PRIVATE";
+    case 257: return "ATAK_FORWARDER";
+    default: {
+      // Unknown port: format "port N" into a small rotating static buffer (a few
+      // slots so two calls in one log line don't clobber each other).
+      static char buf[4][16];
+      static uint8_t slot = 0;
+      slot = (slot + 1) & 3;
+      snprintf(buf[slot], sizeof(buf[slot]), "port %lu", (unsigned long)portnum);
+      return buf[slot];
+    }
+  }
 }
 
 }  // namespace hm

@@ -61,7 +61,11 @@ static uint32_t rd32(const uint8_t *p) {
 // flags, channel, next_hop, relay_node; the rest is AES-CTR(id,from) over a Data
 // protobuf { portnum=1 varint, payload=2 bytes }. Returns text length, 0 if not
 // a decodable text message. Best-effort: a wrong key just yields non-text bytes.
-static size_t decodeText(const uint8_t *pkt, size_t len, char *out, size_t cap) {
+// `portOut` (optional) always gets the decoded portnum (0 if none), so a caller
+// can label a non-text frame by its app even when there's no text to show.
+static size_t decodeText(const uint8_t *pkt, size_t len, char *out, size_t cap,
+                         uint32_t *portOut = nullptr) {
+  if (portOut) *portOut = 0;
   if (len <= 16 || len > 256) return 0;
   uint32_t from = rd32(pkt + 4), id = rd32(pkt + 8);
   uint8_t dec[256];
@@ -87,6 +91,7 @@ static size_t decodeText(const uint8_t *pkt, size_t len, char *out, size_t cap) 
     else if (wire == 1) i += 8;
     else return 0;
   }
+  if (portOut) *portOut = portnum;  // report the app even for non-text frames
   if (portnum != 1 /*TEXT_MESSAGE_APP*/ || !text || !textlen) return 0;
   size_t n = textlen < cap - 1 ? textlen : cap - 1;
   memcpy(out, text, n);
@@ -125,9 +130,12 @@ static void uiTask(void *) {
         } else {
           char msg[64];
           const char *dir = h->dir == Frame::TX ? "TX" : "RX";
-          if (decodeText(payload, h->len, msg, sizeof(msg)))  // decoded text -> show it
+          uint32_t port = 0;
+          if (decodeText(payload, h->len, msg, sizeof(msg), &port))  // decoded text -> show it
             snprintf(line, sizeof(line), "%s \"%s\" %ddBm", dir, msg, (int)h->rssi);
-          else
+          else if (port)  // not text, but we know the app (e.g. POSITION, TELEMETRY)
+            snprintf(line, sizeof(line), "%s %s %uB %ddBm", dir, portName(port), (unsigned)h->len, (int)h->rssi);
+          else            // encrypted / non-default key -> just size
             snprintf(line, sizeof(line), "%s %uB %ddBm", dir, (unsigned)h->len, (int)h->rssi);
         }
         (void)line;

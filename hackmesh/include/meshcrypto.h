@@ -25,4 +25,9 @@ void meshCrypt(const uint8_t *key, size_t keyBytes, uint32_t id, uint32_t from,
 // and the browser's channelHash(); e.g. ("LongFast","AQ==") -> 0x08.
 uint8_t meshChannelHash(const char *name, const uint8_t *rawKey, size_t rawLen);
 
+// Meshtastic PortNum -> short human name (e.g. 3 -> "POSITION", 4 -> "NODEINFO").
+// Never null: unknown ports return "port N" in a small rotating static buffer, so
+// callers can print a name without special-casing gaps in the enum.
+const char *portName(uint32_t portnum);
+
 }  // namespace hm

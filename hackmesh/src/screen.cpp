@@ -1406,7 +1406,7 @@ static void openPacket(PktInfo *pi) {
   infoRow(page, line);
   uint32_t port = 0; char text[80];
   if (decodePkt(b, n, &port, text, sizeof(text))) {
-    snprintf(line, sizeof(line), "port %u (default key)", (unsigned)port);
+    snprintf(line, sizeof(line), "%s (port %u, default key)", portName(port), (unsigned)port);
     infoRow(page, line);
     if (text[0]) { snprintf(line, sizeof(line), "text: %s", text); infoRow(page, line); }
   } else {
