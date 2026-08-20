@@ -39,6 +39,7 @@
 #include "tool.h"
 #include "node_blast/node_blast.h"
 #include "impersonate/impersonate.h"
+#include "chat/chat.h"
 #include "uitask.h"
 
 using namespace hm;
@@ -53,6 +54,7 @@ static AsyncWebSocket ws("/ws");  // every message is a typed protobuf Envelope
 static Api api(server);
 static NodeBlast nodeBlast;
 static Impersonate impersonate;
+static Chat chat;
 
 // --- WebSocket: forward each bus event as a typed Envelope -------------------
 static void streamFrame(const Frame &f) {
@@ -383,6 +385,15 @@ static void drainCommands() {
       case CMD_IMPERSONATE:
         impersonate.applyCmd(c.data, c.len);
         break;
+      case CMD_CHAT:
+        chat.applyCmd(c.data, c.len);
+        break;
+      case CMD_SET_IDENTITY: {
+        hackmesh_Identity id = hackmesh_Identity_init_zero;
+        pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
+        if (pb_decode(&is, hackmesh_Identity_fields, &id)) identitySet(id);  // persist to NVS
+        break;
+      }
       case CMD_NODEDB_CLEAR:
         nodeDbClear();
         break;
@@ -669,6 +680,7 @@ void setup() {
   // Tools register their own routes + bus subscriptions at boot.
   tools.add(&nodeBlast);
   tools.add(&impersonate);
+  tools.add(&chat);
   tools.beginAll(bus, api);
   logf("%u tool(s) registered", (unsigned)tools.all().size());
 

@@ -15,6 +15,7 @@ bool nodeDbTakeDirty();                // true once after a change (clears flag)
 bool nodeDbName(uint32_t num, char *out, size_t cap);  // known name? (long|short)
 int nodeDbCount();
 bool nodeDbAt(int i, uint32_t *num, char *name, size_t cap, uint8_t *chan);  // iterate (DF picker)
+bool nodeDbAtFull(int i, uint32_t *num, char *lng, size_t lngCap, char *sht, size_t shtCap);  // both names (clone)
 void nodeDbClear();   // wipe the table (RAM + SD) and broadcast the empty set
 void nodeDbLoadSd();  // restore the table from /sd/nodedb.pb (call after SD mount)
 void nodeDbSaveSd();  // persist the table to SD now (loop task)

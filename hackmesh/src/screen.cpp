@@ -28,6 +28,7 @@
 #include "sdcap.h"
 #include "relay.h"
 #include "node_blast/node_blast.h"
+#include "chat/chat.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
 // Noto Emoji (main blocks). Set as the theme font so every widget — and decoded
@@ -72,6 +73,8 @@ static bool scanPending = false;      // async WiFi.scanNetworks() in flight
 static bool logActive = false;        // log page shown -> log lines are nav targets
 static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
+static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
+static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
 static lv_obj_t *dfRssiLbl = nullptr, *dfBar = nullptr;  // live DF readout
 static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
@@ -395,6 +398,7 @@ static void killPage() {
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   timeLbl = nullptr;
   dfRssiLbl = dfBar = nullptr;
+  chatLog = nullptr;  // chat page torn down -> stop the screenService log poll
   lv_group_remove_all_objs(group);
   if (page) { lv_obj_del_async(page); page = nullptr; }
 }
@@ -469,6 +473,8 @@ static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKe
 static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
+static lv_obj_t *taIdId, *taIdLong, *taIdShort;  // Identity page fields
+static lv_obj_t *ddChatChan, *taChatChan, *taChatKey, *taChatPort, *taChatText;
 
 // Minimal base64 decoder for PSK entry (matches the web's AQ== convention).
 static size_t b64decode(const char *in, uint8_t *out, size_t cap) {
@@ -823,6 +829,113 @@ static void openImpersonate(lv_event_t *) {
   addBack(page, appsBackCb);
   lv_group_focus_obj(taImpText);
 }
+
+// ---- Identity (our OWN node) ------------------------------------------------
+// The device presents as a real node: an id generated on first boot (editable)
+// plus long/short name. Save persists to NVS; Send NodeInfo announces us so real
+// nodes list us. Also the sender identity for the chat app.
+static void idSaveCb(lv_event_t *) {
+  hackmesh_Identity id = hackmesh_Identity_init_zero;
+  id.id = (uint32_t)strtoul(lv_textarea_get_text(taIdId), nullptr, 16);  // 0 => keep current
+  strlcpy(id.long_name, lv_textarea_get_text(taIdLong), sizeof(id.long_name));
+  strlcpy(id.short_name, lv_textarea_get_text(taIdShort), sizeof(id.short_name));
+  postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);
+  showMenu();
+}
+static void idNodeInfoCb(lv_event_t *) {
+  hackmesh_Chat ch = hackmesh_Chat_init_zero;
+  ch.action = 2;      // NODEINFO
+  ch.channel = 0x08;  // announce on the default LongFast channel
+  postCmd(CMD_CHAT, hackmesh_Chat_fields, ch);
+}
+static void openIdentity(lv_event_t *) {
+  s_meshFocus = 3;  // our entry in the Meshtastic menu
+  page = newPage();
+  hackmesh_Identity me;
+  identityGet(&me);
+  char idhex[12];
+  snprintf(idhex, sizeof(idhex), "%08x", (unsigned)me.id);
+  taIdId = txtField(page, "node id (hex)", idhex);
+  taIdLong = txtField(page, "long name", me.long_name);
+  taIdShort = txtField(page, "short name", me.short_name);
+  addBtn(page, LV_SYMBOL_SAVE " Save identity", idSaveCb);
+  addBtn(page, LV_SYMBOL_UPLOAD " Send NodeInfo (LongFast)", idNodeInfoCb);
+  addBack(page, meshBackCb);
+  lv_group_focus_obj(taIdLong);
+}
+
+// ---- Chat (as our identity, on a channel, any portnum) ----------------------
+// Send/receive normal text-protocol messages as OUR node. The portnum is
+// configurable (default 1 = TEXT_MESSAGE_APP). Incoming messages on the tuned
+// channel appear in the log below (rebuilt on change in screenService).
+static void postChat(const hackmesh_Chat &ch) {  // text can be 200B: bigger than postCmd's 160B buf
+  uint8_t buf[300];
+  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+  if (pb_encode(&os, hackmesh_Chat_fields, &ch)) controlPostBody(CMD_CHAT, buf, os.bytes_written);
+}
+static hackmesh_Chat chatFromFields(uint32_t action) {
+  hackmesh_Chat ch = hackmesh_Chat_init_zero;
+  ch.action = action;
+  ch.channel = (uint8_t)strtoul(lv_textarea_get_text(taChatChan), nullptr, 16);
+  ch.key.size = b64decode(lv_textarea_get_text(taChatKey), ch.key.bytes, sizeof(ch.key.bytes));
+  ch.portnum = (uint32_t)strtoul(lv_textarea_get_text(taChatPort), nullptr, 10);
+  return ch;
+}
+static void chatListenCb(lv_event_t *) { postChat(chatFromFields(0)); }  // (re)tune RX decode
+static void chatSendCb(lv_event_t *) {
+  hackmesh_Chat ch = chatFromFields(1);
+  strlcpy(ch.text, lv_textarea_get_text(taChatText), sizeof(ch.text));
+  if (!ch.text[0]) return;
+  postChat(ch);
+  lv_textarea_set_text(taChatText, "");
+}
+static void chatAnnounceCb(lv_event_t *) { postChat(chatFromFields(2)); }  // NodeInfo on this channel
+static void chatChanPickCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddChatChan);  // 0 = (custom)
+  if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
+  const hackmesh_Channel &c = g_chans.channels[sel - 1];
+  char h[8];
+  snprintf(h, sizeof(h), "0x%02X", (unsigned)c.hash);
+  lv_textarea_set_text(taChatChan, h);
+  char b64[48] = "";
+  for (int i = 0; i < (int)g_keys.keys_count; i++)
+    if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
+  lv_textarea_set_text(taChatKey, b64);
+  chatListenCb(nullptr);  // start listening on the picked channel immediately
+}
+static void openChat(lv_event_t *) {
+  s_appsFocus = 6;
+  page = newPage();
+  channelsGet(&g_chans);
+  keysGet(&g_keys);
+  fieldLabel(page, "channel (prefills hash + key)");
+  ddChatChan = lv_dropdown_create(page);
+  { String o = "(custom)";
+    for (int i = 0; i < (int)g_chans.channels_count; i++) { o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
+    lv_dropdown_set_options(ddChatChan, o.c_str()); }
+  fullWidth(ddChatChan);
+  lv_obj_add_event_cb(ddChatChan, chatChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(ddChatChan);
+  taChatChan = txtField(page, "channel hash (hex)", "0x08");
+  taChatKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taChatPort = numField(page, "portnum (1 = text)", "1");
+  taChatText = txtField(page, "message", "");
+  addBtn(page, LV_SYMBOL_PLAY " Send", chatSendCb);
+  addBtn(page, LV_SYMBOL_WIFI " Listen on channel", chatListenCb);
+  addBtn(page, LV_SYMBOL_UPLOAD " Announce NodeInfo", chatAnnounceCb);
+  fieldLabel(page, "--- messages ---");
+  chatLog = lv_obj_create(page);  // container that holds the received/sent lines
+  fullWidth(chatLog);
+  lv_obj_set_height(chatLog, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(chatLog, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_bg_opa(chatLog, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(chatLog, 0, 0);
+  lv_obj_set_style_pad_all(chatLog, 0, 0);
+  s_chatSeqSeen = 0;
+  chatListenCb(nullptr);  // begin listening with the default channel prefilled
+  addBack(page, appsBackCb);
+  lv_group_focus_obj(taChatText);
+}
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
 static void keySaveCb(lv_event_t *) {
   int idx = g_editIdx;
@@ -1170,21 +1283,36 @@ static void openApps(lv_event_t *) {
   addBtn(page, "SD Capture", openSdCap);
   addBtn(page, "Relay", openRelay);
   addBtn(page, "Impersonate", openImpersonate);
+  addBtn(page, "Chat", openChat);
   addBack(page, onBack);
   focusIdx(s_appsFocus);
+}
+// Clone: adopt a heard node's identity (id + long/short name) as our OWN. The
+// row's user_data holds the node index; we look up both names and persist.
+static void nodeCloneCb(lv_event_t *e) {
+  int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  hackmesh_Identity id = hackmesh_Identity_init_zero;
+  char lng[41], sht[9];
+  if (!nodeDbAtFull(i, &id.id, lng, sizeof(lng), sht, sizeof(sht))) return;
+  strlcpy(id.long_name, lng, sizeof(id.long_name));
+  strlcpy(id.short_name, sht, sizeof(id.short_name));
+  postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
+  showMenu();  // done; open Meshtastic > Identity to verify the adopted id/names
 }
 static void openNodeDb(lv_event_t *) {
   s_meshFocus = 2;  // "Node DB" in the Meshtastic submenu
   page = newPage();
   int n = nodeDbCount();
   if (!n) fieldLabel(page, "(no nodes heard yet)");
-  char nm[40], l[72];
+  else fieldLabel(page, "tap a node to CLONE its identity");
+  char nm[40], l[80];
   for (int i = 0; i < n; i++) {
     uint32_t num = 0;
     uint8_t ch = 0;
     nodeDbAt(i, &num, nm, sizeof(nm), &ch);
-    snprintf(l, sizeof(l), "%s  !%08x  ch:%02x", nm, (unsigned)num, ch);
-    infoRow(page, l);  // read-only, scrollable
+    snprintf(l, sizeof(l), LV_SYMBOL_COPY " %s  !%08x  ch:%02x", nm, (unsigned)num, ch);
+    lv_obj_t *b = addBtn(page, l, nodeCloneCb);  // whole row = clone button
+    lv_obj_set_user_data(b, (void *)(intptr_t)i);
   }
   addBack(page, meshBackCb);
   focusIdx(0);
@@ -1195,6 +1323,7 @@ static void openMesh(lv_event_t *) {
   addBtn(page, "Channels", openChannels);
   addBtn(page, "Keys", openKeys);
   addBtn(page, "Node DB", openNodeDb);
+  addBtn(page, "Identity", openIdentity);
   addBack(page, onBack);
   focusIdx(s_meshFocus);
 }
@@ -1589,6 +1718,26 @@ void screenService() {
     if (blastStartBtn && blastStopBtn) {
       if (r) { lv_obj_add_flag(blastStartBtn, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(blastStopBtn, LV_OBJ_FLAG_HIDDEN); }
       else   { lv_obj_clear_flag(blastStartBtn, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(blastStopBtn, LV_OBJ_FLAG_HIDDEN); }
+    }
+  }
+  // Chat log: rebuild when a new message arrives (RX or our own echo). Skip while
+  // the user is focused inside the log itself (scrolling) so we don't yank focus.
+  if (chatLog && chatSeq() != s_chatSeqSeen) {
+    lv_obj_t *foc = lv_group_get_focused(group);
+    if (!foc || lv_obj_get_parent(foc) != chatLog) {
+      s_chatSeqSeen = chatSeq();
+      lv_obj_clean(chatLog);
+      int n = chatCount();
+      char who[48], txt[200], line[260];
+      for (int i = 0; i < n; i++) {
+        uint32_t from = 0;
+        bool mine = false;
+        if (!chatMsg(i, &from, &mine, txt, sizeof(txt))) continue;
+        if (mine) snprintf(who, sizeof(who), "me");
+        else if (!nodeDbName(from, who, sizeof(who))) snprintf(who, sizeof(who), "!%08x", (unsigned)from);
+        snprintf(line, sizeof(line), "%s: %s", who, txt);
+        infoRow(chatLog, line);  // read-only, focus-stop -> wheel can scroll the log
+      }
     }
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown

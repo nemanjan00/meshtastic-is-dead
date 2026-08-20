@@ -112,6 +112,30 @@ message MeshData {
   bool want_response = 3;  // ask hearing nodes to reply (NodeInfo -> their NodeInfo)
 }
 
+// The device's OWN node identity — a real node it presents as (not a spoof).
+// id is generated once on first boot (random, high bit set) and is editable;
+// long/short name are editable. Persisted in NVS. Used to announce ourselves
+// (NodeInfo) and as the `from` for the chat app.
+message Identity {
+  uint32 id = 1;
+  string long_name = 2;
+  string short_name = 3;
+}
+
+// Chat — participate on a channel as our own identity with the normal text
+// protocol. `action` selects: LISTEN (just configure RX decode for the channel),
+// SEND (transmit `text`), or NODEINFO (announce our identity on the channel).
+// portnum is normally 1 (TEXT_MESSAGE_APP) but ANY value is allowed (the twist:
+// chat over an arbitrary portnum).
+message Chat {
+  uint32 channel = 1;   // header channel hash (0 => 0x08 default)
+  bytes key = 2;        // channel PSK (raw: empty/1/16/32; empty => default)
+  uint32 portnum = 3;   // Data portnum (0 => 1 = TEXT_MESSAGE_APP)
+  uint32 to = 4;        // dest node id (0 => broadcast)
+  string text = 5;      // message text (SEND)
+  uint32 action = 6;    // 0 = LISTEN, 1 = SEND, 2 = NODEINFO
+}
+
 // impersonate — send ONE spoofed text message as a chosen node on a chosen
 // channel (TEXT_MESSAGE_APP). The device UI + web both build this.
 message Impersonate {

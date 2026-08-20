@@ -22,6 +22,11 @@ void wifiGet(hackmesh_WifiConfig *out);        // current WiFi config (from NVS)
 void wifiGetPublic(hackmesh_WifiConfig *out);  // same, passwords cleared (for clients)
 void wifiSet(const hackmesh_WifiConfig &in);   // persist WiFi config (empty field = keep)
 
+// The device's own node identity (id + long/short name). Generated on first
+// boot (random id, high bit set) and persisted; editable from any front-end.
+void identityGet(hackmesh_Identity *out);
+void identitySet(const hackmesh_Identity &in);  // persist (id 0 => keep current id)
+
 void configSaveNVS();  // persist region+modem so they survive reboot/reflash
 
 }  // namespace hm

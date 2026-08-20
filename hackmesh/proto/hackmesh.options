@@ -10,6 +10,10 @@ hackmesh.NodeBlast.short_name max_size:8
 hackmesh.NodeBlast.key max_size:32
 hackmesh.Impersonate.key max_size:32
 hackmesh.Impersonate.text max_size:200
+hackmesh.Identity.long_name max_size:40
+hackmesh.Identity.short_name max_size:8
+hackmesh.Chat.key max_size:32
+hackmesh.Chat.text max_size:200
 hackmesh.Log.text max_size:160
 hackmesh.Key.name max_size:16
 hackmesh.Key.psk max_size:32

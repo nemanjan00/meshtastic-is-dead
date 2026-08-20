@@ -255,4 +255,14 @@ bool nodeDbAt(int i, uint32_t *num, char *name, size_t cap, uint8_t *chan) {
   return true;
 }
 
+bool nodeDbAtFull(int i, uint32_t *num, char *lng, size_t lngCap, char *sht, size_t shtCap) {
+  NdbLock g;
+  if (i < 0 || i >= s_count) return false;
+  const Node &n = s_nodes[i];
+  if (num) *num = n.num;
+  if (lng) strlcpy(lng, n.lng, lngCap);
+  if (sht) strlcpy(sht, n.sht, shtCap);
+  return true;
+}
+
 }  // namespace hm
