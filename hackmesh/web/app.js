@@ -328,7 +328,7 @@ async function loadHistory() {
         if (env.frame) {
           const f = env.frame;
           addFrame(
-            { direction: f.direction, timestampMs: f.timestamp_ms, payload: f.payload, rssi: f.rssi, snr: f.snr, frequency: f.frequency, preset: f.preset },
+            { direction: f.direction, timestampMs: f.timestamp_ms, payload: f.payload, rssi: f.rssi, snr: f.snr, frequency: f.frequency, preset: f.preset, lat: f.lat, lon: f.lon },
             { at: f.epoch > 1600000000 ? f.epoch * 1000 : Date.now() }
           );
         }
@@ -372,6 +372,8 @@ function connect() {
           snr: f.snr,
           frequency: f.frequency,
           preset: f.preset,
+          lat: f.lat,   // receiver geotag at capture (0 if no fix) — for GPX export
+          lon: f.lon,
         // Prefer the device's RTC capture time (epoch seconds) so backfilled/
         // replayed frames show when they were HEARD, not when we received them.
         // Fall back to browser arrival if the device has no valid clock.
@@ -1039,6 +1041,50 @@ function gpsRtcTab() {
   ]);
 }
 
+// Trigger a client-side file download from a string.
+function downloadFile(name, mime, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Export a GPX of every packet heard FROM a node, each waypoint placed at the
+// RECEIVER's location when the packet was heard (the frame geotag) and tagged
+// with RSSI — i.e. a signal/coverage map of where you heard that node and how
+// strong. Points without a GPS fix are skipped.
+function exportNodeGpx(nodeId) {
+  const nid = nodeId >>> 0;
+  const pts = ui.packets.filter(
+    (p) => p.hdr && p.hdr.ok && (p.hdr.from >>> 0) === nid && p.lat && p.lon
+  );
+  const esc = (s) => String(s).replace(/[<&>]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+  const ids = nodeIdStr(nid);
+  const title = nodeLabel(nid);
+  const wpts = pts.map((p) => {
+    const t = p.at ? new Date(p.at).toISOString() : null;
+    return (
+      `  <wpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">\n` +
+      (t ? `    <time>${t}</time>\n` : "") +
+      `    <name>${p.rssi} dBm</name>\n` +
+      `    <desc>rssi=${p.rssi}dBm snr=${(p.snr || 0).toFixed(1)}dB from=${ids}</desc>\n` +
+      `    <extensions><hackmesh:rssi>${p.rssi}</hackmesh:rssi><hackmesh:snr>${(p.snr || 0).toFixed(1)}</hackmesh:snr></extensions>\n` +
+      `  </wpt>`
+    );
+  });
+  const gpx =
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<gpx version="1.1" creator="hackmesh" xmlns="http://www.topografix.com/GPX/1/1" xmlns:hackmesh="https://github.com/nemanjan00/meshtastic-is-dead">\n` +
+    `  <metadata><name>${esc(title)} ${ids} — ${pts.length} heard packet(s) with fix</name></metadata>\n` +
+    (wpts.length ? wpts.join("\n") + "\n" : "") +
+    `</gpx>\n`;
+  downloadFile(`hackmesh-${ids}.gpx`, "application/gpx+xml", gpx);
+}
+
 function nodesTab() {
   const idHex = (id) => "!" + ((id >>> 0).toString(16).padStart(8, "0"));
   return el("div", { class: "settings" }, [
@@ -1051,7 +1097,15 @@ function nodesTab() {
         const n = nodes[id];
         return [
           el("div", { class: "ng-k" }, idHex(+id)),
-          el("div", {}, (n.short ? "[" + n.short + "] " : "") + (n.long || "")),
+          el("div", {}, [
+            el("span", {}, (n.short ? "[" + n.short + "] " : "") + (n.long || "")),
+            el("button", {
+              class: "btn",
+              style: "float:right;padding:1px 7px",
+              title: "export GPX of packets heard from this node (receiver location + RSSI)",
+              onclick: () => exportNodeGpx(+id),
+            }, "GPX"),
+          ]),
         ];
       }));
     }),
