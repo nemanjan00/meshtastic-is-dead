@@ -527,6 +527,34 @@ static lv_obj_t *addBack(lv_obj_t *parent, lv_event_cb_t cb) {
   s_backCb = cb;
   return addBtn(parent, "Back", cb);
 }
+// A navigation submenu that IS an lv_list (icon + text rows) so it looks and
+// feels exactly like the root menu, not a flex-stack of buttons. Assign the
+// result to `page`; add rows with listItem(); finish with listBack().
+static lv_obj_t *newListPage() {
+  killPage();
+  lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_t *p = lv_list_create(lv_scr_act());
+  lv_obj_set_size(p, lv_obj_get_width(menuList), lv_obj_get_height(menuList));
+  lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -2);
+  lv_obj_set_style_pad_row(p, 4, 0);
+  lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(p, 0, 0);
+  lv_obj_set_style_pad_all(p, 2, 0);
+  lv_group_remove_all_objs(group);
+  return p;
+}
+static lv_obj_t *listItem(lv_obj_t *list, const char *icon, const char *text, lv_event_cb_t cb) {
+  lv_obj_t *mi = lv_list_add_btn(list, icon, text);  // icon + label row, like the root menu
+  lv_obj_add_style(mi, &s_rowStyle, 0);
+  lv_obj_add_event_cb(mi, cb, LV_EVENT_CLICKED, NULL);
+  focusable(mi);
+  return mi;
+}
+static void listBack(lv_obj_t *list, lv_event_cb_t cb) {
+  s_backCb = cb;  // Backspace mirrors the Back row
+  listItem(list, LV_SYMBOL_LEFT, "Back", cb);
+}
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
 static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
 // A dim caption above a control (placeholders vanish once a field has a value).
@@ -748,10 +776,10 @@ static void openWifi(lv_event_t *) {
 // Networking submenu — mirrors the web: network status + WiFi config.
 static void openNetworking(lv_event_t *) {
   s_rootFocus = 3;  // "Networking" in the root menu
-  page = newPage();
-  addBtn(page, "Network status", openNetStatus);
-  addBtn(page, "WiFi config", openWifi);
-  addBack(page, onBack);
+  page = newListPage();
+  listItem(page, LV_SYMBOL_WIFI, "Network status", openNetStatus);
+  listItem(page, LV_SYMBOL_SETTINGS, "WiFi config", openWifi);
+  listBack(page, onBack);
   focusIdx(s_netFocus);
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
@@ -1518,15 +1546,15 @@ static void openRelay(lv_event_t *) {
 }
 static void openApps(lv_event_t *) {
   s_rootFocus = 0;  // "Tools" — now first in the root menu
-  page = newPage();
-  addBtn(page, "Node Blast", openBlast);
-  addBtn(page, "Direction Find", openDF);
-  addBtn(page, "BINGO", openBingo);
-  addBtn(page, "SD Capture", openSdCap);
-  addBtn(page, "Relay", openRelay);
-  addBtn(page, "Impersonate", openImpersonate);
-  addBtn(page, "Chat", openChat);
-  addBack(page, onBack);
+  page = newListPage();
+  listItem(page, LV_SYMBOL_WARNING, "Node Blast", openBlast);
+  listItem(page, LV_SYMBOL_GPS, "Direction Find", openDF);
+  listItem(page, LV_SYMBOL_BELL, "BINGO", openBingo);
+  listItem(page, LV_SYMBOL_SD_CARD, "SD Capture", openSdCap);
+  listItem(page, LV_SYMBOL_REFRESH, "Relay", openRelay);
+  listItem(page, LV_SYMBOL_EYE_OPEN, "Impersonate", openImpersonate);
+  listItem(page, LV_SYMBOL_ENVELOPE, "Chat", openChat);
+  listBack(page, onBack);
   focusIdx(s_appsFocus);
 }
 // Clone: adopt a heard node's identity (id + long/short name) as our OWN. The
@@ -1573,12 +1601,12 @@ static void openNodeDb(lv_event_t *) {
 }
 static void openMesh(lv_event_t *) {
   s_rootFocus = 4;  // "Meshtastic" in the root menu
-  page = newPage();
-  addBtn(page, "Channels", openChannels);
-  addBtn(page, "Keys", openKeys);
-  addBtn(page, "Node DB", openNodeDb);
-  addBtn(page, "Identity", openIdentity);
-  addBack(page, onBack);
+  page = newListPage();
+  listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
+  listItem(page, LV_SYMBOL_SETTINGS, "Keys", openKeys);
+  listItem(page, LV_SYMBOL_DIRECTORY, "Node DB", openNodeDb);
+  listItem(page, LV_SYMBOL_EDIT, "Identity", openIdentity);
+  listBack(page, onBack);
   focusIdx(s_meshFocus);
 }
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
