@@ -1656,6 +1656,16 @@ static void openSystem(lv_event_t *) {
     snprintf(l, sizeof(l), "%s  %dC", pw.charging ? "charging" : "discharging", pw.tempC);
     infoRow(page, l);
   }
+  // Raw BQ25896 charger state — ground truth for "is it actually charging?".
+  ChargerStatus cs = powerChargerStatus();
+  if (cs.present) {
+    static const char *VB[] = {"none", "USB-SDP", "USB-CDP", "USB-DCP", "?", "adapter", "nonstd", "OTG"};
+    static const char *CH[] = {"idle", "pre-chg", "fast-chg", "done"};
+    snprintf(l, sizeof(l), "chg: %s / %s  pgood:%d", VB[cs.vbusStat & 7], CH[cs.chrgStat & 3], cs.powerGood);
+    infoRow(page, l);
+    snprintf(l, sizeof(l), "chg fault: 0x%02X", cs.fault);
+    infoRow(page, l);
+  }
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });
   // Mute the DF tone / speaker (T-Deck plays to its speaker; T-Pager to headphones).
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {

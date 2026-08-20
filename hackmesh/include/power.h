@@ -20,6 +20,16 @@ struct Power {
   uint16_t ttfMin = 0;     // time-to-full, minutes (0xFFFF = N/A)
 };
 
+// Raw BQ25896 charger status (diagnostic). present=false if the chip doesn't ACK.
+struct ChargerStatus {
+  bool present;      // BQ25896 answered
+  uint8_t vbusStat;  // REG0B[7:5]: 0 none,1 SDP,2 CDP,3 DCP,5 adapter,6 nonstd,7 OTG
+  uint8_t chrgStat;  // REG0B[4:3]: 0 idle,1 pre-charge,2 fast-charge,3 done
+  bool powerGood;    // REG0B[2]
+  uint8_t fault;     // REG0C fault flags
+};
+ChargerStatus powerChargerStatus();  // UI task (shared I2C)
+
 void powerBegin();     // read RTC (PCF85063) -> settimeofday (UTC); TZ=UTC0
 Power powerRead();     // read BQ27220 (UI task only — shared I2C bus)
 Power powerLast();     // last cached reading, I2C-free (safe from the web task)

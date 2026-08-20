@@ -129,7 +129,22 @@ static void powerInitCharger() {
     v |= 0x40;
     i2cWrite(BQ25896_ADDR, 0x02, &v, 1);
   }
-  logf("power: BQ25896 charger set (4.288V / 704mA, ADC on)");
+  if (i2cReadN(BQ25896_ADDR, 0x03, &v, 1)) {  // REG03 bit4 CHG_CONFIG = 1 -> enable charging
+    v |= 0x10;
+    i2cWrite(BQ25896_ADDR, 0x03, &v, 1);
+  }
+  if (i2cReadN(BQ25896_ADDR, 0x07, &v, 1)) {  // REG07 [5:4] WATCHDOG = 00 -> disable, so the
+    v &= ~0x30;                                // config (and BATFET) can't silently revert to POR
+    i2cWrite(BQ25896_ADDR, 0x07, &v, 1);
+  }
+  // CRITICAL: clear BATFET_DIS (REG09 bit5). Ship-mode/shutdown sets it to open
+  // the battery FET; if it's still set at boot the board runs ONLY on USB and
+  // dies the instant USB is unplugged. We're booting -> the battery MUST feed SYS.
+  if (i2cReadN(BQ25896_ADDR, 0x09, &v, 1)) {
+    v &= ~0x20;
+    i2cWrite(BQ25896_ADDR, 0x09, &v, 1);
+  }
+  logf("power: BQ25896 charger set (4.288V/704mA, ADC on, charge+BATFET on, WD off)");
 }
 
 void powerBegin() {
@@ -222,6 +237,19 @@ void powerServiceRtc() {
 }
 
 bool powerRtcPresent() { return s_rtcPresent; }
+
+ChargerStatus powerChargerStatus() {
+  ChargerStatus s = {};
+  uint8_t r0b, r0c;
+  if (i2cReadN(BQ25896_ADDR, 0x0B, &r0b, 1)) {  // REG0B system status
+    s.present = true;
+    s.vbusStat = (r0b >> 5) & 0x07;
+    s.chrgStat = (r0b >> 3) & 0x03;
+    s.powerGood = (r0b >> 2) & 0x01;
+    if (i2cReadN(BQ25896_ADDR, 0x0C, &r0c, 1)) s.fault = r0c;  // REG0C fault flags
+  }
+  return s;
+}
 
 static Power s_lastPower;  // last reading, so other tasks can read battery w/o I2C
 
