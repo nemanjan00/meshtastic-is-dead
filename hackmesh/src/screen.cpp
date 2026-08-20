@@ -1542,10 +1542,22 @@ static void openNodeDb(lv_event_t *) {
   s_meshFocus = 2;  // "Node DB" in the Meshtastic submenu
   page = newPage();
   int n = nodeDbCount();
-  if (!n) fieldLabel(page, "(no nodes heard yet)");
-  else fieldLabel(page, "tap a node to CLONE its identity");
-  char nm[40], l[80];
-  for (int i = 0; i < n; i++) {
+  // Cap the rendered rows: each row is a real lv_btn (heavy), and the NodeDB
+  // holds up to 1000 entries — building them all exhausts the internal heap and
+  // reboots the device. Show the most-recent slice; note if truncated.
+  const int MAX_ROWS = 50;
+  int shown = n < MAX_ROWS ? n : MAX_ROWS;
+  char l[80];
+  if (!n) {
+    fieldLabel(page, "(no nodes heard yet)");
+  } else if (n > shown) {
+    snprintf(l, sizeof(l), "tap to CLONE  (showing %d of %d)", shown, n);
+    fieldLabel(page, l);
+  } else {
+    fieldLabel(page, "tap a node to CLONE its identity");
+  }
+  char nm[40];
+  for (int i = 0; i < shown; i++) {
     uint32_t num = 0;
     uint8_t ch = 0;
     nodeDbAt(i, &num, nm, sizeof(nm), &ch);
