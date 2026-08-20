@@ -1615,6 +1615,12 @@ static int s_ndbOff = 0;  // Node DB page offset — each row is a heavy lv_btn,
                           // the internal heap from overflowing and rebooting.
 static char s_ndbFilter[24] = "";   // search query (name / short / id substring)
 static lv_obj_t *taNdbFilter = nullptr;
+// Node DB paging rebuilds a heavy 50-button page. Rebuilding from a button's own
+// click event means newPage() builds the new page while the old one is still
+// pending an async delete -> ~100 lv_btns at once -> heap OOM -> reboot. So the
+// in-page controls just SET this flag; screenService() tears the old page down
+// synchronously (safe: not inside a widget event) and rebuilds — never 2x.
+static bool s_ndbRebuild = false;
 
 // Case-insensitive: does the query occur in this node's long+short name or id?
 static bool ndbMatch(const char *q, const char *lng, const char *sht, uint32_t num) {
@@ -1639,10 +1645,10 @@ static void openNodeDb(lv_event_t *) {
   addBtn(page, LV_SYMBOL_KEYBOARD " Search", [](lv_event_t *) {
     strlcpy(s_ndbFilter, lv_textarea_get_text(taNdbFilter), sizeof(s_ndbFilter));
     s_ndbOff = 0;
-    openNodeDb(nullptr);
+    s_ndbRebuild = true;  // deferred rebuild (see s_ndbRebuild) — not from this event
   });
   if (s_ndbFilter[0])
-    addBtn(page, LV_SYMBOL_CLOSE " Clear filter", [](lv_event_t *) { s_ndbFilter[0] = 0; s_ndbOff = 0; openNodeDb(nullptr); });
+    addBtn(page, LV_SYMBOL_CLOSE " Clear filter", [](lv_event_t *) { s_ndbFilter[0] = 0; s_ndbOff = 0; s_ndbRebuild = true; });
 
   // Walk the whole table; count matches and render only the current 50-window.
   char nm[40], lng[41], sht[9], l[96];
@@ -1670,9 +1676,9 @@ static void openNodeDb(lv_event_t *) {
   lv_label_set_text(hdr, h);
 
   if (s_ndbOff > 0)
-    addBtn(page, LV_SYMBOL_LEFT " Prev 50", [](lv_event_t *) { s_ndbOff -= 50; if (s_ndbOff < 0) s_ndbOff = 0; openNodeDb(nullptr); });
+    addBtn(page, LV_SYMBOL_LEFT " Prev 50", [](lv_event_t *) { s_ndbOff -= 50; if (s_ndbOff < 0) s_ndbOff = 0; s_ndbRebuild = true; });
   if (s_ndbOff + rendered < total)
-    addBtn(page, LV_SYMBOL_RIGHT " Next 50", [](lv_event_t *) { s_ndbOff += 50; openNodeDb(nullptr); });
+    addBtn(page, LV_SYMBOL_RIGHT " Next 50", [](lv_event_t *) { s_ndbOff += 50; s_ndbRebuild = true; });
   if (n) addBtn(page, LV_SYMBOL_TRASH " Clear Node DB", openNdbClearConfirm);
   addBack(page, meshBackCb);
   focusIdx(0);
@@ -2283,6 +2289,15 @@ void screenService() {
       if (r) { lv_obj_add_flag(blastStartBtn, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(blastStopBtn, LV_OBJ_FLAG_HIDDEN); }
       else   { lv_obj_clear_flag(blastStartBtn, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(blastStopBtn, LV_OBJ_FLAG_HIDDEN); }
     }
+  }
+  // Node DB paging: tear the old page down SYNCHRONOUSLY here (we're in the UI
+  // loop, not a widget event) then rebuild — so we never hold the old + new
+  // 50-button pages at once (that OOM'd and rebooted).
+  if (s_ndbRebuild) {
+    s_ndbRebuild = false;
+    lv_group_remove_all_objs(group);
+    if (page) { lv_obj_del(page); page = nullptr; }  // sync free BEFORE rebuilding
+    openNodeDb(nullptr);
   }
   // Chat log: rebuild when a new message arrives (RX or our own echo). Skip while
   // the user is focused inside the log itself (scrolling) so we don't yank focus.
