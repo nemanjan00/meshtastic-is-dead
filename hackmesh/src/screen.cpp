@@ -105,6 +105,7 @@ static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 // obvious. Added per-widget with LV_STATE_FOCUSED, so LVGL shows it only while
 // focused and frees it with the object (no dangling on page delete). Init'd in
 // screenBegin() once LVGL is up.
+static lv_style_t s_rowStyle;        // unified flat "row" look for buttons + menu items
 static lv_style_t s_focusStyle;      // clickable widgets: bold green border + fill
 static lv_style_t s_focusTextStyle;  // read-only rows: just green text (a scroll cursor)
 static void focusable(lv_obj_t *o) {
@@ -510,9 +511,11 @@ static lv_obj_t *newPage() {
 static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_width(b, LV_PCT(100));  // uniform full-width controls
+  lv_obj_add_style(b, &s_rowStyle, 0);  // flat list-row look (matches the root menu)
+  lv_obj_set_height(b, LV_SIZE_CONTENT);
   lv_obj_t *l = lv_label_create(b);
   lv_label_set_text(l, txt);
-  lv_obj_center(l);
+  lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);  // left-aligned like a menu item
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
   focusable(b);
   return b;
@@ -1629,9 +1632,12 @@ static void showSplash() {
   lv_obj_set_style_text_font(title, &hm_font_big, 0);
   lv_obj_set_style_text_color(title, lv_color_hex(0x50fa7b), 0);
 
-  lv_obj_t *sub = lv_label_create(s);
-  lv_label_set_text(sub, "Meshtastic multitool  \xC2\xB7  " HM_BOARD_NAME);
-  lv_obj_set_style_text_color(sub, lv_color_hex(0x6272a4), 0);
+  lv_obj_t *sub = lv_label_create(s);  // ASCII only — the font has no U+00B7 dot
+  lv_label_set_text(sub, "Meshtastic multitool");
+  lv_obj_set_style_text_color(sub, lv_color_hex(0xbd93f9), 0);
+  lv_obj_t *board = lv_label_create(s);
+  lv_label_set_text(board, HM_BOARD_NAME);
+  lv_obj_set_style_text_color(board, lv_color_hex(0x6272a4), 0);
 
   lv_obj_fade_out(s, 450, 1400);  // hold ~1.4s, then dissolve over 0.45s
   lv_timer_t *t = lv_timer_create(splashDoneCb, 1900, s);
@@ -1701,6 +1707,19 @@ void screenBegin() {
   lv_obj_add_style(lv_scr_act(), &fontStyle, 0);
   lv_obj_add_style(lv_layer_top(), &fontStyle, 0);
   lv_obj_add_style(lv_layer_sys(), &fontStyle, 0);
+
+  // One flat "row" look shared by sub-page buttons (addBtn) AND the root menu
+  // items, so menus and submenus match instead of raised-vs-list. Dracula card
+  // color, left-aligned text, no shadow/border — clean list rows.
+  lv_style_init(&s_rowStyle);
+  lv_style_set_bg_color(&s_rowStyle, lv_color_hex(0x343746));
+  lv_style_set_bg_opa(&s_rowStyle, LV_OPA_COVER);
+  lv_style_set_radius(&s_rowStyle, 8);
+  lv_style_set_border_width(&s_rowStyle, 0);
+  lv_style_set_shadow_width(&s_rowStyle, 0);
+  lv_style_set_text_color(&s_rowStyle, lv_color_hex(0xf8f8f2));
+  lv_style_set_pad_hor(&s_rowStyle, 12);
+  lv_style_set_pad_ver(&s_rowStyle, 9);
 
   group = lv_group_create();
   // Bright-green focus highlight applied per-widget by focusable(). Use a BORDER
@@ -1777,8 +1796,15 @@ void screenBegin() {
       {"\U0001F4CD", "GPS/Time", openTime},  {"\U0001F9F0", "Tools", openApps},
       {"\U0001F527", "System", openSystem},
   };
-  for (auto &it : items)
-    lv_obj_add_event_cb(lv_list_add_btn(menuList, it.ic, it.t), it.cb, LV_EVENT_CLICKED, NULL);
+  for (auto &it : items) {
+    lv_obj_t *mi = lv_list_add_btn(menuList, it.ic, it.t);
+    lv_obj_add_style(mi, &s_rowStyle, 0);  // same flat row look as sub-page buttons
+    lv_obj_add_event_cb(mi, it.cb, LV_EVENT_CLICKED, NULL);
+  }
+  lv_obj_set_style_pad_row(menuList, 4, 0);       // even gaps between the rows
+  lv_obj_set_style_bg_opa(menuList, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(menuList, 0, 0);
+  lv_obj_set_style_pad_all(menuList, 2, 0);
 
   // persistent log view: Back button + the scrolling RF/LOG list (screenPush).
   logPage = lv_obj_create(scr);
