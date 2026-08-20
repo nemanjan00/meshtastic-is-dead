@@ -20,6 +20,7 @@
 #include "hm_log.h"
 #include "hackmesh.pb.h"
 #include "hwlock.h"
+#include "meshparse.h"
 #if defined(HACKMESH_BOARD_TDECK)
 #include "lgfx_tdeck.h"  // ST7789 + GT911 touch
 #else
@@ -1915,22 +1916,7 @@ struct PktInfo { int rssi; float snr; uint16_t len; uint8_t bytes[256]; };
 static uint32_t rd32le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
-static bool decodePkt(const uint8_t *pkt, size_t len, uint32_t *portOut, char *text, size_t cap) {
-  if (len <= 16 || len > 256) return false;
-  uint32_t from = rd32le(pkt + 4), id = rd32le(pkt + 8);
-  uint8_t dec[256];
-  size_t elen = len - 16;
-  meshCrypt(meshDefaultKey(), 16, id, from, pkt + 16, dec, elen);
-  const uint8_t *t = nullptr; size_t tl = 0;
-  for (size_t i = 0; i < elen;) {
-    uint8_t tag = dec[i++], field = tag >> 3, wire = tag & 7;
-    if (wire == 0) { uint32_t v = 0; int s = 0; while (i < elen) { uint8_t b = dec[i++]; v |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; } if (field == 1) *portOut = v; }
-    else if (wire == 2) { uint32_t n = 0; int s = 0; while (i < elen) { uint8_t b = dec[i++]; n |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; } if (i + n > elen) return false; if (field == 2) { t = dec + i; tl = n; } i += n; }
-    else if (wire == 5) i += 4; else if (wire == 1) i += 8; else return false;
-  }
-  if (t && tl) { size_t n = tl < cap - 1 ? tl : cap - 1; memcpy(text, t, n); text[n] = 0; } else text[0] = 0;
-  return true;
-}
+// Data/Position/User parsers moved to meshparse.h (hardware-free, unit-tested).
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   lv_obj_t *l = lv_label_create(parent);
   lv_obj_set_width(l, LV_PCT(100));
@@ -1943,26 +1929,98 @@ static void pktBackCb(lv_event_t *) { openLog(nullptr); }
 static void openPacket(PktInfo *pi) {
   if (!pi) return;
   page = newPage();
+  channelsGet(&g_chans);  // for channel-name lookup + keyring
+  keysGet(&g_keys);
   const uint8_t *b = pi->bytes;
   uint16_t n = pi->len;
-  char line[96];
+  char line[128];
+
   if (n >= 16) {
-    snprintf(line, sizeof(line), "from %08X  to %08X", (unsigned)rd32le(b + 4), (unsigned)rd32le(b));
+    // Header: to/from with node names, id, channel (name if we know it), flags.
+    uint32_t to = rd32le(b), from = rd32le(b + 4), id = rd32le(b + 8);
+    char fromN[40], toN[40];
+    if (!nodeDbName(from, fromN, sizeof(fromN))) snprintf(fromN, sizeof(fromN), "!%08x", (unsigned)from);
+    if (to == 0xFFFFFFFFu) strlcpy(toN, "broadcast", sizeof(toN));
+    else if (!nodeDbName(to, toN, sizeof(toN))) snprintf(toN, sizeof(toN), "!%08x", (unsigned)to);
+    snprintf(line, sizeof(line), "%s  " LV_SYMBOL_RIGHT "  %s", fromN, toN);
     infoRow(page, line);
-    snprintf(line, sizeof(line), "id %08X  ch 0x%02X", (unsigned)rd32le(b + 8), b[13]);
+
+    const char *chName = "";
+    for (int i = 0; i < (int)g_chans.channels_count; i++)
+      if (g_chans.channels[i].hash == b[13] && g_chans.channels[i].name[0]) { chName = g_chans.channels[i].name; break; }
+    snprintf(line, sizeof(line), "id %08X   ch 0x%02X %s", (unsigned)id, b[13], chName);
+    infoRow(page, line);
+
+    uint8_t fl = b[12];
+    snprintf(line, sizeof(line), "hop %u/%u%s%s   nh:%02X rl:%02X",
+             fl & 0x07, (fl >> 5) & 0x07, (fl >> 3) & 1 ? "  ACK" : "", (fl >> 4) & 1 ? "  MQTT" : "",
+             b[14], b[15]);
     infoRow(page, line);
   }
-  snprintf(line, sizeof(line), "len %u  rssi %d dBm  snr %.1f", n, pi->rssi, pi->snr);
+  snprintf(line, sizeof(line), "len %u   rssi %d dBm   snr %.1f", n, pi->rssi, pi->snr);
   infoRow(page, line);
-  uint32_t port = 0; char text[80];
-  if (decodePkt(b, n, &port, text, sizeof(text))) {
-    snprintf(line, sizeof(line), "%s (port %u, default key)", portName(port), (unsigned)port);
-    infoRow(page, line);
-    if (text[0]) { snprintf(line, sizeof(line), "text: %s", text); infoRow(page, line); }
-  } else {
-    infoRow(page, "payload: encrypted / not default key");
+
+  // Keyring decrypt: try the channel's own key first (hash match), then default,
+  // then every stored key. First one that yields a valid Data protobuf wins.
+  int order[40]; int oc = 0;
+  const int OMAX = (int)(sizeof(order) / sizeof(order[0]));
+  for (int i = 0; i < (int)g_chans.channels_count && n >= 16 && oc < OMAX; i++)
+    if (g_chans.channels[i].hash == b[13])
+      for (int k = 0; k < (int)g_keys.keys_count && oc < OMAX; k++)
+        if (g_keys.keys[k].id == g_chans.channels[i].key_id) order[oc++] = k;
+  if (oc < OMAX) order[oc++] = -1;  // default key
+  for (int k = 0; k < (int)g_keys.keys_count && oc < OMAX; k++) order[oc++] = k;
+
+  uint8_t dec[256];
+  size_t elen = n > 16 ? (size_t)n - 16 : 0;
+  uint32_t from = n >= 16 ? rd32le(b + 4) : 0, id = n >= 16 ? rd32le(b + 8) : 0;
+  uint32_t port = 0; const uint8_t *pl = nullptr; size_t plLen = 0; bool wantResp = false;
+  int matched = -2; const char *keyName = "";
+  for (int oi = 0; oi < oc && elen; oi++) {
+    int k = order[oi];
+    uint8_t key[32]; size_t klen;
+    if (k < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
+    else { klen = meshExpandKey(g_keys.keys[k].psk.bytes, g_keys.keys[k].psk.size, key); if (!klen) continue; }
+    meshCrypt(key, klen, id, from, b + 16, dec, elen);
+    if (parseData(dec, elen, &port, &pl, &plLen, &wantResp)) {
+      matched = k; keyName = (k < 0) ? "default" : g_keys.keys[k].name;
+      break;
+    }
   }
-  String hex;
+
+  if (matched != -2) {
+    snprintf(line, sizeof(line), "%s (port %u)   key:%s%s", portName(port), (unsigned)port,
+             keyName, wantResp ? "   want-resp" : "");
+    infoRow(page, line);
+    // Structured payload for the ports worth reading on-device.
+    if (port == 1 && pl && plLen) {  // TEXT_MESSAGE
+      char t[160]; size_t m = plLen < sizeof(t) - 1 ? plLen : sizeof(t) - 1;
+      memcpy(t, pl, m); t[m] = 0;
+      snprintf(line, sizeof(line), "text: %s", t);
+      infoRow(page, line);
+    } else if (port == 4 && pl) {  // NODEINFO
+      char lng[40], sht[10]; uint32_t hw;
+      parseUser(pl, plLen, lng, sizeof(lng), sht, sizeof(sht), &hw);
+      snprintf(line, sizeof(line), "user: %s (%s)  hw:%u", lng[0] ? lng : "?", sht[0] ? sht : "?", (unsigned)hw);
+      infoRow(page, line);
+    } else if (port == 3 && pl) {  // POSITION
+      double lat, lon; int32_t alt;
+      if (parsePosition(pl, plLen, &lat, &lon, &alt)) {
+        snprintf(line, sizeof(line), "pos: %.5f, %.5f  %dm", lat, lon, (int)alt);
+        infoRow(page, line);
+      }
+    } else if (pl && plLen) {  // other apps: show the payload bytes
+      String ph;
+      for (size_t i = 0; i < plLen && i < 32; i++) { char x[4]; snprintf(x, sizeof(x), "%02x", pl[i]); ph += x; }
+      if (plLen > 32) ph += "..";
+      snprintf(line, sizeof(line), "payload[%u]: %s", (unsigned)plLen, ph.c_str());
+      infoRow(page, line);
+    }
+  } else {
+    infoRow(page, elen ? "payload: encrypted (no matching key)" : "payload: (none)");
+  }
+
+  String hex;  // raw frame dump
   for (int i = 0; i < n && i < 64; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", b[i]); hex += x; }
   if (n > 64) hex += "...";
   infoRow(page, hex.c_str());

@@ -60,6 +60,18 @@ pio run -e tdeck -t upload                   # T-Deck Plus
 Fresh clone: `git clone --recursive` (the web proto‑gen reads the `protobufs`
 submodule; the firmware build itself is self‑contained).
 
+### Tests
+
+The hardware-free payload parsers (`src/meshparse.cpp`) have native unit tests —
+they run on the host, no board needed, and hammer the parsers with truncated /
+hostile frames to prove the bounds hold:
+
+```bash
+pio test -e native
+```
+
+CI runs these before every board build.
+
 ### Web dashboard
 
 ```bash
