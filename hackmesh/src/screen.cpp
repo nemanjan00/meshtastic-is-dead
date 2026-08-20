@@ -983,6 +983,49 @@ static void chatChanPickCb(lv_event_t *) {
   lv_textarea_set_text(taChatKey, b64);
   chatListenCb(nullptr);  // start listening on the picked channel immediately
 }
+// One chat bubble: a full-width row that aligns a rounded, colored bubble to the
+// right (me, green) or left (them, gray, with a purple sender name). The whole
+// row is a focus stop so the wheel/trackball scrolls through history.
+static void addChatBubble(lv_obj_t *parent, uint32_t from, bool mine, const char *text) {
+  lv_obj_t *row = lv_obj_create(parent);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_height(row, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
+                        LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_ver(row, 2, 0);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *bub = lv_obj_create(row);
+  lv_obj_remove_style_all(bub);
+  lv_obj_set_width(bub, LV_SIZE_CONTENT);
+  lv_obj_set_style_max_width(bub, 200, 0);  // wrap long lines (bench-tune per panel)
+  lv_obj_set_height(bub, LV_SIZE_CONTENT);
+  lv_obj_set_style_radius(bub, 10, 0);
+  lv_obj_set_style_pad_all(bub, 6, 0);
+  lv_obj_set_style_bg_opa(bub, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(bub, lv_color_hex(mine ? 0x50fa7b : 0x44475a), 0);
+  lv_obj_set_flex_flow(bub, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(bub, 1, 0);
+  lv_obj_clear_flag(bub, LV_OBJ_FLAG_SCROLLABLE);
+
+  if (!mine) {  // sender header (them only)
+    char who[48];
+    if (!nodeDbName(from, who, sizeof(who))) snprintf(who, sizeof(who), "!%08x", (unsigned)from);
+    lv_obj_t *nm = lv_label_create(bub);
+    lv_label_set_text(nm, who);
+    lv_obj_set_style_text_color(nm, lv_color_hex(0xbd93f9), 0);
+  }
+  lv_obj_t *msg = lv_label_create(bub);
+  lv_label_set_long_mode(msg, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(msg, LV_SIZE_CONTENT);
+  lv_obj_set_style_max_width(msg, 188, 0);  // <= bubble max minus padding
+  lv_label_set_text(msg, text);
+  lv_obj_set_style_text_color(msg, lv_color_hex(mine ? 0x282a36 : 0xf8f8f2), 0);
+
+  focusStop(row);  // wheel/trackball scrolls the conversation
+}
 static void openChat(lv_event_t *) {
   s_appsFocus = 6;
   page = newPage();
@@ -1834,16 +1877,16 @@ void screenService() {
       s_chatSeqSeen = chatSeq();
       lv_obj_clean(chatLog);
       int n = chatCount();
-      char who[48], txt[200], line[260];
+      char txt[200];
+      lv_obj_t *last = nullptr;
       for (int i = 0; i < n; i++) {
         uint32_t from = 0;
         bool mine = false;
         if (!chatMsg(i, &from, &mine, txt, sizeof(txt))) continue;
-        if (mine) snprintf(who, sizeof(who), "me");
-        else if (!nodeDbName(from, who, sizeof(who))) snprintf(who, sizeof(who), "!%08x", (unsigned)from);
-        snprintf(line, sizeof(line), "%s: %s", who, txt);
-        infoRow(chatLog, line);  // read-only, focus-stop -> wheel can scroll the log
+        addChatBubble(chatLog, from, mine, txt);
+        last = lv_obj_get_child(chatLog, lv_obj_get_child_cnt(chatLog) - 1);
       }
+      if (last) lv_obj_scroll_to_view(last, LV_ANIM_OFF);  // auto-scroll to newest
     }
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
