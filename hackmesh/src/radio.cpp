@@ -54,10 +54,39 @@ static SPIClass radioSPI(HSPI);
 #define HM_RADIO_SPI SPI
 #endif
 
+// External-radio pins — the LilyGo T-Pager's nRF24 expansion header, which rides
+// the SAME LoRa SPI bus (SCK/MISO/MOSI). From LilyGoLib LilyGo_LoRa_Pager.cpp:
+// nRF24(CS=44, IRQ=9, CE=43). For a LoRa chip that maps to CS/DIO1(IRQ)/BUSY;
+// RST is not broken out (NC). Lets you hang an external module + directional
+// (Yagi) antenna for direction finding. Override if your wiring differs.
+#ifndef EXT_LORA_CS
+#define EXT_LORA_CS 44
+#endif
+#ifndef EXT_LORA_DIO1
+#define EXT_LORA_DIO1 9
+#endif
+#ifndef EXT_LORA_BUSY
+#define EXT_LORA_BUSY 43
+#endif
+#ifndef EXT_LORA_RST
+#define EXT_LORA_RST RADIOLIB_NC
+#endif
+#ifndef EXT_TCXO_V
+#define EXT_TCXO_V 1.8f  // many SX1262 breakouts have a 1.8 V TCXO; 0 if yours is XTAL
+#endif
+
 #if defined(HACKMESH_RADIO_LR1121)
-// LilyGo T-Pager: LR1121, DIO1=IRQ, DIO2=BUSY, DIO2/DIO3 handled by the RF
-// switch table + TCXO. Pins/table lifted from the Meshtastic tlora-pager variant.
+// LilyGo T-Pager: built-in LR1121 (DIO1=IRQ, DIO2=BUSY, RF-switch table + TCXO;
+// pins/table from the Meshtastic tlora-pager variant). PLUS an optional external
+// module on the header — LR1121 or SX1262 — for a Yagi/DF antenna. The active
+// radio is chosen at boot from config.radio (reboot to switch), so the built-in
+// path stays exactly as validated when external isn't selected.
 static LR1121 radio = new Module(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY, HM_RADIO_SPI);
+static LR1121 extLr = new Module(EXT_LORA_CS, EXT_LORA_DIO1, EXT_LORA_RST, EXT_LORA_BUSY, HM_RADIO_SPI);
+static SX1262 extSx = new Module(EXT_LORA_CS, EXT_LORA_DIO1, EXT_LORA_RST, EXT_LORA_BUSY, HM_RADIO_SPI);
+enum ActiveRadio : uint8_t { RADIO_BUILTIN = 0, RADIO_EXT_LR = 1, RADIO_EXT_SX = 2 };
+static ActiveRadio s_active = RADIO_BUILTIN;  // set in radioBegin() from config.radio
+#define HM_DUAL_RADIO 1
 static const uint32_t rfswitch_dio_pins[] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6, RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC};
 static const Module::RfSwitchMode_t rfswitch_table[] = {
@@ -78,6 +107,66 @@ static SX1276 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1, HM_RAD
 #define RADIO_NAME "SX1276"
 #endif
 
+// --- radio op dispatch: one built-in chip normally; the T-Pager can switch to an
+// external module. LR1121 and SX1262 share these RadioLib method signatures, so
+// the RX/TX hot paths call these thin wrappers and stay chip-agnostic. Only
+// begin() + the RF-switch/TCXO setup (beginSelected) need per-chip branching.
+#ifdef HM_DUAL_RADIO
+static int    rStandby()                  { switch (s_active) { case RADIO_EXT_LR: return extLr.standby();           case RADIO_EXT_SX: return extSx.standby();           default: return radio.standby(); } }
+static int    rStartReceive()             { switch (s_active) { case RADIO_EXT_LR: return extLr.startReceive();      case RADIO_EXT_SX: return extSx.startReceive();      default: return radio.startReceive(); } }
+static int    rTransmit(uint8_t *b, size_t n) { switch (s_active) { case RADIO_EXT_LR: return extLr.transmit(b, n);  case RADIO_EXT_SX: return extSx.transmit(b, n);      default: return radio.transmit(b, n); } }
+static size_t rGetPacketLength()          { switch (s_active) { case RADIO_EXT_LR: return extLr.getPacketLength();   case RADIO_EXT_SX: return extSx.getPacketLength();   default: return radio.getPacketLength(); } }
+static int    rReadData(uint8_t *b, size_t n) { switch (s_active) { case RADIO_EXT_LR: return extLr.readData(b, n);  case RADIO_EXT_SX: return extSx.readData(b, n);      default: return radio.readData(b, n); } }
+static float  rGetRSSI()                  { switch (s_active) { case RADIO_EXT_LR: return extLr.getRSSI();           case RADIO_EXT_SX: return extSx.getRSSI();           default: return radio.getRSSI(); } }
+static float  rGetSNR()                   { switch (s_active) { case RADIO_EXT_LR: return extLr.getSNR();            case RADIO_EXT_SX: return extSx.getSNR();            default: return radio.getSNR(); } }
+static void   rSetPRA(void (*fn)())       { switch (s_active) { case RADIO_EXT_LR: extLr.setPacketReceivedAction(fn); break; case RADIO_EXT_SX: extSx.setPacketReceivedAction(fn); break; default: radio.setPacketReceivedAction(fn); } }
+static void   rSetFrequency(float f)      { switch (s_active) { case RADIO_EXT_LR: extLr.setFrequency(f); break;     case RADIO_EXT_SX: extSx.setFrequency(f); break;     default: radio.setFrequency(f); } }
+static void   rSetBandwidth(float b)      { switch (s_active) { case RADIO_EXT_LR: extLr.setBandwidth(b); break;     case RADIO_EXT_SX: extSx.setBandwidth(b); break;     default: radio.setBandwidth(b); } }
+static void   rSetSpreadingFactor(uint8_t s) { switch (s_active) { case RADIO_EXT_LR: extLr.setSpreadingFactor(s); break; case RADIO_EXT_SX: extSx.setSpreadingFactor(s); break; default: radio.setSpreadingFactor(s); } }
+static void   rSetCodingRate(uint8_t c)   { switch (s_active) { case RADIO_EXT_LR: extLr.setCodingRate(c); break;    case RADIO_EXT_SX: extSx.setCodingRate(c); break;    default: radio.setCodingRate(c); } }
+static void   rSetPreambleLength(size_t p){ switch (s_active) { case RADIO_EXT_LR: extLr.setPreambleLength(p); break; case RADIO_EXT_SX: extSx.setPreambleLength(p); break; default: radio.setPreambleLength(p); } }
+#else  // single built-in radio: thin pass-throughs so the shared code has one form
+static int    rStandby()                  { return radio.standby(); }
+static int    rStartReceive()             { return radio.startReceive(); }
+static int    rTransmit(uint8_t *b, size_t n) { return radio.transmit(b, n); }
+static size_t rGetPacketLength()          { return radio.getPacketLength(); }
+static int    rReadData(uint8_t *b, size_t n) { return radio.readData(b, n); }
+static float  rGetRSSI()                  { return radio.getRSSI(); }
+static float  rGetSNR()                   { return radio.getSNR(); }
+static void   rSetPRA(void (*fn)())       { radio.setPacketReceivedAction(fn); }
+static void   rSetFrequency(float f)      { radio.setFrequency(f); }
+static void   rSetBandwidth(float b)      { radio.setBandwidth(b); }
+static void   rSetSpreadingFactor(uint8_t s) { radio.setSpreadingFactor(s); }
+static void   rSetCodingRate(uint8_t c)   { radio.setCodingRate(c); }
+static void   rSetPreambleLength(size_t p){ radio.setPreambleLength(p); }
+#endif
+
+// begin() the SELECTED radio + its per-chip RF-switch/TCXO setup. Returns the
+// RadioLib status. The built-in branch is byte-for-byte the original init.
+static int beginSelected(float freq, const Modem &m) {
+#if defined(HACKMESH_RADIO_LR1121)
+  int st;
+  if (s_active == RADIO_EXT_SX) {
+    st = extSx.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, EXT_TCXO_V);
+    if (st == RADIOLIB_ERR_NONE) extSx.setDio2AsRfSwitch(true);  // standard on SX1262 breakouts
+  } else if (s_active == RADIO_EXT_LR) {
+    // External LR1121 breakout: RF-switch wiring is board-specific and unknown, so
+    // no switch table (RX/DF still works; TX may need a table for this module).
+    st = extLr.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, EXT_TCXO_V);
+  } else {
+    st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, LORA_TCXO_V);
+    if (st == RADIOLIB_ERR_NONE) radio.setRfSwitchTable(rfswitch_dio_pins, rfswitch_table);
+  }
+  return st;
+#elif defined(HACKMESH_RADIO_SX1262)
+  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, LORA_TCXO_V);
+  if (st == RADIOLIB_ERR_NONE) radio.setDio2AsRfSwitch(true);
+  return st;
+#else
+  return radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
+#endif
+}
+
 static volatile bool rxFlag = false;
 static volatile bool txing = false;  // true across transmit()+re-arm
 static bool ready = false;
@@ -96,12 +185,12 @@ void radioApplyConfig() {
   const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
   const float freq = radioFreqMHz(config.region, config.modem);
   xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared bus (display/SD on core 0)
-  radio.standby();
-  radio.setFrequency(freq);
-  radio.setBandwidth(m.bwKHz);
-  radio.setSpreadingFactor(m.sf);
-  radio.setCodingRate(m.cr);
-  radio.startReceive();
+  rStandby();
+  rSetFrequency(freq);
+  rSetBandwidth(m.bwKHz);
+  rSetSpreadingFactor(m.sf);
+  rSetCodingRate(m.cr);
+  rStartReceive();
   xSemaphoreGive(spiLock());
   logf("radio: %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
 }
@@ -112,20 +201,15 @@ void radioBegin() {
 #if defined(LORA_SCK)
   HM_RADIO_SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);  // LoRa SPI pins
 #endif
+#ifdef HM_DUAL_RADIO
+  s_active = (config.radio == 1) ? RADIO_EXT_LR
+             : (config.radio == 2) ? RADIO_EXT_SX
+                                    : RADIO_BUILTIN;
+#endif
   // begin() runs before the UI/display task is spawned, but take the lock anyway
   // so the contract "all radio SPI is under spiLock" holds uniformly.
   xSemaphoreTake(spiLock(), portMAX_DELAY);
-#if defined(HACKMESH_RADIO_LR1121)
-  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER,
-                       LORA_PREAMBLE, LORA_TCXO_V);
-  if (st == RADIOLIB_ERR_NONE) radio.setRfSwitchTable(rfswitch_dio_pins, rfswitch_table);
-#elif defined(HACKMESH_RADIO_SX1262)
-  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER,
-                       LORA_PREAMBLE, LORA_TCXO_V);
-  if (st == RADIOLIB_ERR_NONE) radio.setDio2AsRfSwitch(true);
-#else
-  int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
-#endif
+  int st = beginSelected(freq, m);
   if (st != RADIOLIB_ERR_NONE) {
     xSemaphoreGive(spiLock());
     logf("radio: begin failed (%d) — no chip? running radio-less", st);
@@ -133,8 +217,8 @@ void radioBegin() {
     return;
   }
   ready = true;
-  radio.setPacketReceivedAction(onRx);
-  radio.startReceive();
+  rSetPRA(onRx);
+  rStartReceive();
   xSemaphoreGive(spiLock());
 
   // Transmit any TX frame published on the bus, verbatim.
@@ -143,7 +227,7 @@ void radioBegin() {
     xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus (display/SD too)
     txing = true;  // gate onRx across TX + re-arm (shared DIO1 TxDone/RxDone)
     uint32_t t0 = millis();
-    int tst = radio.transmit((uint8_t *)f.payload, f.len);
+    int tst = rTransmit((uint8_t *)f.payload, f.len);
     uint32_t took = millis() - t0;
     s_lastTxMs = millis();  // top-bar TX indicator
     // Re-arm RX. The LR11x0 needs its PREAMBLE LENGTH re-applied after a transmit
@@ -152,9 +236,9 @@ void radioBegin() {
     // direct message sent. Not sure why this is needed."). A full begin() only
     // "fixed" it because begin() re-sets the preamble too; setFrequency/BW/SF/CR
     // alone did not. This is the minimal, correct re-arm — no reset, no calibration.
-    radio.standby();
-    radio.setPreambleLength(LORA_PREAMBLE);
-    radio.setPacketReceivedAction(onRx);
+    rStandby();
+    rSetPreambleLength(LORA_PREAMBLE);
+    rSetPRA(onRx);
     // Re-open the gate BEFORE arming RX. If we cleared txing *after* startReceive,
     // a real packet arriving in that window would fire onRx while txing was still
     // set — onRx would ignore it, but the LR1121 latches the IRQ and holds DIO
@@ -162,7 +246,7 @@ void radioBegin() {
     // reset). Clearing first means any post-arm edge correctly sets rxFlag.
     rxFlag = false;  // drop the stale TxDone edge our guard swallowed
     txing = false;   // gate open; onRx will honour the next real RxDone
-    int rst = radio.startReceive();
+    int rst = rStartReceive();
     if (rst != RADIOLIB_ERR_NONE) logf("radio: startReceive after TX err %d", rst);
     xSemaphoreGive(spiLock());
     // transmit() blocks until the SX1262 TX-done IRQ (DIO1) fires; ERR_NONE means
@@ -186,7 +270,12 @@ void radioBegin() {
     }
   });
 
-  logf("radio: " RADIO_NAME " up, %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
+#ifdef HM_DUAL_RADIO
+  const char *rn = s_active == RADIO_EXT_LR ? "ext LR1121" : s_active == RADIO_EXT_SX ? "ext SX1262" : "LR1121";
+#else
+  const char *rn = RADIO_NAME;
+#endif
+  logf("radio: %s up, %s / %s @ %.4f MHz", rn, REGIONS[config.region].name, m.name, freq);
 }
 
 void radioLoop() {
@@ -195,16 +284,16 @@ void radioLoop() {
 
   uint8_t buf[256];
   xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus
-  size_t len = radio.getPacketLength();
+  size_t len = rGetPacketLength();
   if (len == 0 || len > sizeof(buf)) {
-    radio.startReceive();
+    rStartReceive();
     xSemaphoreGive(spiLock());
     return;
   }
-  int st = radio.readData(buf, len);
-  int16_t rssi = (int16_t)radio.getRSSI();
-  float snr = radio.getSNR();
-  radio.startReceive();
+  int st = rReadData(buf, len);
+  int16_t rssi = (int16_t)rGetRSSI();
+  float snr = rGetSNR();
+  rStartReceive();
   xSemaphoreGive(spiLock());  // release SPI before publishing to subscribers
 
   if (st == RADIOLIB_ERR_NONE) {

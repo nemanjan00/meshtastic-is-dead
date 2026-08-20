@@ -29,10 +29,11 @@ message Frame {
   uint32 epoch = 10;        // wall-clock capture time (UTC seconds from RTC); 0 = no clock
 }
 
-// Settings — two knobs. Indices into the region / modem tables.
+// Settings — indices into the region / modem tables, plus the active radio.
 message Config {
   uint32 region = 1;
   uint32 modem = 2;
+  uint32 radio = 3;  // 0 = built-in, 1 = external LR1121, 2 = external SX1262 (reboot to switch)
 }
 
 // Full WiFi config — set at runtime (persisted to NVS), from any front-end.

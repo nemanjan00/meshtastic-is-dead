@@ -360,10 +360,11 @@ static void postCmd(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
   pb_ostream_t os = pb_ostream_from_buffer(b, sizeof(b));
   if (pb_encode(&os, fields, &msg)) controlPostBody(type, b, os.bytes_written);
 }
-static void cmdConfig(uint8_t region, uint8_t modem) {
+static void cmdConfig(uint8_t region, uint8_t modem, uint8_t radio) {
   hackmesh_Config c = hackmesh_Config_init_zero;
   c.region = region;
   c.modem = modem;
+  c.radio = radio;
   postCmd(CMD_SET_CONFIG, hackmesh_Config_fields, c);
 }
 static void cmdWifi(uint8_t mode, const char *ssid, const char *pass) {
@@ -468,7 +469,7 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
 }
 
 // ---- pages (mirror the web tabs) --------------------------------------------
-static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass;
+static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *ddRadio;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
 static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
@@ -552,7 +553,8 @@ static void openLog(lv_event_t *) {
   lv_group_focus_obj(logBack);
 }
 static void applyRadioCb(lv_event_t *) {
-  cmdConfig(lv_dropdown_get_selected(ddRegion), lv_dropdown_get_selected(ddModem));
+  cmdConfig(lv_dropdown_get_selected(ddRegion), lv_dropdown_get_selected(ddModem),
+            lv_dropdown_get_selected(ddRadio));
   showMenu();
 }
 static void openRadio(lv_event_t *) {
@@ -570,6 +572,15 @@ static void openRadio(lv_event_t *) {
   lv_dropdown_set_selected(ddModem, config.modem);
   fullWidth(ddModem);
   focusable(ddModem);
+  // Active radio: built-in LR1121, or an external module on the nRF24 header
+  // (CS44/IRQ9/BUSY43, shared LoRa SPI) for a directional/Yagi antenna in DF.
+  // Reboot to apply (radio is begun once at boot).
+  fieldLabel(page, "active radio (reboot to switch)");
+  ddRadio = lv_dropdown_create(page);
+  lv_dropdown_set_options(ddRadio, "built-in\next LR1121\next SX1262");
+  lv_dropdown_set_selected(ddRadio, config.radio);
+  fullWidth(ddRadio);
+  focusable(ddRadio);
   addBtn(page, "Apply", applyRadioCb);
   addBack(page, onBack);
   lv_group_focus_obj(ddRegion);
