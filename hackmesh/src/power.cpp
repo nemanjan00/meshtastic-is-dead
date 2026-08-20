@@ -247,7 +247,18 @@ Power powerRead() {
     p.mv = mv;
     p.soc = (uint8_t)bqWord(0x2c);         // StateOfCharge (%)
     p.currentMa = (int16_t)bqWord(0x0c);   // Current (signed mA): + charge, - load
-    p.charging = p.currentMa > 0;
+    // Charging state: prefer the BQ25896 charger's own CHRG_STAT (REG0B bits
+    // [4:3]: 0 none, 1 pre-charge, 2 fast-charge, 3 done) — authoritative and
+    // present the instant USB is plugged. The gauge's current sign alone is
+    // flaky (reads ~0/negative even while charging, so the bolt vanished). Fall
+    // back to the current sign only if the charger chip doesn't answer.
+    uint8_t cst;
+    if (i2cReadN(BQ25896_ADDR, 0x0B, &cst, 1)) {
+      uint8_t chrg = (cst >> 3) & 0x03;
+      p.charging = (chrg == 1 || chrg == 2);
+    } else {
+      p.charging = p.currentMa > 0;
+    }
     uint16_t dk = bqWord(0x06);            // Temperature (0.1 K)
     if (dk) p.tempC = (int16_t)(dk / 10) - 273;
     p.tteMin = bqWord(0x16);               // TimeToEmpty (min, 0xFFFF = N/A)
