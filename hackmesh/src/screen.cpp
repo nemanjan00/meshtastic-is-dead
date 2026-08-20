@@ -566,12 +566,13 @@ static void listBack(lv_obj_t *list, lv_event_cb_t cb) {
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
 static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
 // A dim caption above a control (placeholders vanish once a field has a value).
-static void fieldLabel(lv_obj_t *parent, const char *txt) {
+static lv_obj_t *fieldLabel(lv_obj_t *parent, const char *txt) {
   lv_obj_t *l = lv_label_create(parent);
   lv_label_set_text(l, txt);
   lv_obj_set_style_text_color(l, lv_color_hex(0x9aa0b0), 0);
   lv_obj_set_style_pad_top(l, 2, 0);
   focusStop(l);  // a focus stop so the wheel can scroll TO the label (was skipped -> off-screen)
+  return l;
 }
 
 // A labeled on/off switch row (fieldLabel + lv_switch): the clean way to render a
@@ -1583,38 +1584,92 @@ static void nodeCloneCb(lv_event_t *e) {
   postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
   showMenu();  // done; open Meshtastic > Identity to verify the adopted id/names
 }
+static void openNodeDb(lv_event_t *);
+static void openNdbClearConfirm(lv_event_t *);
 static int s_ndbOff = 0;  // Node DB page offset — each row is a heavy lv_btn, so
                           // the ~1000-entry table is paginated (50/page) to keep
                           // the internal heap from overflowing and rebooting.
+static char s_ndbFilter[24] = "";   // search query (name / short / id substring)
+static lv_obj_t *taNdbFilter = nullptr;
+
+// Case-insensitive: does the query occur in this node's long+short name or id?
+static bool ndbMatch(const char *q, const char *lng, const char *sht, uint32_t num) {
+  if (!q[0]) return true;
+  char hay[80], needle[24];
+  snprintf(hay, sizeof(hay), "%s %s !%08x", lng, sht, (unsigned)num);
+  for (char *p = hay; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;
+  size_t i = 0;
+  for (; q[i] && i < sizeof(needle) - 1; i++) needle[i] = (q[i] >= 'A' && q[i] <= 'Z') ? q[i] + 32 : q[i];
+  needle[i] = 0;
+  return strstr(hay, needle) != nullptr;
+}
 static void openNodeDb(lv_event_t *) {
   s_meshFocus = 2;  // "Node DB" in the Meshtastic submenu
   page = newPage();
   int n = nodeDbCount();
   const int PAGE = 50;
-  if (s_ndbOff >= n) s_ndbOff = 0;  // clamp (e.g. after a device NodeDB clear)
   if (s_ndbOff < 0) s_ndbOff = 0;
-  int end = s_ndbOff + PAGE < n ? s_ndbOff + PAGE : n;
-  char l[80];
-  if (!n) fieldLabel(page, "(no nodes heard yet)");
-  else { snprintf(l, sizeof(l), "tap to CLONE  (%d-%d of %d)", s_ndbOff + 1, end, n); fieldLabel(page, l); }
-  char nm[40];
-  for (int i = s_ndbOff; i < end; i++) {
-    uint32_t num = 0;
-    uint8_t ch = 0;
+
+  lv_obj_t *hdr = fieldLabel(page, "");  // filled once we know the match totals
+  taNdbFilter = txtField(page, "search (name / id)", s_ndbFilter);
+  addBtn(page, LV_SYMBOL_KEYBOARD " Search", [](lv_event_t *) {
+    strlcpy(s_ndbFilter, lv_textarea_get_text(taNdbFilter), sizeof(s_ndbFilter));
+    s_ndbOff = 0;
+    openNodeDb(nullptr);
+  });
+  if (s_ndbFilter[0])
+    addBtn(page, LV_SYMBOL_CLOSE " Clear filter", [](lv_event_t *) { s_ndbFilter[0] = 0; s_ndbOff = 0; openNodeDb(nullptr); });
+
+  // Walk the whole table; count matches and render only the current 50-window.
+  char nm[40], lng[41], sht[9], l[96];
+  int matchIdx = 0, rendered = 0;
+  for (int i = 0; i < n; i++) {
+    uint32_t num = 0; uint8_t ch = 0;
     nodeDbAt(i, &num, nm, sizeof(nm), &ch);
-    snprintf(l, sizeof(l), LV_SYMBOL_COPY " %s  !%08x  ch:%02x", nm, (unsigned)num, ch);
-    lv_obj_t *b = addBtn(page, l, nodeCloneCb);  // whole row = clone button
-    lv_obj_set_user_data(b, (void *)(intptr_t)i);  // absolute index (for cloning)
+    nodeDbAtFull(i, nullptr, lng, sizeof(lng), sht, sizeof(sht));
+    if (!ndbMatch(s_ndbFilter, lng, sht, num)) continue;
+    if (matchIdx >= s_ndbOff && rendered < PAGE) {
+      snprintf(l, sizeof(l), LV_SYMBOL_COPY " %s  !%08x  ch:%02x", nm, (unsigned)num, ch);
+      lv_obj_t *b = addBtn(page, l, nodeCloneCb);  // whole row = clone button
+      lv_obj_set_user_data(b, (void *)(intptr_t)i);  // absolute index (for cloning)
+      rendered++;
+    }
+    matchIdx++;
   }
+  int total = matchIdx;
+  if (s_ndbOff >= total) s_ndbOff = 0;  // clamp (filter narrowed / DB cleared)
+  char h[64];
+  if (!n) snprintf(h, sizeof(h), "(no nodes heard yet)");
+  else if (!total) snprintf(h, sizeof(h), "no match for \"%s\"", s_ndbFilter);
+  else snprintf(h, sizeof(h), "tap to CLONE  (%d-%d of %d%s)", s_ndbOff + 1,
+                s_ndbOff + rendered, total, s_ndbFilter[0] ? " matches" : "");
+  lv_label_set_text(hdr, h);
+
   if (s_ndbOff > 0)
     addBtn(page, LV_SYMBOL_LEFT " Prev 50", [](lv_event_t *) { s_ndbOff -= 50; if (s_ndbOff < 0) s_ndbOff = 0; openNodeDb(nullptr); });
-  if (end < n)
+  if (s_ndbOff + rendered < total)
     addBtn(page, LV_SYMBOL_RIGHT " Next 50", [](lv_event_t *) { s_ndbOff += 50; openNodeDb(nullptr); });
+  if (n) addBtn(page, LV_SYMBOL_TRASH " Clear Node DB", openNdbClearConfirm);
   addBack(page, meshBackCb);
   focusIdx(0);
 }
-// Fresh entry from the Meshtastic menu starts at page 0 (Prev/Next keep the page).
-static void openNodeDbMenu(lv_event_t *e) { s_ndbOff = 0; openNodeDb(e); }
+// Fresh entry from the Meshtastic menu starts unfiltered at page 0.
+static void openNodeDbMenu(lv_event_t *e) { s_ndbOff = 0; s_ndbFilter[0] = 0; openNodeDb(e); }
+// Clear the DEVICE NodeDB (RAM + SD) — destructive, so gate behind a confirm.
+static void openNdbClearConfirm(lv_event_t *) {
+  page = newPage();
+  char l[48];
+  snprintf(l, sizeof(l), "Clear all %d nodes? (RAM + SD)", nodeDbCount());
+  fieldLabel(page, l);
+  addBtn(page, LV_SYMBOL_TRASH " Yes, clear", [](lv_event_t *) {
+    controlPostBody(CMD_NODEDB_CLEAR, nullptr, 0);  // loop task wipes RAM+SD, re-broadcasts empty
+    s_ndbOff = 0; s_ndbFilter[0] = 0;
+    openMesh(nullptr);  // leave the list so we don't render a stale (pre-clear) count
+  });
+  addBtn(page, LV_SYMBOL_LEFT " Cancel", openNodeDb);
+  addBack(page, openNodeDb);
+  focusIdx(2);  // default focus on Cancel, not the destructive button
+}
 static void openMesh(lv_event_t *) {
   s_rootFocus = 4;  // "Meshtastic" in the root menu
   page = newListPage();
