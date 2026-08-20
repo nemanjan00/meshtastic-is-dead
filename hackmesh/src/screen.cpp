@@ -9,12 +9,15 @@
 #include <lvgl.h>
 #include <time.h>
 
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
 #include <pb_encode.h>
 
 #include "channels.h"
 #include "config.h"
 #include "control.h"
 #include "gps.h"
+#include "hm_log.h"
 #include "hackmesh.pb.h"
 #include "hwlock.h"
 #if defined(HACKMESH_BOARD_TDECK)
@@ -1611,6 +1614,31 @@ static void openMesh(lv_event_t *) {
 }
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
+// Return to a multi-app launcher (bmorcelli/Launcher etc.): set the boot
+// partition to another bootable app slot — the launcher — and restart. Prefer a
+// factory partition, else any OTA app slot that isn't the one we're running from.
+// If there's no such slot (our own single-app flash), it degrades to a plain
+// reboot, so the button is harmless when no launcher is installed.
+static void returnToLauncherCb(lv_event_t *) {
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  const esp_partition_t *target =
+      esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
+  if (target == running) target = nullptr;  // we ARE factory -> look for an OTA slot
+  if (!target) {
+    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
+    for (; it; it = esp_partition_next(it)) {
+      const esp_partition_t *p = esp_partition_get(it);
+      if (p != running) { target = p; break; }
+    }
+    if (it) esp_partition_iterator_release(it);
+  }
+  if (target && esp_ota_set_boot_partition(target) == ESP_OK)
+    logf("return to launcher: next boot -> %s", target->label);
+  else
+    logf("return to launcher: no launcher slot; plain reboot");
+  delay(120);
+  esp_restart();
+}
 static void openSystem(lv_event_t *) {
   s_rootFocus = 6;
   page = newPage();
@@ -1634,6 +1662,7 @@ static void openSystem(lv_event_t *) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
   });
   addBtn(page, "Reboot", rebootCb);
+  addBtn(page, "Return to Launcher", returnToLauncherCb);
   addBtn(page, "Shutdown", shutdownCb);
   addBack(page, onBack);
 }
