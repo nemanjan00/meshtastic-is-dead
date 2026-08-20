@@ -1661,6 +1661,8 @@ static void openSystem(lv_event_t *) {
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
   });
+  addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
+  addBtn(page, "Restore NVS from SD", [](lv_event_t *) { controlPostBody(CMD_NVS_RESTORE, nullptr, 0); });
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Return to Launcher", returnToLauncherCb);
   addBtn(page, "Shutdown", shutdownCb);

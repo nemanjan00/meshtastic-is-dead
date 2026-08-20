@@ -29,4 +29,10 @@ void identitySet(const hackmesh_Identity &in);  // persist (id 0 => keep current
 
 void configSaveNVS();  // persist region+modem so they survive reboot/reflash
 
+// Backup/restore the meaningful settings (identity, keys, channels, wifi,
+// config) to /hackmesh-nvs.bin on the microSD — survives a reflash, portable
+// between devices. Loop-task only (shared SPI). Restore best applied by reboot.
+bool storeBackupSd();
+bool storeRestoreSd();
+
 }  // namespace hm

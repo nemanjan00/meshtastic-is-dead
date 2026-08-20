@@ -397,6 +397,12 @@ static void drainCommands() {
       case CMD_NODEDB_CLEAR:
         nodeDbClear();
         break;
+      case CMD_NVS_BACKUP:
+        storeBackupSd();
+        break;
+      case CMD_NVS_RESTORE:
+        storeRestoreSd();
+        break;
       case CMD_REBOOT:
         logf("reboot requested");
         delay(100);

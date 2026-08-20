@@ -1,11 +1,15 @@
 #include "channels.h"
 
 #include <Preferences.h>
+#include <SD.h>
 #include <esp_random.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "config.h"
+#include "hm_log.h"
+#include "hwlock.h"
+#include "sdcap.h"
 
 #include <pb_decode.h>
 #include <pb_encode.h>
@@ -134,6 +138,90 @@ void wifiSet(const hackmesh_WifiConfig &in) {
   if (!w.sta_pass[0]) strlcpy(w.sta_pass, g_wifi.sta_pass, sizeof(w.sta_pass));
   g_wifi = w;
   saveBlob("wifi", hackmesh_WifiConfig_fields, &g_wifi);
+}
+
+// --- NVS backup/restore to microSD -------------------------------------------
+// Serialize the meaningful settings (identity, keys, channels, wifi, config) as
+// a framed file of nanopb blobs, rather than a raw NVS-partition image — so a
+// backup survives a Launcher reflash/repartition and can be copied between
+// devices. Framing: [u32 magic]{[u8 tag][u16 len][len bytes]}*. NOTE: WiFi
+// passwords are written in the clear (a restore needs them); it's the user's SD.
+#define NVS_BAK_FILE "/hackmesh-nvs.bin"
+static const uint32_t NVS_BAK_MAGIC = 0x314E4D48;  // "HMN1" (LE)
+
+static bool bakSection(File &f, uint8_t tag, const pb_msgdesc_t *fields, const void *msg) {
+  uint8_t buf[1200];
+  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
+  if (!pb_encode(&os, fields, msg)) return false;
+  uint16_t len = (uint16_t)os.bytes_written;
+  return f.write(&tag, 1) == 1 && f.write((uint8_t *)&len, 2) == 2 && f.write(buf, len) == len;
+}
+
+bool storeBackupSd() {
+  if (!sdcapPresent()) { logf("nvs backup: no SD"); return false; }
+  hackmesh_Config cfg;
+  configFill(&cfg);
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(NVS_BAK_FILE, FILE_WRITE);  // truncates/rewrites
+  bool ok = false;
+  if (f) {
+    uint32_t magic = NVS_BAK_MAGIC;
+    ok = f.write((uint8_t *)&magic, 4) == 4;
+    ok = ok && bakSection(f, 1, hackmesh_Identity_fields, &g_identity);
+    ok = ok && bakSection(f, 2, hackmesh_Keys_fields, &g_keys);
+    ok = ok && bakSection(f, 3, hackmesh_Channels_fields, &g_channels);
+    ok = ok && bakSection(f, 4, hackmesh_WifiConfig_fields, &g_wifi);
+    ok = ok && bakSection(f, 5, hackmesh_Config_fields, &cfg);
+    f.close();
+  }
+  xSemaphoreGive(spiLock());
+  logf(ok ? "nvs backup: wrote %s" : "nvs backup: FAILED", NVS_BAK_FILE);
+  return ok;
+}
+
+bool storeRestoreSd() {
+  if (!sdcapPresent()) { logf("nvs restore: no SD"); return false; }
+  uint8_t *buf = nullptr;
+  size_t n = 0;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(NVS_BAK_FILE, FILE_READ);
+  if (f) {
+    n = f.size();
+    if (n > 4 && n <= 8192) {
+      buf = (uint8_t *)malloc(n);
+      if (buf && (size_t)f.read(buf, n) != n) { free(buf); buf = nullptr; }
+    }
+    f.close();
+  }
+  xSemaphoreGive(spiLock());  // release SPI before applying (setters touch NVS, not SD)
+  if (!buf) { logf("nvs restore: read failed"); return false; }
+
+  bool ok = false;
+  uint32_t magic;
+  memcpy(&magic, buf, 4);
+  if (magic == NVS_BAK_MAGIC) {
+    size_t i = 4;
+    while (i + 3 <= n) {
+      uint8_t tag = buf[i];
+      uint16_t len;
+      memcpy(&len, buf + i + 1, 2);
+      i += 3;
+      if (i + len > n) break;
+      pb_istream_t is = pb_istream_from_buffer(buf + i, len);
+      switch (tag) {
+        case 1: { hackmesh_Identity m = hackmesh_Identity_init_zero; if (pb_decode(&is, hackmesh_Identity_fields, &m)) identitySet(m); } break;
+        case 2: { hackmesh_Keys m = hackmesh_Keys_init_zero; if (pb_decode(&is, hackmesh_Keys_fields, &m)) keysSet(m); } break;
+        case 3: { hackmesh_Channels m = hackmesh_Channels_init_zero; if (pb_decode(&is, hackmesh_Channels_fields, &m)) channelsSet(m); } break;
+        case 4: { hackmesh_WifiConfig m = hackmesh_WifiConfig_init_zero; if (pb_decode(&is, hackmesh_WifiConfig_fields, &m)) wifiSet(m); } break;
+        case 5: { hackmesh_Config m = hackmesh_Config_init_zero; if (pb_decode(&is, hackmesh_Config_fields, &m)) { configApply(m); configSaveNVS(); } } break;
+      }
+      i += len;
+      ok = true;
+    }
+  }
+  free(buf);
+  logf(ok ? "nvs restore: applied %s (reboot to fully apply radio/wifi)" : "nvs restore: bad file", NVS_BAK_FILE);
+  return ok;
 }
 
 }  // namespace hm
