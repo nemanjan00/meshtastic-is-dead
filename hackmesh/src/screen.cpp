@@ -1144,18 +1144,34 @@ static lv_obj_t *hBar(lv_obj_t *parent) {
   lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
   return b;
 }
+// The current chat channel's display name: the stored channel whose hash AND key
+// match the session, else "custom" (a hand-entered hash/key isn't a saved channel).
+static const char *chatChannelName() {
+  for (int i = 0; i < (int)g_chans.channels_count; i++) {
+    if (g_chans.channels[i].hash != s_chatChan) continue;
+    char b64[48] = "";
+    for (int k = 0; k < (int)g_keys.keys_count; k++)
+      if (g_keys.keys[k].id == g_chans.channels[i].key_id) {
+        b64encode(g_keys.keys[k].psk.bytes, g_keys.keys[k].psk.size, b64, sizeof(b64));
+        break;
+      }
+    if (!strcmp(b64, s_chatKeyB64))
+      return g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)";
+  }
+  return "custom";
+}
 static void openChat(lv_event_t *) {
   s_appsFocus = 6;
   page = newPage();
   lv_obj_set_style_pad_all(page, 4, 0);  // trim the wide default page margin...
   lv_obj_set_style_pad_row(page, 3, 0);  // ...and tighten the gap between bars/log
+  channelsGet(&g_chans);  // fresh, for the default-seed + the channel-name label
+  keysGet(&g_keys);
 
   // Default the chat to the FIRST stored channel (its hash + key), not the raw
   // 0x08 fallback — do it once so later edits stick.
   if (!s_chatInited) {
     s_chatInited = true;
-    channelsGet(&g_chans);
-    keysGet(&g_keys);
     if (g_chans.channels_count > 0) {
       const hackmesh_Channel &c = g_chans.channels[0];
       s_chatChan = c.hash ? c.hash : 0x08;
@@ -1171,8 +1187,16 @@ static void openChat(lv_event_t *) {
   lv_obj_t *opt = addBtn(top, LV_SYMBOL_SETTINGS, openChatOptions);
   lv_obj_set_width(opt, LV_SIZE_CONTENT);
   lv_obj_t *bk = addBtn(top, LV_SYMBOL_LEFT " Back", appsBackCb);
-  lv_obj_set_flex_grow(bk, 1);
+  lv_obj_set_width(bk, LV_SIZE_CONTENT);
   s_backCb = appsBackCb;  // physical Backspace mirrors the Back button
+  // Channel name next to Back (or "custom" for a hand-entered hash/key).
+  lv_obj_t *chl = lv_label_create(top);
+  char cn[28];
+  snprintf(cn, sizeof(cn), "# %s", chatChannelName());
+  lv_label_set_text(chl, cn);
+  lv_obj_set_flex_grow(chl, 1);
+  lv_obj_set_style_text_color(chl, lv_color_hex(0x8be9fd), 0);
+  lv_obj_set_style_text_align(chl, LV_TEXT_ALIGN_RIGHT, 0);
 
   // Conversation: fills all the leftover height between the two bars and is the
   // single scroll target (focus it, press to scroll with the wheel; swipe on the
