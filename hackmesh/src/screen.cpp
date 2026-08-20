@@ -1583,42 +1583,44 @@ static void nodeCloneCb(lv_event_t *e) {
   postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
   showMenu();  // done; open Meshtastic > Identity to verify the adopted id/names
 }
+static int s_ndbOff = 0;  // Node DB page offset — each row is a heavy lv_btn, so
+                          // the ~1000-entry table is paginated (50/page) to keep
+                          // the internal heap from overflowing and rebooting.
 static void openNodeDb(lv_event_t *) {
   s_meshFocus = 2;  // "Node DB" in the Meshtastic submenu
   page = newPage();
   int n = nodeDbCount();
-  // Cap the rendered rows: each row is a real lv_btn (heavy), and the NodeDB
-  // holds up to 1000 entries — building them all exhausts the internal heap and
-  // reboots the device. Show the most-recent slice; note if truncated.
-  const int MAX_ROWS = 50;
-  int shown = n < MAX_ROWS ? n : MAX_ROWS;
+  const int PAGE = 50;
+  if (s_ndbOff >= n) s_ndbOff = 0;  // clamp (e.g. after a device NodeDB clear)
+  if (s_ndbOff < 0) s_ndbOff = 0;
+  int end = s_ndbOff + PAGE < n ? s_ndbOff + PAGE : n;
   char l[80];
-  if (!n) {
-    fieldLabel(page, "(no nodes heard yet)");
-  } else if (n > shown) {
-    snprintf(l, sizeof(l), "tap to CLONE  (showing %d of %d)", shown, n);
-    fieldLabel(page, l);
-  } else {
-    fieldLabel(page, "tap a node to CLONE its identity");
-  }
+  if (!n) fieldLabel(page, "(no nodes heard yet)");
+  else { snprintf(l, sizeof(l), "tap to CLONE  (%d-%d of %d)", s_ndbOff + 1, end, n); fieldLabel(page, l); }
   char nm[40];
-  for (int i = 0; i < shown; i++) {
+  for (int i = s_ndbOff; i < end; i++) {
     uint32_t num = 0;
     uint8_t ch = 0;
     nodeDbAt(i, &num, nm, sizeof(nm), &ch);
     snprintf(l, sizeof(l), LV_SYMBOL_COPY " %s  !%08x  ch:%02x", nm, (unsigned)num, ch);
     lv_obj_t *b = addBtn(page, l, nodeCloneCb);  // whole row = clone button
-    lv_obj_set_user_data(b, (void *)(intptr_t)i);
+    lv_obj_set_user_data(b, (void *)(intptr_t)i);  // absolute index (for cloning)
   }
+  if (s_ndbOff > 0)
+    addBtn(page, LV_SYMBOL_LEFT " Prev 50", [](lv_event_t *) { s_ndbOff -= 50; if (s_ndbOff < 0) s_ndbOff = 0; openNodeDb(nullptr); });
+  if (end < n)
+    addBtn(page, LV_SYMBOL_RIGHT " Next 50", [](lv_event_t *) { s_ndbOff += 50; openNodeDb(nullptr); });
   addBack(page, meshBackCb);
   focusIdx(0);
 }
+// Fresh entry from the Meshtastic menu starts at page 0 (Prev/Next keep the page).
+static void openNodeDbMenu(lv_event_t *e) { s_ndbOff = 0; openNodeDb(e); }
 static void openMesh(lv_event_t *) {
   s_rootFocus = 4;  // "Meshtastic" in the root menu
   page = newListPage();
   listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
   listItem(page, LV_SYMBOL_SETTINGS, "Keys", openKeys);
-  listItem(page, LV_SYMBOL_DIRECTORY, "Node DB", openNodeDb);
+  listItem(page, LV_SYMBOL_DIRECTORY, "Node DB", openNodeDbMenu);
   listItem(page, LV_SYMBOL_EDIT, "Identity", openIdentity);
   listBack(page, onBack);
   focusIdx(s_meshFocus);
