@@ -85,6 +85,8 @@ static lv_obj_t *chatLog = nullptr;      // chat page message container (polled 
 static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
 static lv_obj_t *dfRssiLbl = nullptr, *dfBar = nullptr;  // live DF readout
+static lv_obj_t *dfChart = nullptr;                      // live RSSI-vs-time line chart
+static lv_chart_series_t *dfSeries = nullptr;
 static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
 static lv_obj_t *taBingoT = nullptr;
 static uint32_t bingoUntil = 0;
@@ -467,7 +469,8 @@ static void killPage() {
   logActive = false;
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   timeLbl = nullptr;
-  dfRssiLbl = dfBar = nullptr;
+  dfRssiLbl = dfBar = dfChart = nullptr;
+  dfSeries = nullptr;
   chatLog = nullptr;  // chat page torn down -> stop the screenService log poll
   lv_group_remove_all_objs(group);
   if (page) { lv_obj_del_async(page); page = nullptr; }
@@ -958,6 +961,7 @@ static void postChat(const hackmesh_Chat &ch) {  // text can be 200B: bigger tha
 static uint8_t s_chatChan = 0x08;
 static char s_chatKeyB64[48] = "AQ==";
 static uint32_t s_chatPort = 1;
+static bool s_chatInited = false;  // seed the session from the first stored channel once
 
 static void postChatAction(uint32_t action, const char *text) {
   hackmesh_Chat ch = hackmesh_Chat_init_zero;
@@ -1042,8 +1046,9 @@ static void addChatBubble(lv_obj_t *parent, uint32_t from, bool mine, const char
   lv_obj_set_style_max_width(msg, 188, 0);  // <= bubble max minus padding
   lv_label_set_text(msg, text);
   lv_obj_set_style_text_color(msg, lv_color_hex(mine ? 0x282a36 : 0xf8f8f2), 0);
-
-  focusStop(row);  // wheel/trackball scrolls the conversation
+  // Bubbles are PURELY visual: never focusable/clickable, so an accidental press
+  // can't land on one and enter LVGL edit-mode (which would trap the encoder and
+  // stop scrolling). History scrolls via the chatLog container itself.
 }
 // Chat Options — the setup that used to crowd the chat page: channel picker,
 // hash/key, portnum, and announce-NodeInfo. Reached from the chat's gear button;
@@ -1090,7 +1095,24 @@ static lv_obj_t *hBar(lv_obj_t *parent) {
 static void openChat(lv_event_t *) {
   s_appsFocus = 6;
   page = newPage();
-  lv_obj_set_style_pad_row(page, 3, 0);  // tighter than the default stacked pages
+  lv_obj_set_style_pad_all(page, 4, 0);  // trim the wide default page margin...
+  lv_obj_set_style_pad_row(page, 3, 0);  // ...and tighten the gap between bars/log
+
+  // Default the chat to the FIRST stored channel (its hash + key), not the raw
+  // 0x08 fallback — do it once so later edits stick.
+  if (!s_chatInited) {
+    s_chatInited = true;
+    channelsGet(&g_chans);
+    keysGet(&g_keys);
+    if (g_chans.channels_count > 0) {
+      const hackmesh_Channel &c = g_chans.channels[0];
+      s_chatChan = c.hash ? c.hash : 0x08;
+      s_chatKeyB64[0] = 0;
+      for (int i = 0; i < (int)g_keys.keys_count; i++)
+        if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, s_chatKeyB64, sizeof(s_chatKeyB64)); break; }
+      if (!s_chatKeyB64[0]) strlcpy(s_chatKeyB64, "AQ==", sizeof(s_chatKeyB64));
+    }
+  }
 
   // Top bar: gear (Options) + Back, side by side.
   lv_obj_t *top = hBar(page);
@@ -1100,7 +1122,9 @@ static void openChat(lv_event_t *) {
   lv_obj_set_flex_grow(bk, 1);
   s_backCb = appsBackCb;  // physical Backspace mirrors the Back button
 
-  // Conversation: fills all the leftover height between the two bars, scrolls.
+  // Conversation: fills all the leftover height between the two bars and is the
+  // single scroll target (focus it, press to scroll with the wheel; swipe on the
+  // T-Deck touch). Bubbles themselves are inert so a stray press can't trap focus.
   chatLog = lv_obj_create(page);
   lv_obj_set_width(chatLog, lv_pct(100));
   lv_obj_set_flex_grow(chatLog, 1);
@@ -1108,6 +1132,7 @@ static void openChat(lv_event_t *) {
   lv_obj_set_style_bg_opa(chatLog, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(chatLog, 0, 0);
   lv_obj_set_style_pad_all(chatLog, 2, 0);
+  focusable(chatLog);  // encoder can select + scroll the log (edit-mode); touch swipes
 
   // Bottom bar: message box (grows) + Send.
   lv_obj_t *bottom = hBar(page);
@@ -1333,6 +1358,21 @@ static void openDFView() {
   if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
   infoRow(page, nm);  // target name — a focus stop so it can be scrolled into view
   dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
+  // Live RSSI-vs-time line: sweep the antenna and watch the trace rise/fall.
+  // Read-only (not in the focus group) so it never traps the encoder.
+  dfChart = lv_chart_create(page);
+  lv_obj_set_width(dfChart, lv_pct(100));
+  lv_obj_set_height(dfChart, 92);
+  lv_obj_clear_flag(dfChart, LV_OBJ_FLAG_SCROLLABLE);
+  lv_chart_set_type(dfChart, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(dfChart, 48);
+  lv_chart_set_range(dfChart, LV_CHART_AXIS_PRIMARY_Y, -120, -20);  // dBm window
+  lv_chart_set_div_line_count(dfChart, 5, 0);
+  lv_obj_set_style_size(dfChart, 0, LV_PART_INDICATOR);  // line only, no point dots
+  lv_obj_set_style_bg_color(dfChart, lv_color_hex(0x21222c), 0);
+  lv_obj_set_style_border_width(dfChart, 0, 0);
+  dfSeries = lv_chart_add_series(dfChart, lv_color_hex(0x50fa7b), LV_CHART_AXIS_PRIMARY_Y);
+  lv_chart_set_all_value(dfChart, dfSeries, LV_CHART_POINT_NONE);  // empty until first reading
   // Relabel in place (never rebuild the page) so the encoder keeps its focus.
   switchRow(page, "probe (off = passive; may crash buggy nodes)", dfProbe(), dfProbeToggleCb);
   char h[20];
@@ -1910,6 +1950,10 @@ void screenService() {
       audioBegin();  // lazy init on first reading
       int rr = r > -30 ? -30 : (r < -100 ? -100 : r);
       audioTone((uint16_t)(200 + (rr + 100) * 1800 / 70));  // -100..-30 dBm -> 200..2000 Hz
+      if (dfChart && dfSeries) {  // append the reading to the live trace
+        lv_chart_set_next_value(dfChart, dfSeries, r);
+        lv_chart_refresh(dfChart);
+      }
     }
     lv_label_set_text(dfRssiLbl, l);
     lv_obj_set_style_text_color(dfRssiLbl, lv_color_hex(r > -50 ? 0x50fa7b : (r > -80 ? 0xf1fa8c : 0xff5555)), 0);
