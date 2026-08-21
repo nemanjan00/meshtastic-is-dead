@@ -65,6 +65,8 @@ bool dfActive() { return s_active; }
 int dfRssi() { return s_rssi; }
 uint32_t dfAgeMs() { return s_seen ? millis() - s_seen : 0xFFFFFFFFu; }
 uint32_t dfTarget() { return s_target; }
+uint8_t dfTargetChan() { return s_chan; }
+uint32_t dfSource() { return s_from; }
 void dfSetHop(uint8_t h) { s_hop = h ? h : 1; }
 uint8_t dfHop() { return s_hop; }
 void dfSetPeriod(uint32_t ms) { s_period = ms < 200 ? 200 : ms; }

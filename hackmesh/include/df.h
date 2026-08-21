@@ -17,6 +17,8 @@ void dfTick();          // call from loop(): TX a traceroute every ~5s while act
 int dfRssi();           // last RSSI heard from the target (dBm)
 uint32_t dfAgeMs();     // ms since last heard (large if never / stale)
 uint32_t dfTarget();    // current target node id
+uint8_t dfTargetChan(); // channel hash of the current target
+uint32_t dfSource();    // spoofed source id last set (0 = default)
 void dfSetHop(uint8_t h);
 uint8_t dfHop();
 void dfSetPeriod(uint32_t ms);  // probe interval in ms (default 1000)

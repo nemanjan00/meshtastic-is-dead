@@ -1610,6 +1610,7 @@ static void openDF(lv_event_t *) {
   fieldLabel(page, "target (node db)");
   ddDf = lv_dropdown_create(page);
   lv_dropdown_set_options(ddDf, o.c_str());
+  for (int i = 0; i < dfN; i++) if (dfNums[i] == dfTarget()) { lv_dropdown_set_selected(ddDf, i + 1); break; }
   fullWidth(ddDf);
   focusable(ddDf);
   fieldLabel(page, "spoof source (real node = safe probe)");
@@ -1617,10 +1618,14 @@ static void openDF(lv_event_t *) {
   { String s = "(default)";
     for (int i = 0; i < dfN; i++) { char nm[40]; nodeDbAt(i, nullptr, nm, sizeof(nm), nullptr); s += "\n"; s += nm; }
     lv_dropdown_set_options(ddDfSrc, s.c_str()); }
+  for (int i = 0; i < dfN; i++) if (dfNums[i] == dfSource()) { lv_dropdown_set_selected(ddDfSrc, i + 1); break; }
   fullWidth(ddDfSrc);
   focusable(ddDfSrc);
-  taDfId = txtField(page, "manual id (hex)", "f115aa60");
-  taDfChan = txtField(page, "channel hash (hex)", "23");
+  // Prefill manual id/channel from the last target so leaving + returning keeps them.
+  char tid[12] = "f115aa60", tch[8] = "23";
+  if (dfTarget()) { snprintf(tid, sizeof(tid), "%08x", (unsigned)dfTarget()); snprintf(tch, sizeof(tch), "%02x", dfTargetChan()); }
+  taDfId = txtField(page, "manual id (hex)", tid);
+  taDfChan = txtField(page, "channel hash (hex)", tch);
   switchRow(page, "probe (off = passive; may crash buggy nodes)", dfProbe(), dfProbeToggleCb);
   {
     char iv[28];
