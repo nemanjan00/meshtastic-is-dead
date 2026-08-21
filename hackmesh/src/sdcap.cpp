@@ -11,7 +11,16 @@
 
 namespace hm {
 
-#define SD_CS 21              // microSD CS on the shared FSPI bus
+// microSD chip-select on the shared FSPI bus. T-Pager = GPIO21; the T-Deck wires
+// SD-CS to GPIO39 (variant SDCARD_CS = SPI_CS = 39) — using 21 there talks to the
+// wrong CS so the card never mounts even when it's a valid FAT32.
+#ifndef SD_CS
+#if defined(HACKMESH_BOARD_TDECK)
+#define SD_CS 39
+#else
+#define SD_CS 21
+#endif
+#endif
 #define REPLAY_GAP_MS 500     // pacing between replayed frames
 
 static PacketBus *s_bus = nullptr;

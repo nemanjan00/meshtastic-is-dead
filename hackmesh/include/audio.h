@@ -10,7 +10,8 @@
 namespace hm {
 
 void audioBegin();            // idempotent: amp + codec/I2S + tone task
-void audioTone(uint16_t hz);  // set the current tone frequency (0 = silence)
+void audioTone(uint16_t hz);  // steady tone at the given frequency (0 = silence)
+void audioPulse(uint16_t hz, uint16_t onMs, uint16_t offMs);  // rate-coded beep
 void audioStop();             // silence + power the amp down
 void audioSetMute(bool on);   // mute/unmute the output (T-Deck speaker)
 bool audioMuted();            // current mute state

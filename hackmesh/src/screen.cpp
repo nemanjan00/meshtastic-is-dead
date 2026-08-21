@@ -2278,7 +2278,15 @@ void screenService() {
       snprintf(l, sizeof(l), "%d dBm  (%us ago)", r, (unsigned)(age / 1000));
       audioBegin();  // lazy init on first reading
       int rr = r > -30 ? -30 : (r < -100 ? -100 : r);
-      audioTone((uint16_t)(200 + (rr + 100) * 1800 / 70));  // -100..-30 dBm -> 200..2000 Hz
+      // Pleasant fixed tone, rate-coded: the gap between beeps shrinks as the
+      // signal strengthens (parking-sensor feel) — far less grating than a
+      // continuous pitch-swept whine. -100 dBm ~1 beep/s -> -30 dBm ~8 beeps/s.
+      int off = 900 - (rr + 100) * 830 / 70;  // -100 -> 900ms gap, -30 -> ~70ms
+      audioPulse(784, 55, (uint16_t)off);     // 784 Hz (G5), 55ms blips
+      if (dfChart && dfSeries) {  // append the reading to the live trace
+        lv_chart_set_next_value(dfChart, dfSeries, r);
+        lv_chart_refresh(dfChart);
+      }
       if (dfChart && dfSeries) {  // append the reading to the live trace
         lv_chart_set_next_value(dfChart, dfSeries, r);
         lv_chart_refresh(dfChart);

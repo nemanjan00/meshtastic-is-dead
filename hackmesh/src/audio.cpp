@@ -32,6 +32,7 @@ namespace hm {
 
 static I2SClass s_i2s;
 static volatile uint32_t s_toneHz = 0;
+static volatile uint32_t s_onMs = 0, s_offMs = 0;  // pulse envelope (0/0 = steady)
 static volatile bool s_muted = false;  // software mute (speaker)
 static bool s_begun = false;
 
@@ -107,10 +108,16 @@ static bool es8311Init() {
 static void toneTask(void *) {
   const int N = 256;  // stereo frames per write
   static int16_t buf[N * 2];
+  const uint32_t bufMs = (uint32_t)(N * 1000 / SAMPLE_RATE);  // ~16 ms per write
   float phase = 0.0f;
+  uint32_t cyc = 0;  // ms position within the on/off pulse cycle
   for (;;) {
-    uint32_t hz = s_toneHz;
-    if (hz == 0 || s_muted) {
+    uint32_t hz = s_toneHz, onMs = s_onMs, offMs = s_offMs;
+    // Steady tone when on/off are 0; otherwise pulse: sound for onMs, silent for
+    // offMs (a rate-coded "beep" — see audioPulse()).
+    bool sound = (onMs == 0 && offMs == 0) ? (hz != 0) : ((cyc % (onMs + offMs)) < onMs);
+    cyc += bufMs;
+    if (!sound || hz == 0 || s_muted) {
       memset(buf, 0, sizeof(buf));
     } else {
       float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
@@ -155,10 +162,20 @@ void audioBegin() {
 #endif
 }
 
-void audioTone(uint16_t hz) { s_toneHz = hz; }
+void audioTone(uint16_t hz) { s_toneHz = hz; s_onMs = 0; s_offMs = 0; }  // steady
+
+// Rate-coded beep: a fixed tone pulsed on for onMs, off for offMs — the caller
+// shortens offMs as a signal strengthens (parking-sensor / Geiger feel).
+void audioPulse(uint16_t hz, uint16_t onMs, uint16_t offMs) {
+  s_toneHz = hz;
+  s_onMs = onMs;
+  s_offMs = offMs ? offMs : 1;
+}
 
 void audioStop() {
   s_toneHz = 0;
+  s_onMs = 0;
+  s_offMs = 0;
 #if !defined(HACKMESH_BOARD_TDECK)
   powerAmpEnable(false);
 #endif
