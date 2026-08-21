@@ -1870,6 +1870,26 @@ static void brightSliderCb(lv_event_t *e) {
   brightnessSave();
   if (s_brightLbl) lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", v);
 }
+#if defined(HACKMESH_BOARD_TDECK)
+// GT911 touch calibration: draw a target in each corner, the user taps them, and
+// LovyanGFX derives the raw->screen mapping. The result is persisted so a tap on
+// the far edge (e.g. the chat Send button) lands where you expect. Blocks the UI
+// briefly (interactive); done from a System button, not at boot.
+static void doTouchCalibrate(lv_event_t *) {
+  uint16_t cal[8];
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  gfx.fillScreen(0x0000);
+  gfx.setTextColor(0xFFFFu);
+  gfx.setCursor(6, 6);
+  gfx.print("Tap each corner target");
+  gfx.calibrateTouch(cal, 0xFFFFu, 0x0000u, 20);  // white targets on black, size 20
+  gfx.setTouchCalibrate(cal);
+  xSemaphoreGive(spiLock());
+  { Preferences p; if (p.begin("hm-scr", false)) { p.putBytes("touchcal", cal, sizeof(cal)); p.end(); } }
+  lv_obj_invalidate(lv_scr_act());  // repaint the LVGL UI over our raw drawing
+  showMenu();
+}
+#endif
 // Return to a multi-app launcher (bmorcelli/Launcher etc.): set the boot
 // partition to another bootable app slot — the launcher — and restart. Prefer a
 // factory partition, else any OTA app slot that isn't the one we're running from.
@@ -1947,6 +1967,9 @@ static void openSystem(lv_event_t *) {
   lv_obj_set_width(vol, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(vol);
+#if defined(HACKMESH_BOARD_TDECK)
+  addBtn(page, "Calibrate touch", doTouchCalibrate);
+#endif
   addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
   addBtn(page, "Restore NVS from SD", [](lv_event_t *) { controlPostBody(CMD_NVS_RESTORE, nullptr, 0); });
   addBtn(page, "Reboot", rebootCb);
@@ -2019,6 +2042,13 @@ void screenBegin() {
   brightnessLoad();
   gfx.setBrightness(s_brightness);
   { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); p.end(); } }
+#if defined(HACKMESH_BOARD_TDECK)
+  // Restore a saved GT911 touch calibration (if the user ran "Calibrate touch").
+  { Preferences p; if (p.begin("hm-scr", true)) {
+      uint16_t cal[8];
+      if (p.getBytes("touchcal", cal, sizeof(cal)) == sizeof(cal)) gfx.setTouchCalibrate(cal);
+      p.end(); } }
+#endif
 #if !defined(HACKMESH_BOARD_TDECK)
   // Keyboard LED PWM is a T-Pager thing (GPIO46). On the T-Deck GPIO46 is a
   // strapping pin and the keyboard has its own MCU-driven backlight — don't
