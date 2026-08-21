@@ -131,6 +131,9 @@ static void focusable(lv_obj_t *o) {
 static void focusStop(lv_obj_t *o) {
   lv_group_add_obj( group, o);
   lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);     // never editable/scrollable -> a press
+                                                    // can't put the encoder into edit-mode
+                                                    // (which trapped focus on the row)
   lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // scroll the page to this row on focus
                                                     // (labels lack it by default; buttons have it)
   lv_obj_remove_style(o, &s_focusTextStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
@@ -529,6 +532,7 @@ static lv_obj_t *newPage() {
   lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -2);
   lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(p, 6, 0);  // even spacing between stacked controls
+  lv_obj_set_scroll_dir(p, LV_DIR_VER);  // never scroll sideways (was irrecoverable)
   lv_group_remove_all_objs(group);
   return p;
 }
@@ -565,6 +569,7 @@ static lv_obj_t *newListPage() {
   lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(p, 0, 0);
   lv_obj_set_style_pad_all(p, 2, 0);
+  lv_obj_set_scroll_dir(p, LV_DIR_VER);  // vertical only
   lv_group_remove_all_objs(group);
   return p;
 }
@@ -654,7 +659,12 @@ static void confirmModal(const char *msg, lv_event_cb_t onYes) {
   lv_group_focus_obj(no);  // default to Cancel
 }
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
-static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
+// Full-width form control (dropdown/textarea) — also give it the menu row look
+// (card + border) so it's obviously interactive, matching buttons + menu items.
+static void fullWidth(lv_obj_t *o) {
+  lv_obj_set_width(o, LV_PCT(100));
+  lv_obj_add_style(o, &s_rowStyle, 0);
+}
 // A dim caption above a control (placeholders vanish once a field has a value).
 static lv_obj_t *fieldLabel(lv_obj_t *parent, const char *txt) {
   lv_obj_t *l = lv_label_create(parent);
@@ -1308,6 +1318,7 @@ static void openChat(lv_event_t *) {
   lv_obj_set_style_bg_opa(chatLog, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(chatLog, 0, 0);
   lv_obj_set_style_pad_all(chatLog, 2, 0);
+  lv_obj_set_scroll_dir(chatLog, LV_DIR_VER);  // vertical only
   focusable(chatLog);  // encoder can select + scroll the log (edit-mode); touch swipes
 
   // Bottom bar: message box + Send. Use DETERMINISTIC widths (not flex-grow): a
@@ -1898,7 +1909,7 @@ static void openSystem(lv_event_t *) {
   lv_obj_t *bri = lv_slider_create(page);
   lv_slider_set_range(bri, 5, 255);
   lv_slider_set_value(bri, s_brightness, LV_ANIM_OFF);
-  fullWidth(bri);
+  lv_obj_set_width(bri, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(bri);
   // Volume 1..100 — beeps a test tone at the new level on every change.
@@ -1907,7 +1918,7 @@ static void openSystem(lv_event_t *) {
   lv_obj_t *vol = lv_slider_create(page);
   lv_slider_set_range(vol, 1, 100);
   lv_slider_set_value(vol, audioVolume(), LV_ANIM_OFF);
-  fullWidth(vol);
+  lv_obj_set_width(vol, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(vol);
   addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
@@ -2029,7 +2040,11 @@ void screenBegin() {
   lv_style_set_bg_color(&s_rowStyle, lv_color_hex(0x343746));
   lv_style_set_bg_opa(&s_rowStyle, LV_OPA_COVER);
   lv_style_set_radius(&s_rowStyle, 8);
-  lv_style_set_border_width(&s_rowStyle, 0);
+  // A subtle purple edge so interactive rows (menu items, buttons, dropdowns,
+  // inputs) clearly read as actionable vs the bare dim read-only labels.
+  lv_style_set_border_color(&s_rowStyle, lv_color_hex(0x6272a4));
+  lv_style_set_border_width(&s_rowStyle, 1);
+  lv_style_set_border_opa(&s_rowStyle, LV_OPA_COVER);
   lv_style_set_shadow_width(&s_rowStyle, 0);
   lv_style_set_text_color(&s_rowStyle, lv_color_hex(0xf8f8f2));
   lv_style_set_pad_hor(&s_rowStyle, 12);
@@ -2105,6 +2120,7 @@ void screenBegin() {
   menuList = lv_list_create(scr);
   lv_obj_set_size(menuList, W - 8, H - 24);
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
+  lv_obj_set_scroll_dir(menuList, LV_DIR_VER);  // vertical only
   // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
       {"\U0001F9F0", "Tools", openApps},      {"\U0001F4CB", "Log", openLog},
@@ -2133,6 +2149,7 @@ void screenBegin() {
   logList = lv_list_create(logPage);
   lv_obj_set_width(logList, LV_PCT(100));
   lv_obj_set_flex_grow(logList, 1);
+  lv_obj_set_scroll_dir(logList, LV_DIR_VER);  // vertical only
 
   showMenu();  // start on the menu (hides the log view)
   showSplash();  // dissolve-in boot splash on top of the freshly built menu
