@@ -76,6 +76,7 @@ static lv_disp_draw_buf_t drawBuf;
 static lv_disp_drv_t dispDrv;
 static lv_color_t *buf1 = nullptr;
 static lv_group_t *group = nullptr;
+static lv_indev_t *s_encIndev = nullptr, *s_kbIndev = nullptr;  // for modal capture
 static lv_obj_t *titleLbl = nullptr;  // persistent "hackmesh" brand (top-left)
 static lv_obj_t *statusLbl = nullptr;
 static lv_obj_t *battLbl = nullptr;   // top-right battery icon + percentage
@@ -575,6 +576,80 @@ static void listBack(lv_obj_t *list, lv_event_cb_t cb) {
   s_backCb = cb;  // Backspace mirrors the Back row
   listItem(list, LV_SYMBOL_LEFT, "Back", cb);
 }
+
+// ---- confirm modal: a "are you sure?" gate for destructive/aggressive actions.
+// A screen-covering overlay on the top layer that PRESERVES the page underneath
+// (unlike a sub-page), captures the encoder/keypad into a temporary group, and
+// absorbs touch (tap outside the card = cancel). onYes runs after the modal
+// closes so it can navigate/rebuild freely.
+static lv_obj_t *s_modal = nullptr;
+static lv_group_t *s_modalGroup = nullptr;
+static lv_event_cb_t s_modalYes = nullptr;
+static void modalClose() {
+  if (!s_modal) return;
+  if (s_encIndev) lv_indev_set_group(s_encIndev, group);  // restore the page's group
+  if (s_kbIndev) lv_indev_set_group(s_kbIndev, group);
+  lv_obj_del(s_modal);
+  s_modal = nullptr;
+  if (s_modalGroup) { lv_group_del(s_modalGroup); s_modalGroup = nullptr; }
+}
+static void modalCancelCb(lv_event_t *) { modalClose(); }
+static void modalYesCb(lv_event_t *) {
+  lv_event_cb_t yes = s_modalYes;
+  modalClose();
+  if (yes) yes(nullptr);
+}
+static lv_obj_t *modalBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
+  lv_obj_t *b = lv_btn_create(parent);
+  lv_obj_set_width(b, LV_PCT(100));
+  lv_obj_add_style(b, &s_rowStyle, 0);
+  lv_obj_t *l = lv_label_create(b);
+  lv_label_set_text(l, txt);
+  lv_obj_center(l);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_remove_style(b, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(b, &s_focusStyle, LV_STATE_FOCUSED);
+  lv_group_add_obj(s_modalGroup, b);  // modal-only group (NOT the page group)
+  return b;
+}
+static void confirmModal(const char *msg, lv_event_cb_t onYes) {
+  if (s_modal) modalClose();
+  s_modalYes = onYes;
+  s_modal = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(s_modal);
+  lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(s_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(s_modal, LV_OBJ_FLAG_CLICKABLE);              // absorb touch (no pass-through)
+  lv_obj_add_event_cb(s_modal, modalCancelCb, LV_EVENT_CLICKED, NULL);  // tap outside = cancel
+  lv_obj_set_flex_flow(s_modal, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s_modal, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  lv_obj_t *card = lv_obj_create(s_modal);
+  lv_obj_set_width(card, lv_pct(88));
+  lv_obj_set_height(card, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(card, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(0xff5555), 0);
+  lv_obj_set_style_border_width(card, 2, 0);
+  lv_obj_set_style_radius(card, 10, 0);
+  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(card, 10, 0);
+  lv_obj_set_style_pad_row(card, 8, 0);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *m = lv_label_create(card);
+  lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(m, lv_pct(100));
+  lv_label_set_text(m, msg);
+  lv_obj_set_style_text_color(m, lv_color_hex(0xf8f8f2), 0);
+
+  s_modalGroup = lv_group_create();
+  modalBtn(card, LV_SYMBOL_OK " Yes, do it", modalYesCb);
+  lv_obj_t *no = modalBtn(card, LV_SYMBOL_CLOSE " Cancel", modalCancelCb);
+  if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
+  if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
+  lv_group_focus_obj(no);  // default to Cancel
+}
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
 static void fullWidth(lv_obj_t *o) { lv_obj_set_width(o, LV_PCT(100)); }
 // A dim caption above a control (placeholders vanish once a field has a value).
@@ -823,7 +898,7 @@ static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) 
   return t;
 }
 static void blastStopCb(lv_event_t *) { cmdNodeBlast(true); }
-static void blastStartCb(lv_event_t *) {
+static void blastStartConfirmed(lv_event_t *) {
   static hackmesh_NodeBlast nb;  // ~2.6 KB — keep off the 8 KB UI-task stack (reboot-on-start)
   nb = hackmesh_NodeBlast_init_zero;
   String all = lv_textarea_get_text(taBlNames);
@@ -848,6 +923,11 @@ static void blastStartCb(lv_event_t *) {
   static uint8_t buf[hackmesh_NodeBlast_size];
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_NodeBlast_fields, &nb)) controlPostBody(CMD_NODEBLAST, buf, os.bytes_written);
+}
+// Node Blast is aggressive (floods the mesh with spoofed NodeInfo) — gate it.
+static void blastStartCb(lv_event_t *) {
+  confirmModal(LV_SYMBOL_WARNING " Start Node Blast?\nFloods the mesh with spoofed nodes. Only on a mesh you are authorized to test.",
+               blastStartConfirmed);
 }
 // Picking a preset fills the names + short-name fields (still editable after).
 static void blPresetPickCb(lv_event_t *) {
@@ -922,7 +1002,7 @@ static void impChanPickCb(lv_event_t *) {
     if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
   lv_textarea_set_text(taImpKey, b64);
 }
-static void impSendCb(lv_event_t *) {
+static void impSendConfirmed(lv_event_t *) {
   hackmesh_Impersonate im = hackmesh_Impersonate_init_zero;
   im.from = s_impFrom;  // 0 (no nodes) -> device picks a random spoofed id
   im.channel = (uint8_t)strtoul(lv_textarea_get_text(taImpChan), nullptr, 16);
@@ -932,6 +1012,11 @@ static void impSendCb(lv_event_t *) {
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_Impersonate_fields, &im)) controlPostBody(CMD_IMPERSONATE, buf, os.bytes_written);
   showMenu();
+}
+// Impersonate forges a message from another node — gate it behind a confirm.
+static void impSendCb(lv_event_t *) {
+  confirmModal(LV_SYMBOL_WARNING " Send as a spoofed node?\nTransmits a forged message onto the mesh.",
+               impSendConfirmed);
 }
 static void openImpersonate(lv_event_t *) {
   s_appsFocus = 5;
@@ -1928,12 +2013,14 @@ void screenBegin() {
   lv_indev_drv_init(&encDrv);
   encDrv.type = LV_INDEV_TYPE_ENCODER;
   encDrv.read_cb = encReadCb;
-  lv_indev_set_group(lv_indev_drv_register(&encDrv), group);
+  s_encIndev = lv_indev_drv_register(&encDrv);
+  lv_indev_set_group(s_encIndev, group);
   static lv_indev_drv_t kbDrv;
   lv_indev_drv_init(&kbDrv);
   kbDrv.type = LV_INDEV_TYPE_KEYPAD;
   kbDrv.read_cb = kbReadCb;
-  lv_indev_set_group(lv_indev_drv_register(&kbDrv), group);
+  s_kbIndev = lv_indev_drv_register(&kbDrv);
+  lv_indev_set_group(s_kbIndev, group);
 #if defined(HACKMESH_BOARD_TDECK)
   static lv_indev_drv_t touchDrv;  // GT911 pointer: tap the UI directly
   lv_indev_drv_init(&touchDrv);
@@ -2252,7 +2339,8 @@ void screenService() {
 
   if (backReq) {  // Backspace (deferred): mirror the current page's Back button
     backReq = false;
-    if (s_backCb) s_backCb(nullptr); else showMenu();
+    if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
+    else if (s_backCb) s_backCb(nullptr); else showMenu();
   }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
