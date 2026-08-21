@@ -75,9 +75,10 @@ class LGFX_TDeck : public lgfx::LGFX_Device {
       c.x_max = 319;
       c.y_min = 0;
       c.y_max = 239;
-      // Align touch axes with the panel (it renders at offset_rotation 1). If taps
-      // land off-target / mirrored on the bench, this is the knob: try 0/1/2/3.
-      c.offset_rotation = 1;
+      // Touch mapped correctly at 0 on the bench (the "Send unhittable" bug was a
+      // layout starvation, not rotation). Left at 0; this is the knob if a future
+      // panel revision needs it (0/1/2/3).
+      c.offset_rotation = 0;
       _touch.config(c);
       _panel.setTouch(&_touch);
     }
