@@ -66,6 +66,12 @@ namespace hm {
 #define ROTARY_PRESS 7
 #endif
 #define TCA8418_ADDR 0x34
+// USR1 quick-menu button — T-Pager's dedicated GPIO0 button (variant BUTTON_PIN
+// 0), distinct from the encoder press on 7. The T-Deck's GPIO0 is the trackball
+// press (= select), so there's no separate USR button there.
+#if !defined(HACKMESH_BOARD_TDECK)
+#define USR_BTN 0
+#endif
 
 #if defined(HACKMESH_BOARD_TDECK)
 static LGFX_TDeck gfx;
@@ -884,13 +890,33 @@ static void openWifi(lv_event_t *) {
   lv_group_focus_obj(ddMode);
 }
 // Networking submenu — mirrors the web: network status + WiFi config.
+static bool s_wifiOn = true;  // UI intent for the WiFi radio (default on, matches boot)
+static void wifiPost(bool on) { uint8_t b = on ? 1 : 0; controlPostBody(CMD_WIFI_ENABLE, &b, 1); }
+static void netWifiToggleCb(lv_event_t *) { s_wifiOn = !s_wifiOn; wifiPost(s_wifiOn); openNetworking(nullptr); }
 static void openNetworking(lv_event_t *) {
   s_rootFocus = 3;  // "Networking" in the root menu
   page = newListPage();
+  listItem(page, s_wifiOn ? LV_SYMBOL_WIFI : LV_SYMBOL_CLOSE, s_wifiOn ? "WiFi: ON" : "WiFi: OFF", netWifiToggleCb);
   listItem(page, LV_SYMBOL_WIFI, "Network status", openNetStatus);
   listItem(page, LV_SYMBOL_SETTINGS, "WiFi config", openWifi);
   listBack(page, onBack);
   focusIdx(s_netFocus);
+}
+// Quick toggles — opened by the USR1 button (GPIO0 on the T-Pager). Fast access
+// to enable/disable BINGO + WiFi without diving through menus.
+static void openQuick(lv_event_t *) {
+  page = newPage();
+  fieldLabel(page, "quick toggles");
+  switchRow(page, "BINGO proximity alert", s_bingoOn, [](lv_event_t *e) {
+    s_bingoOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    bingoSave();
+  });
+  switchRow(page, "WiFi radio", s_wifiOn, [](lv_event_t *e) {
+    s_wifiOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    wifiPost(s_wifiOn);
+  });
+  addBack(page, onBack);
+  focusIdx(0);
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
   fieldLabel(parent, label);
@@ -2030,6 +2056,7 @@ void screenBegin() {
   pinMode(ROTARY_A, INPUT_PULLUP);
   pinMode(ROTARY_B, INPUT_PULLUP);
   pinMode(ROTARY_PRESS, INPUT_PULLUP);
+  pinMode(USR_BTN, INPUT_PULLUP);  // USR1 quick-menu button (polled in screenService)
   // Decode the encoder on pin-change interrupts (not polled in the LVGL cb) so
   // fast turns don't drop quadrature edges.
   attachInterrupt(digitalPinToInterrupt(ROTARY_A), encISR, CHANGE);
@@ -2460,6 +2487,14 @@ void screenService() {
     s_volTestUntil = 0;
     audioTone(0);
   }
+#if !defined(HACKMESH_BOARD_TDECK)
+  {  // USR1 button (GPIO0, active-low): a press opens the quick-toggle menu
+    static bool usrPrev = true;
+    bool usr = digitalRead(USR_BTN);
+    if (usrPrev && !usr && !s_modal && !bingoOverlay) openQuick(nullptr);
+    usrPrev = usr;
+  }
+#endif
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
     lastBatt = now;

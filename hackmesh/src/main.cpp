@@ -403,6 +403,10 @@ static void drainCommands() {
       case CMD_NVS_RESTORE:
         storeRestoreSd();
         break;
+      case CMD_WIFI_ENABLE:
+        if (c.len >= 1 && c.data[0]) { wifiApply(); logf("wifi: on"); }
+        else { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); logf("wifi: off"); }
+        break;
       case CMD_REBOOT:
         logf("reboot requested");
         delay(100);
