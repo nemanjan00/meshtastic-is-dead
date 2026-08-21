@@ -9,6 +9,7 @@
 
 #include "api.h"
 #include "control.h"
+#include "config.h"
 #include "frame.h"
 #include "hackmesh.pb.h"
 #include "hm_log.h"
@@ -150,7 +151,7 @@ void NodeBlast::blastOne(const char *longName, uint32_t from) {
   h.to = 0xFFFFFFFFu;  // broadcast
   h.from = from;
   h.id = pid;
-  h.flags = (3 & 0x07) | ((3 & 0x07) << 5);  // hopLimit 3, hopStart 3
+  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
   h.channel = channel_;                      // configured channel hash
   h.next_hop = 0;
   h.relay_node = 0;

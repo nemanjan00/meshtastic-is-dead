@@ -34,6 +34,7 @@ message Config {
   uint32 region = 1;
   uint32 modem = 2;
   uint32 radio = 3;  // 0 = built-in, 1 = external LR1121, 2 = external SX1262 (reboot to switch)
+  uint32 hop = 4;    // hop limit 0..7 for crafted packets (blast/impersonate/chat/nodeinfo); DF has its own
 }
 
 // Full WiFi config — set at runtime (persisted to NVS), from any front-end.

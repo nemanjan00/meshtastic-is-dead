@@ -465,11 +465,12 @@ static void postCmd(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
   pb_ostream_t os = pb_ostream_from_buffer(b, sizeof(b));
   if (pb_encode(&os, fields, &msg)) controlPostBody(type, b, os.bytes_written);
 }
-static void cmdConfig(uint8_t region, uint8_t modem, uint8_t radio) {
+static void cmdConfig(uint8_t region, uint8_t modem, uint8_t radio, uint8_t hop) {
   hackmesh_Config c = hackmesh_Config_init_zero;
   c.region = region;
   c.modem = modem;
   c.radio = radio;
+  c.hop = hop;
   postCmd(CMD_SET_CONFIG, hackmesh_Config_fields, c);
 }
 static void cmdWifi(uint8_t mode, const char *ssid, const char *pass) {
@@ -688,7 +689,7 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
 }
 
 // ---- pages (mirror the web tabs) --------------------------------------------
-static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *ddRadio;
+static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *ddRadio, *ddHop;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
 static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
@@ -773,7 +774,7 @@ static void openLog(lv_event_t *) {
 }
 static void applyRadioCb(lv_event_t *) {
   cmdConfig(lv_dropdown_get_selected(ddRegion), lv_dropdown_get_selected(ddModem),
-            lv_dropdown_get_selected(ddRadio));
+            lv_dropdown_get_selected(ddRadio), config.hop);  // keep current hop
   showMenu();
 }
 static void openRadio(lv_event_t *) {
@@ -1813,6 +1814,25 @@ static void openNdbClearConfirm(lv_event_t *) {
   addBack(page, openNodeDb);
   focusIdx(2);  // default focus on Cancel, not the destructive button
 }
+// Hop limit — a global for every packet WE craft (blast/impersonate/chat/
+// nodeinfo). DF keeps its own hop for probes. Persisted via CMD_SET_CONFIG.
+static void applyHopCb(lv_event_t *) {
+  cmdConfig(config.region, config.modem, config.radio, (uint8_t)lv_dropdown_get_selected(ddHop));
+  openMesh(nullptr);
+}
+static void openHop(lv_event_t *) {
+  page = newPage();
+  fieldLabel(page, "hop limit for crafted packets");
+  fieldLabel(page, "(blast / impersonate / chat / nodeinfo — DF has its own)");
+  ddHop = lv_dropdown_create(page);
+  lv_dropdown_set_options(ddHop, "0\n1\n2\n3\n4\n5\n6\n7");
+  lv_dropdown_set_selected(ddHop, config.hop <= 7 ? config.hop : 3);
+  fullWidth(ddHop);
+  focusable(ddHop);
+  addBtn(page, LV_SYMBOL_OK " Apply", applyHopCb);
+  addBack(page, meshBackCb);
+  lv_group_focus_obj(ddHop);
+}
 static void openMesh(lv_event_t *) {
   s_rootFocus = 4;  // "Meshtastic" in the root menu
   page = newListPage();
@@ -1820,6 +1840,7 @@ static void openMesh(lv_event_t *) {
   listItem(page, LV_SYMBOL_SETTINGS, "Keys", openKeys);
   listItem(page, LV_SYMBOL_DIRECTORY, "Node DB", openNodeDbMenu);
   listItem(page, LV_SYMBOL_EDIT, "Identity", openIdentity);
+  listItem(page, LV_SYMBOL_LOOP, "Hop limit", openHop);
   listBack(page, onBack);
   focusIdx(s_meshFocus);
 }

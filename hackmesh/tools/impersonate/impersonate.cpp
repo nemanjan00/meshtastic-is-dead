@@ -10,6 +10,7 @@
 
 #include "api.h"
 #include "control.h"
+#include "config.h"
 #include "frame.h"
 #include "hackmesh.pb.h"
 #include "hm_log.h"
@@ -76,7 +77,7 @@ void Impersonate::sendText(uint32_t from, uint32_t to, uint8_t chan, const uint8
   h.to = to;
   h.from = from;
   h.id = pid;
-  h.flags = (3 & 0x07) | ((3 & 0x07) << 5);  // hopLimit 3, hopStart 3
+  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
   h.channel = chan;
   h.next_hop = 0;
   h.relay_node = 0;

@@ -10,6 +10,7 @@
 
 #include "api.h"
 #include "channels.h"
+#include "config.h"
 #include "control.h"
 #include "frame.h"
 #include "hackmesh.pb.h"
@@ -107,7 +108,7 @@ void Chat::sendText(const char *text, uint32_t to) {
   h.to = to;
   h.from = me.id;
   h.id = pid;
-  h.flags = (3 & 0x07) | ((3 & 0x07) << 5);  // hopLimit 3, hopStart 3
+  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
   h.channel = chan_;
   h.next_hop = 0;
   h.relay_node = 0;
@@ -164,7 +165,7 @@ void Chat::sendNodeInfo() {
   h.to = 0xFFFFFFFFu;  // broadcast
   h.from = me.id;
   h.id = pid;
-  h.flags = (3 & 0x07) | ((3 & 0x07) << 5);
+  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
   h.channel = chan_;
   h.next_hop = 0;
   h.relay_node = 0;
