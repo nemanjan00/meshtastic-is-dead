@@ -209,8 +209,8 @@ void Chat::onFrame(const Frame &f) {
       if (i + n > elen) return;  // corrupt / wrong key
       if (field == 2) { text = dec + i; textlen = n; }
       i += n;
-    } else if (wire == 5) i += 4;
-    else if (wire == 1) i += 8;
+    } else if (wire == 5) { if (i + 4 > elen) return; i += 4; }
+    else if (wire == 1) { if (i + 8 > elen) return; i += 8; }
     else return;  // unknown wire type -> wrong key, bail
   }
   if (port != portnum_ || !text || !textlen) return;  // not our chat port

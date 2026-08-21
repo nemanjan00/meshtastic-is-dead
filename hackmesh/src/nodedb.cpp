@@ -92,8 +92,8 @@ static void parseUser(const uint8_t *b, size_t len, uint32_t num, uint8_t chan) 
       i += n;
     } else if (wire == 0) {
       rvarint(b, len, i);
-    } else if (wire == 5) i += 4;
-    else if (wire == 1) i += 8;
+    } else if (wire == 5) { if (i + 4 > len) return; i += 4; }
+    else if (wire == 1) { if (i + 8 > len) return; i += 8; }
     else return;
   }
   if (lng[0] || sht[0]) upsert(num, lng, sht, chan);

@@ -87,8 +87,8 @@ static size_t decodeText(const uint8_t *pkt, size_t len, char *out, size_t cap,
       if (i + n > elen) return 0;  // corrupt / wrong key
       if (field == 2) { text = dec + i; textlen = n; }
       i += n;
-    } else if (wire == 5) i += 4;
-    else if (wire == 1) i += 8;
+    } else if (wire == 5) { if (i + 4 > elen) return 0; i += 4; }
+    else if (wire == 1) { if (i + 8 > elen) return 0; i += 8; }
     else return 0;
   }
   if (portOut) *portOut = portnum;  // report the app even for non-text frames
