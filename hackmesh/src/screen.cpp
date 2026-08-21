@@ -1222,15 +1222,17 @@ static void openChat(lv_event_t *) {
   lv_obj_set_style_pad_all(chatLog, 2, 0);
   focusable(chatLog);  // encoder can select + scroll the log (edit-mode); touch swipes
 
-  // Bottom bar: message box (grows) + Send.
+  // Bottom bar: message box + Send. Use DETERMINISTIC widths (not flex-grow): a
+  // grow'd textarea next to a content-sized button was eating the row and
+  // starving Send's hit-rect, so a touch tap on Send never landed.
   lv_obj_t *bottom = hBar(page);
   taChatText = lv_textarea_create(bottom);
   lv_textarea_set_one_line(taChatText, true);
   lv_textarea_set_placeholder_text(taChatText, "message");
-  lv_obj_set_flex_grow(taChatText, 1);
+  lv_obj_set_width(taChatText, lv_pct(72));
   focusable(taChatText);
   lv_obj_t *send = addBtn(bottom, "Send", chatSendCb);
-  lv_obj_set_width(send, LV_SIZE_CONTENT);
+  lv_obj_set_width(send, lv_pct(24));
 
   s_chatSeqSeen = 0;             // force a fresh render of history on entry
   postChatAction(0, nullptr);    // (re)start listening on the session channel
