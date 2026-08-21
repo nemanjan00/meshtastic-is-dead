@@ -95,6 +95,8 @@ static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
 static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
 static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
+static lv_obj_t *s_volLbl = nullptr, *s_brightLbl = nullptr;  // System sliders' readouts
+static uint32_t s_volTestUntil = 0;      // volume-test blip auto-silence deadline
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
 static lv_obj_t *dfRssiLbl = nullptr, *dfBar = nullptr;  // live DF readout
 static lv_obj_t *dfChart = nullptr;                      // live RSSI-vs-time line chart
@@ -501,6 +503,7 @@ static void killPage() {
   dfRssiLbl = dfBar = dfChart = nullptr;
   dfSeries = nullptr;
   chatLog = nullptr;  // chat page torn down -> stop the screenService log poll
+  s_volLbl = s_brightLbl = nullptr;
   lv_group_remove_all_objs(group);
   if (page) { lv_obj_del_async(page); page = nullptr; }
 }
@@ -1811,6 +1814,25 @@ static void openMesh(lv_event_t *) {
 }
 static void rebootCb(lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); }
 static void shutdownCb(lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); }
+// Volume: apply live, persist, and play a short test blip at the new level so you
+// can hear it. screenService() silences the blip after s_volTestUntil.
+static void volSliderCb(lv_event_t *e) {
+  int v = lv_slider_get_value(lv_event_get_target(e));
+  audioSetVolume((uint8_t)v);
+  { Preferences p; if (p.begin("hm-scr", false)) { p.putUChar("vol", (uint8_t)v); p.end(); } }
+  if (s_volLbl) lv_label_set_text_fmt(s_volLbl, "Volume: %d", v);
+  audioBegin();
+  audioTone(784);                    // audible test at the new volume
+  s_volTestUntil = millis() + 200;   // ...silenced shortly after in screenService
+}
+// Brightness: apply live (0..255 backlight) + persist.
+static void brightSliderCb(lv_event_t *e) {
+  int v = lv_slider_get_value(lv_event_get_target(e));
+  s_brightness = (uint8_t)v;
+  gfx.setBrightness(s_brightness);
+  brightnessSave();
+  if (s_brightLbl) lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", v);
+}
 // Return to a multi-app launcher (bmorcelli/Launcher etc.): set the boot
 // partition to another bootable app slot — the launcher — and restart. Prefer a
 // factory partition, else any OTA app slot that isn't the one we're running from.
@@ -1870,6 +1892,24 @@ static void openSystem(lv_event_t *) {
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
   });
+  // Screen brightness 5..255 backlight — applies live.
+  s_brightLbl = fieldLabel(page, "");
+  lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", s_brightness);
+  lv_obj_t *bri = lv_slider_create(page);
+  lv_slider_set_range(bri, 5, 255);
+  lv_slider_set_value(bri, s_brightness, LV_ANIM_OFF);
+  fullWidth(bri);
+  lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(bri);
+  // Volume 1..100 — beeps a test tone at the new level on every change.
+  s_volLbl = fieldLabel(page, "");
+  lv_label_set_text_fmt(s_volLbl, "Volume: %d", audioVolume());
+  lv_obj_t *vol = lv_slider_create(page);
+  lv_slider_set_range(vol, 1, 100);
+  lv_slider_set_value(vol, audioVolume(), LV_ANIM_OFF);
+  fullWidth(vol);
+  lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(vol);
   addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
   addBtn(page, "Restore NVS from SD", [](lv_event_t *) { controlPostBody(CMD_NVS_RESTORE, nullptr, 0); });
   addBtn(page, "Reboot", rebootCb);
@@ -1941,6 +1981,7 @@ void screenBegin() {
   gfx.init();
   brightnessLoad();
   gfx.setBrightness(s_brightness);
+  { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); p.end(); } }
 #if !defined(HACKMESH_BOARD_TDECK)
   // Keyboard LED PWM is a T-Pager thing (GPIO46). On the T-Deck GPIO46 is a
   // strapping pin and the keyboard has its own MCU-driven backlight — don't
@@ -2341,6 +2382,10 @@ void screenService() {
     backReq = false;
     if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
     else if (s_backCb) s_backCb(nullptr); else showMenu();
+  }
+  if (s_volTestUntil && millis() > s_volTestUntil) {  // end the volume test blip
+    s_volTestUntil = 0;
+    audioTone(0);
   }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s

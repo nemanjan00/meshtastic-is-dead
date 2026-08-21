@@ -15,5 +15,7 @@ void audioPulse(uint16_t hz, uint16_t onMs, uint16_t offMs);  // rate-coded beep
 void audioStop();             // silence + power the amp down
 void audioSetMute(bool on);   // mute/unmute the output (T-Deck speaker)
 bool audioMuted();            // current mute state
+void audioSetVolume(uint8_t pct);  // 1..100 output level
+uint8_t audioVolume();
 
 }  // namespace hm

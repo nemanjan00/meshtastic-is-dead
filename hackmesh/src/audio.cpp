@@ -33,6 +33,7 @@ namespace hm {
 static I2SClass s_i2s;
 static volatile uint32_t s_toneHz = 0;
 static volatile uint32_t s_onMs = 0, s_offMs = 0;  // pulse envelope (0/0 = steady)
+static volatile uint8_t s_vol = 60;   // 1..100 -> sine amplitude (70..7000)
 static volatile bool s_muted = false;  // software mute (speaker)
 static bool s_begun = false;
 
@@ -121,8 +122,9 @@ static void toneTask(void *) {
       memset(buf, 0, sizeof(buf));
     } else {
       float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
+      float amp = 70.0f * (float)s_vol;  // volume 1..100 -> 70..7000
       for (int i = 0; i < N; i++) {
-        int16_t s = (int16_t)(sinf(phase) * 7000.0f);
+        int16_t s = (int16_t)(sinf(phase) * amp);
         phase += inc;
         if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
         buf[2 * i] = s;
@@ -183,5 +185,7 @@ void audioStop() {
 
 void audioSetMute(bool on) { s_muted = on; }
 bool audioMuted() { return s_muted; }
+void audioSetVolume(uint8_t pct) { s_vol = pct < 1 ? 1 : (pct > 100 ? 100 : pct); }
+uint8_t audioVolume() { return s_vol; }
 
 }  // namespace hm
