@@ -101,8 +101,14 @@ static lv_chart_series_t *dfSeries = nullptr;
 static lv_obj_t *bingoOverlay = nullptr;  // fullscreen proximity alert
 static lv_obj_t *taBingoT = nullptr;
 static uint32_t bingoUntil = 0;
+static uint32_t s_bingoShownMs = 0;  // when the overlay appeared (dismiss grace period)
 static bool bingoDismiss = false;  // set by any UI input while the overlay is up
 static bool s_bingoOn = false;  // off by default
+// Request a BINGO dismiss, but ignore input for the first 500 ms so a stray
+// trackball pulse / phantom touch can't kill the alert the instant it appears.
+static void bingoTryDismiss() {
+  if (millis() - s_bingoShownMs > 500) bingoDismiss = true;
+}
 static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 
 // Bright-green focus highlight (outline + glow) so the selected widget is
@@ -160,9 +166,15 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
 static volatile int32_t encAccum = 0;  // nav steps drained by encReadCb (both boards)
 #if defined(HACKMESH_BOARD_TDECK)
 // T-Deck: no rotary wheel — the trackball's 4 direction lines pulse like an
-// encoder. Up/Left = previous, Down/Right = next; each FALLING edge is one step.
-static void IRAM_ATTR tbPrevISR() { encAccum--; }
-static void IRAM_ATTR tbNextISR() { encAccum++; }
+// encoder, but MANY pulses per nudge. Accumulate and emit one nav step only
+// every TB_STEP pulses (signed: prev-/next+, so a direction change cancels) —
+// otherwise the focus flies across the UI. Tune TB_STEP on the bench.
+#ifndef TB_STEP
+#define TB_STEP 4
+#endif
+static volatile int32_t tbAcc = 0;
+static void IRAM_ATTR tbPrevISR() { if (--tbAcc <= -TB_STEP) { tbAcc = 0; encAccum--; } }
+static void IRAM_ATTR tbNextISR() { if (++tbAcc >=  TB_STEP) { tbAcc = 0; encAccum++; } }
 #else
 #define R_START 0x0
 #define R_CW_FINAL 0x1
@@ -198,7 +210,7 @@ static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   interrupts();
   bool press = digitalRead(ROTARY_PRESS) == LOW;
   if (bingoOverlay) {  // BINGO up: any wheel turn/press dismisses it; don't leak to the page
-    if (d || press) bingoDismiss = true;
+    if (d || press) bingoTryDismiss();
     data->enc_diff = 0;
     data->state = LV_INDEV_STATE_RELEASED;
     return;
@@ -335,7 +347,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   unsigned char c = Wire.available() ? Wire.read() : 0;
   if (c) {
     if (bingoOverlay) {  // any key dismisses the BINGO overlay
-      bingoDismiss = true;
+      bingoTryDismiss();
       kbKey = 0;
       kbPressed = false;
     } else {
@@ -365,7 +377,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     uint8_t idx = (ev & 0x7F) - 1;  // key number -> keymap index
     if (down) {
       if (bingoOverlay) {  // BINGO up: any key dismisses it; don't leak to the page behind
-        bingoDismiss = true;
+        bingoTryDismiss();
         kbKey = 0;
         kbPressed = false;
       } else if (idx == KB_SYM_IDX) {
@@ -432,7 +444,7 @@ static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = x;
     data->point.y = y;
-    if (bingoOverlay) bingoDismiss = true;  // tap dismisses the BINGO overlay too
+    if (bingoOverlay) bingoTryDismiss();  // tap dismisses the BINGO overlay too
   } else {
     data->state = LV_INDEV_STATE_RELEASED;
   }
@@ -2146,6 +2158,8 @@ static void showBingo(uint32_t from, int rssi) {
   lv_obj_set_style_text_align(det, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(det, LV_ALIGN_CENTER, 0, 24);
   bingoUntil = millis() + 6000;
+  s_bingoShownMs = millis();  // start the dismiss grace period
+  bingoDismiss = false;       // clear any dismiss latched before this alert
   powerHaptic();
 }
 
