@@ -673,6 +673,7 @@ static lv_obj_t *modalBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
   lv_label_set_text(l, txt);
   lv_obj_center(l);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // scrollable modal cards need it
   lv_obj_remove_style(b, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
   lv_obj_add_style(b, &s_focusStyle, LV_STATE_FOCUSED);
   lv_group_add_obj(s_modalGroup, b);  // modal-only group (NOT the page group)
@@ -1091,6 +1092,7 @@ static lv_obj_t *quickSwitch(lv_obj_t *card, const char *label, bool on, lv_even
 #endif
   if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
   lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_add_flag(sw, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // scrollable modal cards need it
   lv_obj_remove_style(sw, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
   lv_obj_add_style(sw, &s_focusStyle, LV_STATE_FOCUSED);
   lv_obj_remove_style(sw, &s_focusShadowStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
@@ -1116,6 +1118,7 @@ static void openQuick(lv_event_t *) {
   lv_obj_t *card = lv_obj_create(s_modal);
   lv_obj_set_width(card, lv_pct(90));
   lv_obj_set_height(card, LV_SIZE_CONTENT);
+  lv_obj_set_style_max_height(card, lv_disp_get_ver_res(lv_disp_get_default()) - 40, 0);  // scroll within
   lv_obj_set_style_bg_color(card, lv_color_hex(0x282a36), 0);
   lv_obj_set_style_border_color(card, lv_color_hex(0xbd93f9), 0);
   lv_obj_set_style_border_width(card, 2, 0);
@@ -1123,7 +1126,8 @@ static void openQuick(lv_event_t *) {
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_all(card, 10, 0);
   lv_obj_set_style_pad_row(card, 8, 0);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(card, LV_DIR_VER);  // it outgrew the pager: title + BINGO
+                                            // were unreachable above the fold
   lv_obj_t *ttl = lv_label_create(card);
   lv_label_set_text(ttl, "Quick toggles");
   lv_obj_set_style_text_color(ttl, lv_color_hex(0xbd93f9), 0);
