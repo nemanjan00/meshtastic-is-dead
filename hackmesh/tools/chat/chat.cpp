@@ -139,7 +139,7 @@ void Chat::onFrame(const Frame &f) {
   if (!meshUnpack(f.payload, f.len, &h, dec, key_, keyLen_)) return;
   if (dupe(h.from, h.id)) return;  // flooded copy (or a relay of our own TX) — seen already
 
-  hackmesh_MeshData d;
+  meshtastic_Data d;
   if (!meshDataDecode(dec, f.len - 16, &d)) return;  // corrupt / wrong key
   if (d.portnum != portnum_ || !d.payload.size) return;  // not our chat port
   char buf[200];

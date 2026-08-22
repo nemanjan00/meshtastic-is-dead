@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <string.h>
 
+#include <pb_decode.h>
 #include <pb_encode.h>
 
 #include "hm_log.h"
@@ -43,17 +44,6 @@ struct NdbLock {
   ~NdbLock() { if (s_lock) xSemaphoreGive(s_lock); }
 };
 
-static uint32_t rvarint(const uint8_t *b, size_t len, size_t &i) {
-  uint32_t v = 0;
-  int s = 0;
-  while (i < len) {
-    uint8_t x = b[i++];
-    v |= (uint32_t)(x & 0x7f) << s;
-    if (!(x & 0x80)) break;
-    s += 7;
-  }
-  return v;
-}
 
 static void upsert(uint32_t num, const char *lng, const char *sht, uint8_t chan) {
   if (!s_nodes) return;
@@ -76,24 +66,13 @@ static void upsert(uint32_t num, const char *lng, const char *sht, uint8_t chan)
   s_sdDirty = true;
 }
 
-// Meshtastic User: field2=long_name (string), field3=short_name (string).
+// Meshtastic User, decoded with the upstream nanopb schema (bounds-checked;
+// unknown/new fields from newer firmware are skipped safely).
 static void parseUser(const uint8_t *b, size_t len, uint32_t num, uint8_t chan) {
-  char lng[41] = "", sht[9] = "";
-  for (size_t i = 0; i < len;) {
-    uint8_t tag = b[i++], field = tag >> 3, wire = tag & 7;
-    if (wire == 2) {
-      uint32_t n = rvarint(b, len, i);
-      if (i + n > len) return;
-      if (field == 2) { size_t c = n < 40 ? n : 40; memcpy(lng, b + i, c); lng[c] = 0; }
-      else if (field == 3) { size_t c = n < 8 ? n : 8; memcpy(sht, b + i, c); sht[c] = 0; }
-      i += n;
-    } else if (wire == 0) {
-      rvarint(b, len, i);
-    } else if (wire == 5) { if (i + 4 > len) return; i += 4; }
-    else if (wire == 1) { if (i + 8 > len) return; i += 8; }
-    else return;
-  }
-  if (lng[0] || sht[0]) upsert(num, lng, sht, chan);
+  meshtastic_User u = meshtastic_User_init_zero;
+  pb_istream_t is = pb_istream_from_buffer(b, len);
+  if (!pb_decode(&is, meshtastic_User_fields, &u)) return;
+  if (u.long_name[0] || u.short_name[0]) upsert(num, u.long_name, u.short_name, chan);
 }
 
 // Decode a NodeInfo (NODEINFO_APP) frame with the default key and record names.
@@ -102,7 +81,7 @@ static void onFrame(const Frame &f) {
   MeshHeader h;
   uint8_t dec[256];
   if (!meshUnpack(f.payload, f.len, &h, dec)) return;  // header + default-key decrypt
-  hackmesh_MeshData d;
+  meshtastic_Data d;
   if (!meshDataDecode(dec, f.len - 16, &d)) return;  // corrupt / wrong key
   if (d.portnum == 4 && d.payload.size) parseUser(d.payload.bytes, d.payload.size, h.from, h.channel);  // NODEINFO_APP
 }

@@ -64,7 +64,7 @@ static size_t decodeText(const uint8_t *pkt, size_t len, char *out, size_t cap,
   MeshHeader h;
   uint8_t dec[256];
   if (!meshUnpack(pkt, len, &h, dec)) return 0;
-  hackmesh_MeshData d;
+  meshtastic_Data d;
   if (!meshDataDecode(dec, len - sizeof(MeshHeader), &d)) return 0;
   if (portOut) *portOut = d.portnum;  // report the app even for non-text frames
   if (d.portnum != 1 /*TEXT_MESSAGE_APP*/ || !d.payload.size) return 0;

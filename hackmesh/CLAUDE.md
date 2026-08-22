@@ -156,8 +156,13 @@ Gotchas to remember (Heltec Paper ≠ T-Pager):
        to `TOOLS` (esbuild `nodePaths:["node_modules"]` lets the tool import qrp);
     4. the UI talks to the device via the shared `client.js` (same commands as
        serial/display). `node_blast` is the reference package.
-- **C is protobuf-only** (nanopb); our own simple `proto/hackmesh.proto`, NOT the
-  bloated upstream meshtastic protos. JS may use JSON freely.
+- **C is protobuf-only** (nanopb). TWO schemas: our own `proto/hackmesh.proto`
+  (transport/commands, and MeshData/MeshUser for TX crafting — tags match
+  upstream, crafted packets byte-verified) + the UPSTREAM meshtastic schema
+  (nanopb-generated from the `../protobufs` submodule into `src/ogpb/` by
+  `scripts/gen_og_proto.sh`) used for ALL RF packet PARSING — packets from
+  newer nodes keep decoding. Central packet API: `include/meshpkt.h`
+  (meshSendPacket TX, meshUnpack + meshDataDecode RX). JS may use JSON freely.
 - **Key/channel store** (`channels.h`, NVS): named keys + channels-reference-key.
   Decrypt tries EVERY key against EVERY message (wildcard/keyring).
 - **One command set, all three front-ends.** `CmdType` (control.h) is the whole

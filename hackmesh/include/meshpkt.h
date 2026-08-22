@@ -14,7 +14,8 @@
 #include <stdint.h>
 
 #include "frame.h"
-#include "hackmesh.pb.h"  // hackmesh_MeshData (nanopb-generated)
+#include "hackmesh.pb.h"            // hackmesh_MeshData (TX crafting)
+#include "meshtastic/mesh.pb.h"     // upstream meshtastic_Data (RX parsing)
 
 namespace hm {
 
@@ -55,9 +56,10 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o);
 bool meshUnpack(const uint8_t *pkt, size_t len, MeshHeader *hdrOut,
                 uint8_t *dec, const uint8_t *key = nullptr, size_t keyLen = 0);
 
-// Decode a decrypted Data message with nanopb (bounds-checked; unknown fields
-// skipped safely). Replaces the hand-rolled field walkers, which had an
-// unbounded varint shift (UB on malformed input). false = corrupt / wrong key.
-bool meshDataDecode(const uint8_t *dec, size_t len, hackmesh_MeshData *out);
+// Decode a decrypted Data message with nanopb into the UPSTREAM meshtastic_Data
+// (bounds-checked; unknown fields skipped safely, so packets from NEWER firmware
+// still parse). Replaces the hand-rolled field walkers, which had an unbounded
+// varint shift (UB on malformed input). false = corrupt / wrong key.
+bool meshDataDecode(const uint8_t *dec, size_t len, meshtastic_Data *out);
 
 }  // namespace hm

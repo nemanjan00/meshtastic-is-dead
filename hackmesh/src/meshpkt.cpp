@@ -77,10 +77,10 @@ bool meshUnpack(const uint8_t *pkt, size_t len, MeshHeader *hdrOut,
   return true;
 }
 
-bool meshDataDecode(const uint8_t *dec, size_t len, hackmesh_MeshData *out) {
-  *out = hackmesh_MeshData_init_zero;
+bool meshDataDecode(const uint8_t *dec, size_t len, meshtastic_Data *out) {
+  *out = meshtastic_Data_init_zero;
   pb_istream_t is = pb_istream_from_buffer(dec, len);
-  return pb_decode(&is, hackmesh_MeshData_fields, out);
+  return pb_decode(&is, meshtastic_Data_fields, out);
 }
 
 }  // namespace hm

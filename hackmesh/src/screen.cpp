@@ -21,7 +21,8 @@
 #include "hm_log.h"
 #include "hackmesh.pb.h"
 #include "hwlock.h"
-#include "meshparse.h"
+#include "meshpkt.h"  // upstream-schema packet parse (nanopb, protobufs submodule)
+#include <pb_decode.h>
 #include BOARD_LGFX_HEADER  // display driver config, per board.h
 #include "meshcrypto.h"
 #include "power.h"
@@ -2643,7 +2644,6 @@ void screenBegin() {
 static uint32_t rd32le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
-// Data/Position/User parsers moved to meshparse.h (hardware-free, unit-tested).
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   lv_obj_t *l = lv_label_create(parent);
   lv_obj_set_width(l, LV_PCT(100));
@@ -2701,7 +2701,7 @@ static void openPacket(PktInfo *pi) {
   uint8_t dec[256];
   size_t elen = n > 16 ? (size_t)n - 16 : 0;
   uint32_t from = n >= 16 ? rd32le(b + 4) : 0, id = n >= 16 ? rd32le(b + 8) : 0;
-  uint32_t port = 0; const uint8_t *pl = nullptr; size_t plLen = 0; bool wantResp = false;
+  meshtastic_Data d;  // decoded under the matched key (upstream schema)
   int matched = -2; const char *keyName = "";
   for (int oi = 0; oi < oc && elen; oi++) {
     int k = order[oi];
@@ -2709,34 +2709,52 @@ static void openPacket(PktInfo *pi) {
     if (k < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
     else { klen = meshExpandKey(g_keys.keys[k].psk.bytes, g_keys.keys[k].psk.size, key); if (!klen) continue; }
     meshCrypt(key, klen, id, from, b + 16, dec, elen);
-    if (parseData(dec, elen, &port, &pl, &plLen, &wantResp)) {
+    if (meshDataDecode(dec, elen, &d)) {
       matched = k; keyName = (k < 0) ? "default" : g_keys.keys[k].name;
       break;
     }
   }
 
   if (matched != -2) {
+    uint32_t port = d.portnum;
+    const uint8_t *pl = d.payload.bytes;
+    size_t plLen = d.payload.size;
     snprintf(line, sizeof(line), "%s (port %u)   key:%s%s", portName(port), (unsigned)port,
-             keyName, wantResp ? "   want-resp" : "");
+             keyName, d.want_response ? "   want-resp" : "");
     infoRow(page, line);
-    // Structured payload for the ports worth reading on-device.
-    if (port == 1 && pl && plLen) {  // TEXT_MESSAGE
+    // Upstream-only fields our old subset never saw (newer nodes set these).
+    if (d.request_id || d.reply_id || d.emoji || d.has_bitfield) {
+      snprintf(line, sizeof(line), "req:%08X rep:%08X emoji:%u bf:%u",
+               (unsigned)d.request_id, (unsigned)d.reply_id, (unsigned)d.emoji,
+               d.has_bitfield ? d.bitfield : 0);
+      infoRow(page, line);
+    }
+    // Structured payload for the ports worth reading on-device (upstream types,
+    // so fields added by new firmware still land).
+    if (port == meshtastic_PortNum_TEXT_MESSAGE_APP && plLen) {
       char t[160]; size_t m = plLen < sizeof(t) - 1 ? plLen : sizeof(t) - 1;
       memcpy(t, pl, m); t[m] = 0;
       snprintf(line, sizeof(line), "text: %s", t);
       infoRow(page, line);
-    } else if (port == 4 && pl) {  // NODEINFO
-      char lng[40], sht[10]; uint32_t hw;
-      parseUser(pl, plLen, lng, sizeof(lng), sht, sizeof(sht), &hw);
-      snprintf(line, sizeof(line), "user: %s (%s)  hw:%u", lng[0] ? lng : "?", sht[0] ? sht : "?", (unsigned)hw);
-      infoRow(page, line);
-    } else if (port == 3 && pl) {  // POSITION
-      double lat, lon; int32_t alt;
-      if (parsePosition(pl, plLen, &lat, &lon, &alt)) {
-        snprintf(line, sizeof(line), "pos: %.5f, %.5f  %dm", lat, lon, (int)alt);
+    } else if (port == meshtastic_PortNum_NODEINFO_APP && plLen) {
+      meshtastic_User u = meshtastic_User_init_zero;
+      pb_istream_t us = pb_istream_from_buffer(pl, plLen);
+      if (pb_decode(&us, meshtastic_User_fields, &u)) {
+        snprintf(line, sizeof(line), "user: %s (%s)  hw:%u%s pk:%s", u.long_name[0] ? u.long_name : "?",
+                 u.short_name[0] ? u.short_name : "?", (unsigned)u.hw_model,
+                 u.is_licensed ? "  HAM" : "", u.public_key.size ? "yes" : "no");
         infoRow(page, line);
       }
-    } else if (pl && plLen) {  // other apps: show the payload bytes
+    } else if (port == meshtastic_PortNum_POSITION_APP && plLen) {
+      meshtastic_Position p = meshtastic_Position_init_zero;
+      pb_istream_t ps = pb_istream_from_buffer(pl, plLen);
+      if (pb_decode(&ps, meshtastic_Position_fields, &p) && p.has_latitude_i && p.has_longitude_i) {
+        snprintf(line, sizeof(line), "pos: %.5f, %.5f  %dm  sats:%u",
+                 p.latitude_i / 1e7, p.longitude_i / 1e7, p.has_altitude ? (int)p.altitude : 0,
+                 (unsigned)p.sats_in_view);
+        infoRow(page, line);
+      }
+    } else if (plLen) {  // other apps: show the payload bytes
       String ph;
       for (size_t i = 0; i < plLen && i < 32; i++) { char x[4]; snprintf(x, sizeof(x), "%02x", pl[i]); ph += x; }
       if (plLen > 32) ph += "..";
