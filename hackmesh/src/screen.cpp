@@ -2675,7 +2675,7 @@ static void pktTxCb(lv_event_t *) {  // replay the snapshot verbatim on-air
 static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
   PktInfo *pi = &s_pktWork.pi;
   if (pi->len < 16) return;
-  if (s_pktKey == -2) { screenNotify("can't re-encrypt: no matching key", true); return; }
+  if (s_pktKey == -2) { screenNotify("no key for this packet — try 1B or add the PSK in Keys", true); return; }
   uint8_t key[32];
   size_t klen;
   if (s_pktKey == -3) { uint8_t raw[1] = {(uint8_t)s_pktBrute}; klen = meshExpandKey(raw, 1, key); }  // bruteforced 1-byte PSK
@@ -2729,12 +2729,14 @@ static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
   uint32_t from = rd32le(b + 4), id = rd32le(b + 8);
   size_t elen = n - 16;
   uint8_t dec[256];
+  // A key only MATCHES when the plaintext parses as Data with a real portnum —
+  // wrong-key garbage often "decodes" with every field unknown (portnum 0).
   if (s_pktBrute) {  // armed by the bruteforce button
     uint8_t raw[1] = {(uint8_t)s_pktBrute};
     uint8_t key[32];
     size_t klen = meshExpandKey(raw, 1, key);
     meshCrypt(key, klen, id, from, b + 16, dec, elen);
-    if (meshDataDecode(dec, elen, d)) {
+    if (meshDataDecode(dec, elen, d) && d->portnum != meshtastic_PortNum_UNKNOWN_APP) {
       snprintf(keyName, knCap, "1B 0x%02X", s_pktBrute);
       return -3;
     }
@@ -2755,7 +2757,7 @@ static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
     if (k < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
     else { klen = meshExpandKey(g_keys.keys[k].psk.bytes, g_keys.keys[k].psk.size, key); if (!klen) continue; }
     meshCrypt(key, klen, id, from, b + 16, dec, elen);
-    if (meshDataDecode(dec, elen, d)) {
+    if (meshDataDecode(dec, elen, d) && d->portnum != meshtastic_PortNum_UNKNOWN_APP) {
       strlcpy(keyName, k < 0 ? "default" : g_keys.keys[k].name, knCap);
       return k;
     }
@@ -2833,7 +2835,7 @@ static void pktRefresh() {
   fieldLabel(page_, "data");
   if (s_pktKey == -2) {
     t = pktTable(page_, 1);
-    trow(t, 0, "payload", n > 16 ? "encrypted (no matching key)" : "(none)");
+    trow(t, 0, "payload", n > 16 ? "encrypted — no matching key (add it under Meshtastic settings > Keys, or try 1B)" : "(none)");
     lv_table_set_row_cnt(t, 1);
   } else {
     t = pktTable(page_, 10);
@@ -2953,7 +2955,7 @@ static void openPacket(PktEntry *e) {
 // mustn't rebuild the page per frame.
 static void pktInspectCb(lv_event_t *e) {
   int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
-  if (idx >= 0 && idx < PKT_RING) { s_pktBrute = 0; openPacket(&s_pkts[idx]); }  // fresh packet: clear any armed brute key
+  if (idx >= 0 && idx < PKT_RING) openPacket(&s_pkts[idx]);  // an armed brute key stays a session candidate
 }
 static void openPkts(lv_event_t *) {
   s_rootFocus = 2;  // "Packets" in the root menu
