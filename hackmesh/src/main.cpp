@@ -40,6 +40,7 @@
 #include "node_blast/node_blast.h"
 #include "impersonate/impersonate.h"
 #include "chat/chat.h"
+#include "trkill/trkill.h"
 #include "uitask.h"
 
 using namespace hm;
@@ -55,6 +56,7 @@ static Api api(server);
 static NodeBlast nodeBlast;
 static Impersonate impersonate;
 static Chat chat;
+static TraceCrash traceCrash;
 
 // --- WebSocket: forward each bus event as a typed Envelope -------------------
 static void streamFrame(const Frame &f) {
@@ -388,6 +390,9 @@ static void drainCommands() {
       case CMD_CHAT:
         chat.applyCmd(c.data, c.len);
         break;
+      case CMD_TRACECRASH:
+        traceCrash.applyCmd(c.data, c.len);
+        break;
       case CMD_SET_IDENTITY: {
         hackmesh_Identity id = hackmesh_Identity_init_zero;
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
@@ -691,6 +696,7 @@ void setup() {
   tools.add(&nodeBlast);
   tools.add(&impersonate);
   tools.add(&chat);
+  tools.add(&traceCrash);
   tools.beginAll(bus, api);
   logf("%u tool(s) registered", (unsigned)tools.all().size());
 
