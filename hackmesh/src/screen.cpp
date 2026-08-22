@@ -2495,6 +2495,20 @@ void screenService() {
     usrPrev = usr;
   }
 #endif
+  {  // LONG-press the wheel / trackball button (ROTARY_PRESS) -> quick menu.
+    // A short press is still a normal select. openQuick() focuses a plain label
+    // first, so the eventual release can't fire one of its toggles.
+    static uint32_t pressStart = 0;
+    static bool fired = false;
+    bool down = digitalRead(ROTARY_PRESS) == LOW;
+    if (down) {
+      if (!pressStart) pressStart = millis();
+      else if (!fired && millis() - pressStart > 700) {
+        fired = true;
+        if (!s_modal && !bingoOverlay) openQuick(nullptr);
+      }
+    } else { pressStart = 0; fired = false; }
+  }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
     lastBatt = now;
