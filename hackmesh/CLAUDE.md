@@ -27,6 +27,12 @@ don't reintroduce a version-counter hack or a plain-mutable decode field.
   (SX1262 + e-ink, headless — FIRST REAL HARDWARE, see bring-up plan below),
   **`esp32-s3`** (devkit fallback, SX1276 stub, boots radio-less).
 - `pio run -e <env>`; flash `-t upload`. All three compile clean.
+- **Pins live in `include/board.h`, nowhere else.** An env selects a board with
+  ONE `-D HACKMESH_BOARD_<NAME>`; the board's section defines every pin
+  (radio, ext-radio header, GPS, display header, input, I2C, audio, battery,
+  SD, e-ink) + capability flags. Code tests capability/pin *presence*
+  (`#ifdef KB_BL_PIN`, `BOARD_HAS_GT911`…), never board names. Adding a board =
+  one board.h section + one ini env.
 
 ## >>> TOMORROW'S HOST: real Arch PC, sudo, 3 nodes on USB <<<
 
