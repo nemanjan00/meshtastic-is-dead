@@ -104,7 +104,9 @@ def detect_arch(text):
             return "riscv", chip
         return "xtensa", chip
     # Fall back on register-name / format tells.
-    if re.search(r"\bMEPC\b|\bMTVEC\b|\bMCAUSE\b|register dump:", text):
+    # NOTE: "register dump:" appears in BOTH families' dumps — only the
+    # RISC-V CSR names are distinctive.
+    if re.search(r"\bMEPC\b|\bMTVEC\b|\bMCAUSE\b", text):
         return "riscv", None
     if re.search(r"\bBacktrace:\s*0x|\bEXCVADDR\b|\bEPC1\b|Guru Meditation", text):
         return "xtensa", None
