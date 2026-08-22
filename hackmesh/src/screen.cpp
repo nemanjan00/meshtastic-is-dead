@@ -606,7 +606,9 @@ static void modalClose() {
   if (!s_modal) return;
   if (s_encIndev) lv_indev_set_group(s_encIndev, group);  // restore the page's group
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, group);
-  lv_obj_del(s_modal);
+  lv_obj_del_async(s_modal);  // ASYNC: we're usually inside a modal button's own
+                              // click event — sync delete frees it mid-dispatch and
+                              // the half-dead overlay keeps painting over the title bar
   s_modal = nullptr;
   if (s_modalGroup) { lv_group_del(s_modalGroup); s_modalGroup = nullptr; }
   topBarHidden(false);
