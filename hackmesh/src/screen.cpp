@@ -846,9 +846,19 @@ static void applyWifiCb(lv_event_t *) {
   showMenu();
 }
 // Kick off a non-blocking scan; screenService() populates ddScan when it lands.
+// STA (re)connect attempts starve/fail scans — the radio is busy — so failures
+// get a few fresh kicks before giving up (handled in screenService).
+static int s_scanRetries = 0;
+static uint32_t s_scanStart = 0;
+static void scanKick() {
+  WiFi.scanDelete();  // clear any stale/failed scan state first
+  WiFi.scanNetworks(true /*async*/, false /*show hidden*/);
+  s_scanStart = millis();
+}
 static void scanCb(lv_event_t *) {
   if (scanPending || !ddScan) return;
-  WiFi.scanNetworks(true /*async*/, false /*show hidden*/);
+  s_scanRetries = 0;
+  scanKick();
   scanPending = true;
   lv_dropdown_set_options(ddScan, "scanning...");
 }
@@ -2852,9 +2862,15 @@ void screenService() {
       lv_dropdown_set_selected(ddScan, 0);
       WiFi.scanDelete();
       scanPending = false;
-    } else if (n == WIFI_SCAN_FAILED) {
-      lv_dropdown_set_options(ddScan, "(scan failed)");
-      scanPending = false;
+    } else if (n == WIFI_SCAN_FAILED || millis() - s_scanStart > 15000) {
+      // Scan failed outright or starved in WIFI_SCAN_RUNNING — both happen while
+      // STA is (re)connecting. Re-kick a few times, then admit defeat.
+      WiFi.scanDelete();
+      if (++s_scanRetries <= 4) scanKick();
+      else {
+        lv_dropdown_set_options(ddScan, "(scan failed — STA busy, retry)");
+        scanPending = false;
+      }
     }
   }
 }
