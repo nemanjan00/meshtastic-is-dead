@@ -2161,33 +2161,62 @@ static void returnToLauncherCb(lv_event_t *) {
   delay(120);
   esp_restart();
 }
+// Section header inside a page — stronger than a field caption.
+static void sectionLabel(lv_obj_t *parent, const char *txt) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_label_set_text(l, txt);
+  lv_obj_set_style_text_color(l, lv_color_hex(0x8be9fd), 0);  // Dracula cyan
+  lv_obj_set_style_pad_top(l, 8, 0);
+  focusStop(l);  // wheel can scroll to it, like fieldLabel
+}
+// A caption + lv_bar meter (pct of 0..100). The caption is the focus/scroll
+// stop; the bar itself is inert.
+static void meterRow(lv_obj_t *parent, const char *caption, int pct, lv_color_t color) {
+  fieldLabel(parent, caption);
+  lv_obj_t *b = lv_bar_create(parent);
+  lv_bar_set_range(b, 0, 100);
+  lv_bar_set_value(b, pct < 0 ? 0 : pct > 100 ? 100 : pct, LV_ANIM_OFF);
+  lv_obj_set_width(b, LV_PCT(100));
+  lv_obj_set_height(b, 10);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x44475a), 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(b, color, LV_PART_INDICATOR);
+}
 static void openSystem(lv_event_t *) {
   s_setFocus = 2;  // "System" in the Settings menu
   page = newPage();
-  char l[64];
-  snprintf(l, sizeof(l), "heap: %u / %u KB free", (unsigned)(ESP.getFreeHeap() / 1024),
-           (unsigned)(ESP.getHeapSize() / 1024));
-  infoRow(page, l);
-  snprintf(l, sizeof(l), "psram: %u / %u KB free", (unsigned)(ESP.getFreePsram() / 1024),
-           (unsigned)(ESP.getPsramSize() / 1024));
-  infoRow(page, l);
+  char l[96];
+
+  sectionLabel(page, "Resources");
+  { uint32_t freeKb = ESP.getFreeHeap() / 1024, totKb = ESP.getHeapSize() / 1024;
+    uint32_t usedKb = totKb - freeKb;
+    snprintf(l, sizeof(l), "heap — %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / (totKb ? totKb : 1)),
+             (unsigned)usedKb, (unsigned)totKb);
+    meterRow(page, l, (int)(usedKb * 100 / (totKb ? totKb : 1)), lv_color_hex(0xff79c6)); }
+  if (ESP.getPsramSize()) {
+    uint32_t freeKb = ESP.getFreePsram() / 1024, totKb = ESP.getPsramSize() / 1024;
+    uint32_t usedKb = totKb - freeKb;
+    snprintf(l, sizeof(l), "psram — %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / totKb),
+             (unsigned)usedKb, (unsigned)totKb);
+    meterRow(page, l, (int)(usedKb * 100 / totKb), lv_color_hex(0xbd93f9));
+  }
   Power pw = powerRead();
   if (pw.present) {
-    snprintf(l, sizeof(l), "batt: %umV  %u%%  %dmA", pw.mv, pw.soc, pw.currentMa);
-    infoRow(page, l);
-    snprintf(l, sizeof(l), "%s  %dC", pw.charging ? "charging" : "discharging", pw.tempC);
-    infoRow(page, l);
+    snprintf(l, sizeof(l), "battery — %u%% (%u mV, %s %d mA, %d C)", pw.soc, pw.mv,
+             pw.charging ? "+" : "", pw.currentMa, pw.tempC);
+    meterRow(page, l, pw.soc, lv_color_hex(0x50fa7b));
+    // Raw BQ25896 charger state — ground truth for "is it actually charging?".
+    ChargerStatus cs = powerChargerStatus();
+    if (cs.present) {
+      static const char *VB[] = {"none", "USB-SDP", "USB-CDP", "USB-DCP", "?", "adapter", "nonstd", "OTG"};
+      static const char *CH[] = {"idle", "pre-chg", "fast-chg", "done"};
+      snprintf(l, sizeof(l), "chg: %s / %s  pgood:%d  fault:0x%02X",
+               VB[cs.vbusStat & 7], CH[cs.chrgStat & 3], cs.powerGood, cs.fault);
+      infoRow(page, l);
+    }
   }
-  // Raw BQ25896 charger state — ground truth for "is it actually charging?".
-  ChargerStatus cs = powerChargerStatus();
-  if (cs.present) {
-    static const char *VB[] = {"none", "USB-SDP", "USB-CDP", "USB-DCP", "?", "adapter", "nonstd", "OTG"};
-    static const char *CH[] = {"idle", "pre-chg", "fast-chg", "done"};
-    snprintf(l, sizeof(l), "chg: %s / %s  pgood:%d", VB[cs.vbusStat & 7], CH[cs.chrgStat & 3], cs.powerGood);
-    infoRow(page, l);
-    snprintf(l, sizeof(l), "chg fault: 0x%02X", cs.fault);
-    infoRow(page, l);
-  }
+
+  sectionLabel(page, "Controls");
 #if !defined(HACKMESH_BOARD_TDECK)
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
 #endif
@@ -2213,6 +2242,8 @@ static void openSystem(lv_event_t *) {
   lv_obj_set_width(vol, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(vol);
+
+  sectionLabel(page, "Maintenance");
 #if defined(HACKMESH_BOARD_TDECK)
   addBtn(page, "Calibrate touch", doTouchCalibrate);
 #endif
