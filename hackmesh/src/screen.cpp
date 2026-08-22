@@ -611,6 +611,10 @@ static void modalClose() {
   lv_obj_del(s_modal);
   s_modal = nullptr;
   if (s_modalGroup) { lv_group_del(s_modalGroup); s_modalGroup = nullptr; }
+  // The overlay lived on lv_layer_top(); on the T-Pager (LVGL 8.4, partial draw
+  // buffer, non-DMA flush) deleting it leaves stale pixels where it sat — force
+  // a full repaint of the screen underneath (same trick as after raw drawing).
+  lv_obj_invalidate(lv_scr_act());
 }
 static void modalCancelCb(lv_event_t *) { modalClose(); }
 static void modalYesCb(lv_event_t *) {
@@ -2340,6 +2344,11 @@ void screenBegin() {
   lv_obj_set_style_text_color(statusLbl, lv_color_hex(0xbd93f9), 0);
   lv_label_set_text(statusLbl, "");
   lv_obj_align_to(statusLbl, titleLbl, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+  // Unbounded status text grew rightward over the fixed rf/gps/mod/batt slots
+  // (transparent bg -> overlapping glyphs smear). Ellipsize instead: reserve
+  // ~120 px for the right slots and the title on the left.
+  lv_label_set_long_mode(statusLbl, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(statusLbl, W - 4 - 70 - 8 - 120);
 
   // top-right battery: icon + percentage, refreshed in screenService()
   battLbl = lv_label_create(scr);
