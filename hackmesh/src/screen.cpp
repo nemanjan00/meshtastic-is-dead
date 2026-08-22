@@ -1073,32 +1073,37 @@ static void lockCb(lv_event_t *) { modalClose(); lockNow(); }  // quick-menu but
 
 // Quick toggles - opened by the USR1 button (GPIO0 on the T-Pager). Fast access
 // to enable/disable BINGO + WiFi without diving through menus.
-// A label + switch row inside the quick-menu overlay card. The switch joins the
+// A quick-settings tile (Android quick-settings style): rounded square, emoji
+// icon over a small label, green-tinted when its toggle is ON. Joins the
 // modal-only group (NOT the page group), like modalBtn().
-static lv_obj_t *quickSwitch(lv_obj_t *card, const char *label, bool on, lv_event_cb_t cb) {
-  lv_obj_t *row = lv_obj_create(card);
-  lv_obj_remove_style_all(row);
-  lv_obj_set_width(row, lv_pct(100));
-  lv_obj_set_height(row, LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *l = lv_label_create(row);
-  lv_label_set_text(l, label);
-  lv_obj_set_style_text_color(l, lv_color_hex(0xf8f8f2), 0);
-  lv_obj_t *sw = lv_switch_create(row);
-#if defined(BOARD_HAS_GT911)
-  lv_obj_set_size(sw, 64, 32);  // touch board: bigger switch target
-#endif
-  if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
-  lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
-  lv_obj_add_flag(sw, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // scrollable modal cards need it
-  lv_obj_remove_style(sw, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
-  lv_obj_add_style(sw, &s_focusStyle, LV_STATE_FOCUSED);
-  lv_obj_remove_style(sw, &s_focusShadowStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
-  lv_obj_add_style(sw, &s_focusShadowStyle, LV_STATE_FOCUSED);  // focused = green glow
-  lv_group_add_obj(s_modalGroup, sw);
-  return sw;
+static void tileSetOn(lv_obj_t *b, bool on) {
+  lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1e3a24 : 0x343746), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(on ? 0x50fa7b : 0x6272a4), 0);
+}
+static lv_obj_t *quickTile(lv_obj_t *card, const char *icon, const char *label, bool on, lv_event_cb_t cb) {
+  lv_obj_t *b = lv_btn_create(card);
+  lv_obj_set_size(b, 62, 62);
+  lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_all(b, 3, 0);
+  lv_obj_set_style_pad_row(b, 1, 0);
+  lv_obj_set_style_radius(b, 14, 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(b, 1, 0);
+  tileSetOn(b, on);
+  lv_obj_t *ic = lv_label_create(b);
+  lv_label_set_text(ic, icon);
+  lv_obj_t *lb = lv_label_create(b);
+  lv_label_set_text(lb, label);
+  lv_obj_set_style_text_color(lb, lv_color_hex(0x9aa0b0), 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // scrollable modal cards need it
+  lv_obj_remove_style(b, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(b, &s_focusStyle, LV_STATE_FOCUSED);
+  lv_obj_remove_style(b, &s_focusShadowStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(b, &s_focusShadowStyle, LV_STATE_FOCUSED);  // focused = green glow
+  lv_group_add_obj(s_modalGroup, b);
+  return b;
 }
 // Quick menu - a top-layer OVERLAY (not a page), so it never tears down / stops
 // what's running underneath (e.g. an active DF sweep keeps going and you return
@@ -1129,29 +1134,48 @@ static void openQuick(lv_event_t *) {
   lv_obj_set_scroll_dir(card, LV_DIR_VER);  // it outgrew the pager: title + BINGO
                                             // were unreachable above the fold
   lv_obj_t *ttl = lv_label_create(card);
-  lv_label_set_text(ttl, "Quick toggles");
+  lv_label_set_text(ttl, "Quick settings");
   lv_obj_set_style_text_color(ttl, lv_color_hex(0xbd93f9), 0);
 
+  // Tile grid (wraps; ~3 per row on the pager): toggles tint green when on,
+  // action tiles fire immediately.
+  lv_obj_t *grid = lv_obj_create(card);
+  lv_obj_remove_style_all(grid);
+  lv_obj_set_width(grid, LV_PCT(100));
+  lv_obj_set_height(grid, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(grid, 8, 0);
+  lv_obj_set_style_pad_column(grid, 8, 0);
+  lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+
   s_modalGroup = lv_group_create();
-  lv_obj_t *first = quickSwitch(card, "BINGO", s_bingoOn, [](lv_event_t *e) {
-    s_bingoOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  lv_obj_t *first = quickTile(grid, "\U0001F514", "BINGO", s_bingoOn, [](lv_event_t *e) {
+    s_bingoOn = !s_bingoOn;
     bingoSave();
+    tileSetOn(lv_event_get_current_target(e), s_bingoOn);
   });
-  quickSwitch(card, "Relay", relayActive(), [](lv_event_t *e) {
-    relaySetActive(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+  quickTile(grid, LV_SYMBOL_REFRESH, "Relay", relayActive(), [](lv_event_t *e) {
+    relaySetActive(!relayActive());
     relaySave();
+    tileSetOn(lv_event_get_current_target(e), relayActive());
   });
-  quickSwitch(card, "WiFi", s_wifiOn, [](lv_event_t *e) {
-    s_wifiOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  quickTile(grid, LV_SYMBOL_WIFI, "WiFi", s_wifiOn, [](lv_event_t *e) {
+    s_wifiOn = !s_wifiOn;
     wifiPost(s_wifiOn);
+    tileSetOn(lv_event_get_current_target(e), s_wifiOn);
   });
-  modalBtn(card, "\U0001F512 Lock screen", lockCb);
-  modalBtn(card, LV_SYMBOL_REFRESH " Reboot", [](lv_event_t *) {
+  quickTile(grid, LV_SYMBOL_VOLUME_MAX, "Sound", !audioMuted(), [](lv_event_t *e) {
+    audioSetMute(!audioMuted());
+    tileSetOn(lv_event_get_current_target(e), !audioMuted());
+  });
+  quickTile(grid, "\U0001F512", "Lock", false, lockCb);
+  quickTile(grid, LV_SYMBOL_REFRESH, "Reboot", false, [](lv_event_t *) {
     modalClose();
     controlPostBody(CMD_REBOOT, nullptr, 0);
   });
   // Shutdown powers off - gate it like the System page's destructive actions.
-  modalBtn(card, LV_SYMBOL_POWER " Shutdown", [](lv_event_t *) {
+  quickTile(grid, LV_SYMBOL_POWER, "Shutdown", false, [](lv_event_t *) {
     modalClose();
     confirmModal(LV_SYMBOL_WARNING " Shut down?\nPowers the device off.",
                  [](lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); });
