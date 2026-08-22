@@ -151,7 +151,7 @@ static void focusStop(lv_obj_t *o) {
 // Focus memory: each menu remembers which item was last opened, so pressing Back
 // re-selects it instead of snapping to the top. Set by child openers, read by the
 // parent opener via focusIdx().
-static int s_rootFocus = 0, s_appsFocus = 0, s_meshFocus = 0, s_netFocus = 0;
+static int s_rootFocus = 0, s_utilsFocus = 0, s_attackFocus = 0, s_meshFocus = 0, s_netFocus = 0;
 static lv_event_cb_t s_backCb = nullptr;  // current page's Back action (for Backspace)
 static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
   int n = (int)lv_obj_get_child_cnt(page);
@@ -780,14 +780,16 @@ static void openChannels(lv_event_t *);
 static void editKey(int idx);
 static void editChannel(int idx);
 static void openNetworking(lv_event_t *);
-static void openApps(lv_event_t *);
-static void appsBackCb(lv_event_t *) { openApps(nullptr); }
+static void openUtils(lv_event_t *);
+static void utilsBackCb(lv_event_t *) { openUtils(nullptr); }
+static void openAttack(lv_event_t *);
+static void attackBackCb(lv_event_t *) { openAttack(nullptr); }
 static void openMesh(lv_event_t *);
 static void meshBackCb(lv_event_t *) { openMesh(nullptr); }
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
-  s_rootFocus = 1;  // "Log" in the root menu
+  s_rootFocus = 2;  // "Log" in the root menu
   s_backCb = onBack;  // log's Back (logBack) goes to the menu; Backspace matches
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -807,7 +809,7 @@ static void applyRadioCb(lv_event_t *) {
   showMenu();
 }
 static void openRadio(lv_event_t *) {
-  s_rootFocus = 2;  // "Radio" in the root menu
+  s_rootFocus = 3;  // "Radio" in the root menu
   page = newPage();
   fieldLabel(page, "region");
   ddRegion = lv_dropdown_create(page);
@@ -917,7 +919,7 @@ static bool s_wifiOn = true;  // UI intent for the WiFi radio (default on, match
 static void wifiPost(bool on) { uint8_t b = on ? 1 : 0; controlPostBody(CMD_WIFI_ENABLE, &b, 1); }
 static void netWifiToggleCb(lv_event_t *) { s_wifiOn = !s_wifiOn; wifiPost(s_wifiOn); openNetworking(nullptr); }
 static void openNetworking(lv_event_t *) {
-  s_rootFocus = 3;  // "Networking" in the root menu
+  s_rootFocus = 4;  // "Networking" in the root menu
   page = newListPage();
   listItem(page, s_wifiOn ? LV_SYMBOL_WIFI : LV_SYMBOL_CLOSE, s_wifiOn ? "WiFi: ON" : "WiFi: OFF", netWifiToggleCb);
   listItem(page, LV_SYMBOL_WIFI, "Network status", openNetStatus);
@@ -1065,7 +1067,7 @@ static void blChanPickCb(lv_event_t *) {
   lv_textarea_set_text(taBlKey, b64);
 }
 static void openBlast(lv_event_t *) {
-  s_appsFocus = 0;
+  s_attackFocus = 0;  // "Node Blast" in Attack utils
   page = newPage();
   channelsGet(&g_chans);  // for the channel picker below
   keysGet(&g_keys);
@@ -1096,7 +1098,7 @@ static void openBlast(lv_event_t *) {
   swBlWantResp = switchRow(page, "want response (make nodes reply)", false, nullptr);
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
-  addBack(page, appsBackCb);
+  addBack(page, attackBackCb);
   lv_group_focus_obj(taBlNames);
 }
 // ---- Impersonate: send one spoofed text message as a picked node ------------
@@ -1133,7 +1135,7 @@ static void impSendCb(lv_event_t *) {
                impSendConfirmed);
 }
 static void openImpersonate(lv_event_t *) {
-  s_appsFocus = 5;
+  s_attackFocus = 1;  // "Impersonate" in Attack utils
   page = newPage();
   channelsGet(&g_chans);
   keysGet(&g_keys);
@@ -1167,7 +1169,7 @@ static void openImpersonate(lv_event_t *) {
   taImpKey = txtField(page, "key base64 (AQ==)", "AQ==");
   taImpText = txtField(page, "message", "");
   addBtn(page, LV_SYMBOL_PLAY " Send", impSendCb);
-  addBack(page, appsBackCb);
+  addBack(page, attackBackCb);
   lv_group_focus_obj(taImpText);
 }
 
@@ -1210,7 +1212,7 @@ static void trkillStartCb(lv_event_t *) {
                trkillStartConfirmed);
 }
 static void openTrkill(lv_event_t *) {
-  s_appsFocus = 7;
+  s_attackFocus = 2;  // "Traceroute Crash" in Attack utils
   page = newPage();
   channelsGet(&g_chans);
   keysGet(&g_keys);
@@ -1248,7 +1250,7 @@ static void openTrkill(lv_event_t *) {
   taTkKey = txtField(page, "key base64 (AQ==)", "AQ==");
   trkillStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start crash", trkillStartCb);
   trkillStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", trkillStopCb);
-  addBack(page, appsBackCb);
+  addBack(page, attackBackCb);
   lv_group_focus_obj(ddTkNode);
 }
 
@@ -1475,7 +1477,7 @@ static const char *chatChannelName() {
   return "custom";
 }
 static void openChat(lv_event_t *) {
-  s_appsFocus = 6;
+  s_utilsFocus = 4;  // "Chat" in Utils
   page = newPage();
   lv_obj_set_style_pad_all(page, 4, 0);  // trim the wide default page margin...
   lv_obj_set_style_pad_row(page, 3, 0);  // ...and tighten the gap between bars/log
@@ -1500,9 +1502,9 @@ static void openChat(lv_event_t *) {
   lv_obj_t *top = hBar(page);
   lv_obj_t *opt = addBtn(top, LV_SYMBOL_SETTINGS, openChatOptions);
   lv_obj_set_width(opt, LV_SIZE_CONTENT);
-  lv_obj_t *bk = addBtn(top, LV_SYMBOL_LEFT " Back", appsBackCb);
+  lv_obj_t *bk = addBtn(top, LV_SYMBOL_LEFT " Back", utilsBackCb);
   lv_obj_set_width(bk, LV_SIZE_CONTENT);
-  s_backCb = appsBackCb;  // physical Backspace mirrors the Back button
+  s_backCb = utilsBackCb;  // physical Backspace mirrors the Back button
   // Channel name next to Back (or "custom" for a hand-entered hash/key).
   lv_obj_t *chl = lv_label_create(top);
   char cn[28];
@@ -1694,7 +1696,7 @@ static void fmtLocalTime(char *out, size_t cap) {
   strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
 }
 static void openTime(lv_event_t *) {
-  s_rootFocus = 5;  // "GPS/Time" in the root menu
+  s_rootFocus = 6;  // "GPS/Time" in the root menu
   page = newPage();
   char l[64];
   fieldLabel(page, "local time");
@@ -1731,14 +1733,14 @@ static void openBingo(lv_event_t *);
 static void bingoToggleCb(lv_event_t *) { s_bingoOn = !s_bingoOn; bingoSave(); openBingo(nullptr); }
 static void bingoApplyCb(lv_event_t *) { s_bingoThresh = atoi(lv_textarea_get_text(taBingoT)); bingoSave(); showMenu(); }
 static void openBingo(lv_event_t *) {
-  s_appsFocus = 2;
+  s_utilsFocus = 1;  // "BINGO" in Utils
   page = newPage();
   addBtn(page, s_bingoOn ? "BINGO: ON" : "BINGO: OFF", bingoToggleCb);
   char v[8];
   snprintf(v, sizeof(v), "%d", s_bingoThresh);
   taBingoT = txtField(page, "threshold dBm (e.g. -50)", v);
   addBtn(page, "Apply", bingoApplyCb);
-  addBack(page, appsBackCb);
+  addBack(page, utilsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 // ---- Direction finding ------------------------------------------------------
@@ -1783,7 +1785,7 @@ static void openDFView() {
     lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
   });
   addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); audioStop(); openDF(nullptr); });
-  addBack(page, [](lv_event_t *) { dfSetActive(false); audioStop(); openApps(nullptr); });
+  addBack(page, [](lv_event_t *) { dfSetActive(false); audioStop(); openUtils(nullptr); });
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top so name + RSSI are visible
 }
 static void dfStartCb(lv_event_t *) {
@@ -1796,7 +1798,7 @@ static void dfStartCb(lv_event_t *) {
   if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
 }
 static void openDF(lv_event_t *) {
-  s_appsFocus = 1;
+  s_utilsFocus = 0;  // "Direction Find" in Utils
   page = newPage();
   dfN = nodeDbCount();
   if (dfN > 32) dfN = 32;
@@ -1845,7 +1847,7 @@ static void openDF(lv_event_t *) {
     });
   }
   addBtn(page, "Start", dfStartCb);
-  addBack(page, appsBackCb);
+  addBack(page, utilsBackCb);
   lv_group_focus_obj(ddDf);
 }
 
@@ -1865,7 +1867,7 @@ static void openSdFormatConfirm(lv_event_t *) {
   focusIdx(1);  // default to Cancel — Format is the deliberate choice
 }
 static void openSdCap(lv_event_t *) {
-  s_appsFocus = 3;  // "SD Capture" in the Apps submenu
+  s_utilsFocus = 2;  // "SD Capture" in the Utils submenu
   page = newPage();
   char l[48];
   if (!sdcapPresent()) {
@@ -1887,11 +1889,11 @@ static void openSdCap(lv_event_t *) {
     addBtn(page, "Replay last (TX)", [](lv_event_t *) { sdcapReplayLast(); });
   }
   addBtn(page, "Format card", openSdFormatConfirm);  // works even if unmounted
-  addBack(page, appsBackCb);
+  addBack(page, utilsBackCb);
   focusIdx(0);
 }
 static void openRelay(lv_event_t *) {
-  s_appsFocus = 4;  // "Relay" in the Tools submenu
+  s_utilsFocus = 3;  // "Relay" in the Utils submenu
   page = newPage();
   char l[48];
   snprintf(l, sizeof(l), "relay: %s", relayActive() ? "ON" : "off");
@@ -1902,22 +1904,30 @@ static void openRelay(lv_event_t *) {
     relaySetActive(!relayActive());
     openRelay(nullptr);  // rebuild to reflect the new state
   });
-  addBack(page, appsBackCb);
+  addBack(page, utilsBackCb);
   focusIdx(0);
 }
-static void openApps(lv_event_t *) {
-  s_rootFocus = 0;  // "Tools" — now first in the root menu
+// Utils — non-offensive tools. Attack utils — the offensive ones (gated by
+// confirm modals on their own pages). Meshtastic settings lives in openMesh.
+static void openUtils(lv_event_t *) {
+  s_rootFocus = 0;  // "Utils" — first in the root menu
   page = newListPage();
-  listItem(page, LV_SYMBOL_WARNING, "Node Blast", openBlast);
   listItem(page, LV_SYMBOL_GPS, "Direction Find", openDF);
   listItem(page, LV_SYMBOL_BELL, "BINGO", openBingo);
   listItem(page, LV_SYMBOL_SD_CARD, "SD Capture", openSdCap);
   listItem(page, LV_SYMBOL_REFRESH, "Relay", openRelay);
-  listItem(page, LV_SYMBOL_EYE_OPEN, "Impersonate", openImpersonate);
   listItem(page, LV_SYMBOL_ENVELOPE, "Chat", openChat);
+  listBack(page, onBack);
+  focusIdx(s_utilsFocus);
+}
+static void openAttack(lv_event_t *) {
+  s_rootFocus = 1;  // "Attack utils" in the root menu
+  page = newListPage();
+  listItem(page, LV_SYMBOL_WARNING, "Node Blast", openBlast);
+  listItem(page, LV_SYMBOL_EYE_OPEN, "Impersonate", openImpersonate);
   listItem(page, LV_SYMBOL_WARNING, "Traceroute Crash", openTrkill);
   listBack(page, onBack);
-  focusIdx(s_appsFocus);
+  focusIdx(s_attackFocus);
 }
 // Clone: adopt a heard node's identity (id + long/short name) as our OWN. The
 // row's user_data holds the node index; we look up both names and persist.
@@ -1929,7 +1939,7 @@ static void nodeCloneCb(lv_event_t *e) {
   strlcpy(id.long_name, lng, sizeof(id.long_name));
   strlcpy(id.short_name, sht, sizeof(id.short_name));
   postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
-  showMenu();  // done; open Meshtastic > Identity to verify the adopted id/names
+  showMenu();  // done; open Meshtastic settings > Identity to verify the adopted id/names
 }
 static void openNodeDb(lv_event_t *);
 static void openNdbClearConfirm(lv_event_t *);
@@ -2043,7 +2053,7 @@ static void openHop(lv_event_t *) {
   lv_group_focus_obj(ddHop);
 }
 static void openMesh(lv_event_t *) {
-  s_rootFocus = 4;  // "Meshtastic" in the root menu
+  s_rootFocus = 5;  // "Meshtastic settings" in the root menu
   page = newListPage();
   listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
   listItem(page, LV_SYMBOL_SETTINGS, "Keys", openKeys);
@@ -2120,7 +2130,7 @@ static void returnToLauncherCb(lv_event_t *) {
   esp_restart();
 }
 static void openSystem(lv_event_t *) {
-  s_rootFocus = 6;
+  s_rootFocus = 7;  // "System" in the root menu
   page = newPage();
   char l[64];
   snprintf(l, sizeof(l), "heap: %u / %u KB free", (unsigned)(ESP.getFreeHeap() / 1024),
@@ -2389,10 +2399,10 @@ void screenBegin() {
   lv_obj_set_scroll_dir(menuList, LV_DIR_VER);  // vertical only
   // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
-      {"\U0001F9F0", "Tools", openApps},      {"\U0001F4CB", "Log", openLog},
-      {"\U0001F4E1", "Radio", openRadio},     {"\U0001F4F6", "Networking", openNetworking},
-      {"\U0001F310", "Meshtastic", openMesh}, {"\U0001F4CD", "GPS/Time", openTime},
-      {"\U0001F527", "System", openSystem},
+      {"\U0001F9F0", "Utils", openUtils},          {"\U0001F4A5", "Attack utils", openAttack},
+      {"\U0001F4CB", "Log", openLog},              {"\U0001F4E1", "Radio", openRadio},
+      {"\U0001F4F6", "Networking", openNetworking},{"\U0001F310", "Meshtastic settings", openMesh},
+      {"\U0001F4CD", "GPS/Time", openTime},        {"\U0001F527", "System", openSystem},
   };
   for (auto &it : items) {
     lv_obj_t *mi = lv_list_add_btn(menuList, it.ic, it.t);
