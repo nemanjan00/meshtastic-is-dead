@@ -2294,6 +2294,15 @@ static void showSplash() {
 
   lv_obj_t *img = lv_img_create(s);
   lv_img_set_src(img, &hm_splash);
+  // The emblem (200x160) + title (33) + sub (19) + board (19) = 231 px of splash
+  // content — the T-Pager's rotated 222 px height clips the last line at the
+  // bottom. Shrink the emblem on short displays so everything fits.
+  { int H = gfx.height();
+    if (231 > H - 8) {
+      int zoom = (H - 8 - 71) * 256 / 160;  // 256 = 100%; 71 = the three text lines
+      if (zoom < 128) zoom = 128;           // never below 50%
+      lv_img_set_zoom(img, zoom);
+    } }
 
   lv_obj_t *title = lv_label_create(s);
   lv_label_set_text(title, "hackmesh");
