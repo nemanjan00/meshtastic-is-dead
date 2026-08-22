@@ -28,6 +28,14 @@ static volatile uint32_t s_onMs = 0, s_offMs = 0;  // pulse envelope (0/0 = stea
 static volatile uint8_t s_vol = 60;   // 1..100 -> sine amplitude (70..7000)
 static volatile bool s_muted = false;  // software mute (speaker)
 static bool s_begun = false;
+// Melody sequencer: a (notes, durs) table stepped by the tone task; overrides
+// steady/pulse tones while active (audioStop() cancels).
+static const uint16_t *s_melNotes = nullptr;
+static const uint16_t *s_melDurs = nullptr;
+static volatile int s_melLen = 0;
+static int s_melIdx = 0;
+static uint32_t s_melNext = 0;
+static uint16_t s_melHz = 0;
 
 #if defined(BOARD_HAS_ES8311)
 static void es8311W(uint8_t reg, uint8_t val) {
@@ -110,6 +118,15 @@ static void toneTask(void *) {
   uint32_t cyc = 0;  // ms position within the on/off pulse cycle
   for (;;) {
     uint32_t hz = s_toneHz, onMs = s_onMs, offMs = s_offMs;
+    if (s_melLen) {  // a melody overrides steady/pulse tones until it ends
+      uint32_t now = millis();
+      if (now >= s_melNext) {
+        if (s_melIdx >= s_melLen) { s_melLen = 0; s_melHz = 0; }
+        else { s_melHz = s_melNotes[s_melIdx]; s_melNext = now + s_melDurs[s_melIdx]; s_melIdx++; }
+      }
+      hz = s_melHz;
+      onMs = offMs = 0;  // steady for the note's duration
+    }
     // Steady tone when on/off are 0; otherwise pulse: sound for onMs, silent for
     // offMs (a rate-coded "beep" — see audioPulse()).
     bool sound = (onMs == 0 && offMs == 0) ? (hz != 0) : ((cyc % (onMs + offMs)) < onMs);
@@ -174,10 +191,20 @@ void audioPulse(uint16_t hz, uint16_t onMs, uint16_t offMs) {
   s_offMs = offMs ? offMs : 1;
 }
 
+void audioMelody(const uint16_t *notes, const uint16_t *durs, int n) {  // tables must outlive playback
+  s_melNotes = notes;
+  s_melDurs = durs;
+  s_melIdx = 0;
+  s_melNext = 0;
+  s_melHz = 0;
+  s_melLen = n;
+}
+
 void audioStop() {
   s_toneHz = 0;
   s_onMs = 0;
   s_offMs = 0;
+  s_melLen = 0;  // cancel any playing melody
 #if defined(BOARD_HAS_ES8311)
   powerAmpEnable(false);
 #endif

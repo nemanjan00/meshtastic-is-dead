@@ -2780,6 +2780,12 @@ void screenBegin() {
 
   showMenu();  // start on the menu (hides the log view)
   showSplash();  // dissolve-in boot splash on top of the freshly built menu
+  // Boot jingle: a quick ascending major arpeggio (C5 E5 G5 C6). Tables are
+  // static const - they must outlive playback (the tone task reads them).
+  static const uint16_t bootNotes[] = {523, 659, 784, 1047};
+  static const uint16_t bootDurs[] = {90, 90, 90, 260};
+  audioBegin();
+  audioMelody(bootNotes, bootDurs, 4);
 }
 
 // ---- packet history: RF frames live in their own ring + page, NOT the log ----
