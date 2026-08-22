@@ -533,7 +533,21 @@ static void showMenu() {
   if (n) lv_group_focus_obj(lv_obj_get_child(menuList, ri));
 }
 static void onBack(lv_event_t *) { showMenu(); }
-static lv_obj_t *newPage() {
+// Page header: the page's own title + a hairline divider — first row of every
+// page. (The strip at the very top is the APP's; this is the page's — modern
+// wayfinding, and a stable visual rhythm across pages.)
+static void pageHeader(lv_obj_t *parent, const char *title) {
+  if (!title) return;
+  lv_obj_t *l = lv_label_create(parent);
+  lv_label_set_text(l, title);
+  lv_obj_set_style_text_color(l, lv_color_hex(0x50fa7b), 0);
+  lv_obj_t *line = lv_obj_create(parent);  // hairline divider
+  lv_obj_remove_style_all(line);
+  lv_obj_set_size(line, LV_PCT(100), 1);
+  lv_obj_set_style_bg_color(line, lv_color_hex(0x44475a), 0);
+  lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+}
+static lv_obj_t *newPage(const char *title) {
   killPage();  // delete the outgoing page (async) before building the new one
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -548,6 +562,7 @@ static lv_obj_t *newPage() {
 #endif
   lv_obj_set_scroll_dir(p, LV_DIR_VER);  // never scroll sideways (was irrecoverable)
   lv_group_remove_all_objs(group);
+  pageHeader(p, title);
   return p;
 }
 static lv_obj_t *addBtn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb) {
@@ -572,7 +587,7 @@ static lv_obj_t *addBack(lv_obj_t *parent, lv_event_cb_t cb) {
 // A navigation submenu that IS an lv_list (icon + text rows) so it looks and
 // feels exactly like the root menu, not a flex-stack of buttons. Assign the
 // result to `page`; add rows with listItem(); finish with listBack().
-static lv_obj_t *newListPage() {
+static lv_obj_t *newListPage(const char *title) {
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -585,6 +600,7 @@ static lv_obj_t *newListPage() {
   lv_obj_set_style_pad_all(p, 2, 0);
   lv_obj_set_scroll_dir(p, LV_DIR_VER);  // vertical only
   lv_group_remove_all_objs(group);
+  if (title) lv_list_add_text(p, title);  // the lib's own section-header row
   return p;
 }
 static lv_obj_t *listItem(lv_obj_t *list, const char *icon, const char *text, lv_event_cb_t cb) {
@@ -706,6 +722,24 @@ static lv_obj_t *fieldLabel(lv_obj_t *parent, const char *txt) {
   lv_obj_set_style_pad_top(l, 2, 0);
   focusStop(l);  // a focus stop so the wheel can scroll TO the label (was skipped -> off-screen)
   return l;
+}
+
+// A two-column field/value table — the lib's structured display (lv_table) for
+// "label: value" data (packet breakdown, status pages). Compact cell padding.
+static lv_obj_t *kvTable(lv_obj_t *parent, int rows) {
+  lv_obj_t *t = lv_table_create(parent);
+  lv_table_set_col_cnt(t, 2);
+  lv_table_set_row_cnt(t, rows);
+  lv_table_set_col_width(t, 0, 104);
+  lv_table_set_col_width(t, 1, 200);
+  lv_obj_set_width(t, LV_PCT(100));
+  lv_obj_set_style_pad_ver(t, 1, LV_PART_ITEMS);
+  lv_obj_set_style_pad_hor(t, 2, LV_PART_ITEMS);
+  return t;
+}
+static void kvRow(lv_obj_t *t, int r, const char *f, const char *v) {
+  lv_table_set_cell_value(t, r, 0, f);
+  lv_table_set_cell_value(t, r, 1, v);
 }
 
 // A labeled on/off switch row (fieldLabel + lv_switch): the clean way to render a
@@ -838,7 +872,7 @@ static void applyRadioCb(lv_event_t *) {
 }
 static void openRadio(lv_event_t *) {
   s_meshFocus = 0;  // "Radio" in the Meshtastic settings menu
-  page = newPage();
+  page = newPage("Radio");
   fieldLabel(page, "region");
   ddRegion = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < REGION_COUNT; i++) { if (i) o += "\n"; o += REGIONS[i].name; } lv_dropdown_set_options(ddRegion, o.c_str()); }
@@ -897,29 +931,27 @@ static void ssidPickCb(lv_event_t *) {
 static void netBackCb(lv_event_t *) { openNetworking(nullptr); }
 static void openNetStatus(lv_event_t *) {
   s_netFocus = 0;
-  page = newPage();
+  page = newPage("Network status");
   char l[64];
   bool sta = WiFi.status() == WL_CONNECTED;
-  snprintf(l, sizeof(l), "state: %s", sta ? "connected" : "AP only");
-  infoRow(page, l);
+  lv_obj_t *t = kvTable(page, 6);
+  int r = 0;
+  kvRow(t, r++, "state", sta ? "connected" : "AP only");
   if (sta) {
-    snprintf(l, sizeof(l), "STA IP: %s", WiFi.localIP().toString().c_str());
-    infoRow(page, l);
-    snprintf(l, sizeof(l), "SSID: %s  %ddBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
-    infoRow(page, l);
-    snprintf(l, sizeof(l), "gateway: %s", WiFi.gatewayIP().toString().c_str());
-    infoRow(page, l);
-    snprintf(l, sizeof(l), "DNS: %s", WiFi.dnsIP().toString().c_str());
-    infoRow(page, l);
+    kvRow(t, r++, "STA IP", WiFi.localIP().toString().c_str());
+    snprintf(l, sizeof(l), "%s  %ddBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
+    kvRow(t, r++, "SSID", l);
+    kvRow(t, r++, "gateway", WiFi.gatewayIP().toString().c_str());
+    kvRow(t, r++, "DNS", WiFi.dnsIP().toString().c_str());
   }
-  snprintf(l, sizeof(l), "AP IP: %s", WiFi.softAPIP().toString().c_str());
-  infoRow(page, l);
+  kvRow(t, r++, "AP IP", WiFi.softAPIP().toString().c_str());
+  lv_table_set_row_cnt(t, r);
   addBack(page, netBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 static void openWifi(lv_event_t *) {
   s_netFocus = 1;
-  page = newPage();
+  page = newPage("WiFi config");
   hackmesh_WifiConfig w;
   wifiGet(&w);
   fieldLabel(page, "mode");
@@ -975,7 +1007,7 @@ static void wifiPost(bool on) { uint8_t b = on ? 1 : 0; controlPostBody(CMD_WIFI
 static void netWifiToggleCb(lv_event_t *) { s_wifiOn = !s_wifiOn; wifiPost(s_wifiOn); openNetworking(nullptr); }
 static void openNetworking(lv_event_t *) {
   s_setFocus = 0;  // "Networking" in the Settings menu
-  page = newListPage();
+  page = newListPage("Networking");
   listItem(page, s_wifiOn ? LV_SYMBOL_WIFI : LV_SYMBOL_CLOSE, s_wifiOn ? "WiFi: ON" : "WiFi: OFF", netWifiToggleCb);
   listItem(page, LV_SYMBOL_WIFI, "Network status", openNetStatus);
   listItem(page, LV_SYMBOL_SETTINGS, "WiFi config", openWifi);
@@ -1132,7 +1164,7 @@ static void blChanPickCb(lv_event_t *) {
 }
 static void openBlast(lv_event_t *) {
   s_attackFocus = 0;  // "Node Blast" in Attack utils
-  page = newPage();
+  page = newPage("Node Blast");
   channelsGet(&g_chans);  // for the channel picker below
   keysGet(&g_keys);
   blastStatus = lv_label_create(page);  // live running/idle indicator (screenService)
@@ -1200,7 +1232,7 @@ static void impSendCb(lv_event_t *) {
 }
 static void openImpersonate(lv_event_t *) {
   s_attackFocus = 1;  // "Impersonate" in Attack utils
-  page = newPage();
+  page = newPage("Impersonate");
   channelsGet(&g_chans);
   keysGet(&g_keys);
   fieldLabel(page, "spoof as node (from Node DB)");
@@ -1285,7 +1317,7 @@ static void trkillStartCb(lv_event_t *) {
 }
 static void openTrkill(lv_event_t *) {
   s_attackFocus = 2;  // "Traceroute Crash" in Attack utils
-  page = newPage();
+  page = newPage("Traceroute Crash");
   channelsGet(&g_chans);
   keysGet(&g_keys);
   trkillStatus = lv_label_create(page);  // live running/idle indicator (screenService)
@@ -1366,7 +1398,7 @@ static void idNodeInfoCb(lv_event_t *) {
 }
 static void openIdentity(lv_event_t *) {
   s_meshFocus = 4;  // our entry in the Meshtastic settings menu
-  page = newPage();
+  page = newPage("Identity");
   channelsGet(&g_chans);
   keysGet(&g_keys);
   hackmesh_Identity me;
@@ -1493,7 +1525,7 @@ static void addChatBubble(lv_obj_t *parent, uint32_t from, bool mine, const char
 // hash/key, portnum, and announce-NodeInfo. Reached from the chat's gear button;
 // Back returns to the conversation.
 static void openChatOptions(lv_event_t *) {
-  page = newPage();
+  page = newPage("Chat options");
   channelsGet(&g_chans);
   keysGet(&g_keys);
   fieldLabel(page, "channel (prefills hash + key)");
@@ -1554,7 +1586,7 @@ static const char *chatChannelName() {
 }
 static void openChat(lv_event_t *) {
   s_utilsFocus = 3;  // "Chat" in Utils
-  page = newPage();
+  page = newPage("Chat");
   lv_obj_set_style_pad_all(page, 4, 0);  // trim the wide default page margin...
   lv_obj_set_style_pad_row(page, 3, 0);  // ...and tighten the gap between bars/log
   channelsGet(&g_chans);  // fresh, for the default-seed + the channel-name label
@@ -1649,7 +1681,7 @@ static void keyDeleteCb(lv_event_t *) {
 static void keysBackCb(lv_event_t *) { openKeys(nullptr); }
 static void editKey(int idx) {
   g_editIdx = idx;
-  page = newPage();
+  page = newPage("Edit key");
   char b64[48] = "";
   if (idx >= 0) b64encode(g_keys.keys[idx].psk.bytes, g_keys.keys[idx].psk.size, b64, sizeof(b64));
   taKeyName = txtField(page, "key name", idx >= 0 ? g_keys.keys[idx].name : "");
@@ -1666,7 +1698,7 @@ static void addKeyCb(lv_event_t *) { editKey(-1); }
 static void openKeys(lv_event_t *) {
   s_meshFocus = 2;
   keysGet(&g_keys);
-  page = newPage();
+  page = newPage("Keys");
   for (int i = 0; i < (int)g_keys.keys_count; i++) {
     lv_obj_t *b = addBtn(page, g_keys.keys[i].name[0] ? g_keys.keys[i].name : "(unnamed)", keyRowCb);
     lv_obj_set_user_data(b, (void *)(intptr_t)i);
@@ -1720,7 +1752,7 @@ static void chComputeCb(lv_event_t *) {
 static void editChannel(int idx) {
   g_editIdx = idx;
   keysGet(&g_keys);  // populate the key dropdown from the current key store
-  page = newPage();
+  page = newPage("Edit channel");
   taChName = txtField(page, "channel name", idx >= 0 ? g_chans.channels[idx].name : "");
   char h[8] = "0x00";
   if (idx >= 0) snprintf(h, sizeof(h), "0x%02X", (unsigned)g_chans.channels[idx].hash);
@@ -1749,7 +1781,7 @@ static void addChCb(lv_event_t *) { editChannel(-1); }
 static void openChannels(lv_event_t *) {
   s_meshFocus = 1;
   channelsGet(&g_chans);
-  page = newPage();
+  page = newPage("Channels");
   for (int i = 0; i < (int)g_chans.channels_count; i++) {
     lv_obj_t *b = addBtn(page, g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)", chRowCb);
     lv_obj_set_user_data(b, (void *)(intptr_t)i);
@@ -1773,7 +1805,7 @@ static void fmtLocalTime(char *out, size_t cap) {
 }
 static void openTime(lv_event_t *) {
   s_setFocus = 1;  // "GPS/Time" in the Settings menu
-  page = newPage();
+  page = newPage("GPS / Time");
   char l[64];
   fieldLabel(page, "local time");
   fmtLocalTime(l, sizeof(l));
@@ -1787,20 +1819,21 @@ static void openTime(lv_event_t *) {
                      : rx == 0            ? "NO DATA (silent)"
                      : age < 3000         ? "LIVE (NMEA streaming)"
                                           : "stale (no recent data)";
-  snprintf(l, sizeof(l), "link: %s", link);
-  infoRow(page, l);
-  snprintf(l, sizeof(l), "GPS: %s   sats %u", fx.valid ? "fix" : "no fix", (unsigned)fx.sats);
-  infoRow(page, l);
+  lv_obj_t *t = kvTable(page, 4);
+  int r = 0;
+  kvRow(t, r++, "link", link);
+  snprintf(l, sizeof(l), "%s   sats %u", fx.valid ? "fix" : "no fix", (unsigned)fx.sats);
+  kvRow(t, r++, "GPS", l);
   if (fx.valid) {
     snprintf(l, sizeof(l), "%.5f, %.5f", fx.lat, fx.lon);
-    infoRow(page, l);
+    kvRow(t, r++, "position", l);
   }
-  snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
-  infoRow(page, l);
+  snprintf(l, sizeof(l), "%s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
+  kvRow(t, r++, "RTC", l);
+  lv_table_set_row_cnt(t, r);
 #if defined(BOARD_HAS_GPS_GATE)
   // The GPS rail is gated via the XL9555 (BOARD_HAS_GPS_GATE). Boards without a
-  // gate (T-Deck: GPS shares the peripheral rail) omit the toggle — it'd lie. The T-Deck has no such gate (GPS
-  // shares the GPIO10 peripheral rail), so a toggle here would just lie — omit it.
+  // gate (T-Deck: GPS shares the peripheral rail) omit the toggle — it'd lie.
   switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
 #endif
   addBack(page, settingsBackCb);
@@ -1811,7 +1844,7 @@ static void bingoToggleCb(lv_event_t *) { s_bingoOn = !s_bingoOn; bingoSave(); o
 static void bingoApplyCb(lv_event_t *) { s_bingoThresh = atoi(lv_textarea_get_text(taBingoT)); bingoSave(); showMenu(); }
 static void openBingo(lv_event_t *) {
   s_utilsFocus = 1;  // "BINGO" in Utils
-  page = newPage();
+  page = newPage("BINGO");
   addBtn(page, s_bingoOn ? "BINGO: ON" : "BINGO: OFF", bingoToggleCb);
   char v[8];
   snprintf(v, sizeof(v), "%d", s_bingoThresh);
@@ -1830,7 +1863,7 @@ static void dfProbeToggleCb(lv_event_t *e) {
   dfSetProbe(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 static void openDFView() {
-  page = newPage();
+  page = newPage("Direction Find");
   char nm[40];
   uint32_t t = dfTarget();
   if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
@@ -1876,7 +1909,7 @@ static void dfStartCb(lv_event_t *) {
 }
 static void openDF(lv_event_t *) {
   s_utilsFocus = 0;  // "Direction Find" in Utils
-  page = newPage();
+  page = newPage("Direction Find");
   dfN = nodeDbCount();
   if (dfN > 32) dfN = 32;
   String o = "(manual entry)";
@@ -1932,7 +1965,7 @@ static void openSdCap(lv_event_t *);
 // Destructive-format confirm gate. Format wipes the card no matter what, so it
 // never fires on a single tap — this second screen is the confirmation.
 static void openSdFormatConfirm(lv_event_t *) {
-  page = newPage();
+  page = newPage("Format microSD");
   infoRow(page, LV_SYMBOL_WARNING " Format SD card?");
   infoRow(page, "ERASES everything on it.");
   addBtn(page, LV_SYMBOL_SD_CARD " Format (FAT32)", [](lv_event_t *) {
@@ -1945,7 +1978,7 @@ static void openSdFormatConfirm(lv_event_t *) {
 }
 static void openSdCap(lv_event_t *) {
   s_setFocus = 3;  // "microSD" in the Settings submenu
-  page = newPage();
+  page = newPage("microSD");
   char l[48];
   if (!sdcapPresent()) {
     infoRow(page, "no card / not mounted");
@@ -1971,7 +2004,7 @@ static void openSdCap(lv_event_t *) {
 }
 static void openRelay(lv_event_t *) {
   s_utilsFocus = 2;  // "Relay" in the Utils submenu
-  page = newPage();
+  page = newPage("Relay");
   char l[48];
   snprintf(l, sizeof(l), "relay: %s", relayActive() ? "ON" : "off");
   infoRow(page, l);
@@ -1989,7 +2022,7 @@ static void openRelay(lv_event_t *) {
 // confirm modals on their own pages). Meshtastic settings lives in openMesh.
 static void openUtils(lv_event_t *) {
   s_rootFocus = 0;  // "Utils" — first in the root menu
-  page = newListPage();
+  page = newListPage("Utils");
   listItem(page, LV_SYMBOL_GPS, "Direction Find", openDF);
   listItem(page, LV_SYMBOL_BELL, "BINGO", openBingo);
   listItem(page, LV_SYMBOL_REFRESH, "Relay", openRelay);
@@ -1999,7 +2032,7 @@ static void openUtils(lv_event_t *) {
 }
 static void openAttack(lv_event_t *) {
   s_rootFocus = 1;  // "Attack utils" in the root menu
-  page = newListPage();
+  page = newListPage("Attack utils");
   listItem(page, LV_SYMBOL_WARNING, "Node Blast", openBlast);
   listItem(page, LV_SYMBOL_EYE_OPEN, "Impersonate", openImpersonate);
   listItem(page, LV_SYMBOL_WARNING, "Traceroute Crash", openTrkill);
@@ -2100,7 +2133,7 @@ static bool ndbMatch(const char *q, const char *lng, const char *sht, uint32_t n
 }
 static void openNodeDb(lv_event_t *) {
   s_meshFocus = 3;  // "Node DB" in the Meshtastic settings submenu
-  page = newPage();
+  page = newPage("Node DB");
   int n = nodeDbCount();
   const int PAGE = 50;
   if (s_ndbOff < 0) s_ndbOff = 0;
@@ -2152,7 +2185,7 @@ static void openNodeDb(lv_event_t *) {
 static void openNodeDbMenu(lv_event_t *e) { s_ndbOff = 0; s_ndbFilter[0] = 0; openNodeDb(e); }
 // Clear the DEVICE NodeDB (RAM + SD) — destructive, so gate behind a confirm.
 static void openNdbClearConfirm(lv_event_t *) {
-  page = newPage();
+  page = newPage("Clear Node DB");
   char l[48];
   snprintf(l, sizeof(l), "Clear all %d nodes? (RAM + SD)", nodeDbCount());
   fieldLabel(page, l);
@@ -2173,7 +2206,7 @@ static void applyHopCb(lv_event_t *) {
 }
 static void openHop(lv_event_t *) {
   s_meshFocus = 5;  // "Hop limit" in the Meshtastic settings menu
-  page = newPage();
+  page = newPage("Hop limit");
   fieldLabel(page, "hop limit for crafted packets");
   fieldLabel(page, "(blast / impersonate / chat / nodeinfo — DF has its own)");
   ddHop = lv_dropdown_create(page);
@@ -2187,7 +2220,7 @@ static void openHop(lv_event_t *) {
 }
 static void openMesh(lv_event_t *) {
   s_rootFocus = 4;  // "Meshtastic settings" in the root menu
-  page = newListPage();
+  page = newListPage("Meshtastic settings");
   listItem(page, LV_SYMBOL_WIFI, "Radio", openRadio);
   listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
   listItem(page, LV_SYMBOL_SETTINGS, "Keys", openKeys);
@@ -2282,7 +2315,7 @@ static int s_sysFocus = 0;
 // System > Resources — live usage meters + charger ground truth.
 static void openSysRes(lv_event_t *) {
   s_sysFocus = 0;
-  page = newPage();
+  page = newPage("Resources");
   char l[96];
   { uint32_t freeKb = ESP.getFreeHeap() / 1024, totKb = ESP.getHeapSize() / 1024;
     uint32_t usedKb = totKb - freeKb;
@@ -2306,9 +2339,14 @@ static void openSysRes(lv_event_t *) {
     if (cs.present) {
       static const char *VB[] = {"none", "USB-SDP", "USB-CDP", "USB-DCP", "?", "adapter", "nonstd", "OTG"};
       static const char *CH[] = {"idle", "pre-chg", "fast-chg", "done"};
-      snprintf(l, sizeof(l), "chg: %s / %s  pgood:%d  fault:0x%02X",
-               VB[cs.vbusStat & 7], CH[cs.chrgStat & 3], cs.powerGood, cs.fault);
-      infoRow(page, l);
+      lv_obj_t *t = kvTable(page, 3);
+      int r = 0;
+      kvRow(t, r++, "vbus", VB[cs.vbusStat & 7]);
+      snprintf(l, sizeof(l), "%s  pgood:%d", CH[cs.chrgStat & 3], cs.powerGood);
+      kvRow(t, r++, "charge", l);
+      snprintf(l, sizeof(l), "0x%02X", cs.fault);
+      kvRow(t, r++, "fault", l);
+      lv_table_set_row_cnt(t, r);
     }
   }
   addBack(page, sysBackCb);
@@ -2316,7 +2354,7 @@ static void openSysRes(lv_event_t *) {
 // System > Controls — keyboard/audio/screen.
 static void openSysCtl(lv_event_t *) {
   s_sysFocus = 1;
-  page = newPage();
+  page = newPage("Controls");
 #if defined(KB_BL_PIN)
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
 #endif
@@ -2347,7 +2385,7 @@ static void openSysCtl(lv_event_t *) {
 // System > Maintenance — destructive / device-lifecycle actions.
 static void openSysMnt(lv_event_t *) {
   s_sysFocus = 2;
-  page = newPage();
+  page = newPage("Maintenance");
 #if defined(BOARD_HAS_GT911)
   addBtn(page, "Calibrate touch", doTouchCalibrate);
 #endif
@@ -2360,7 +2398,7 @@ static void openSysMnt(lv_event_t *) {
 }
 static void openSystem(lv_event_t *) {
   s_setFocus = 2;  // "System" in the Settings menu
-  page = newListPage();
+  page = newListPage("System");
   listItem(page, LV_SYMBOL_LIST, "Resources", openSysRes);
   listItem(page, LV_SYMBOL_SETTINGS, "Controls", openSysCtl);
   listItem(page, LV_SYMBOL_WARNING, "Maintenance", openSysMnt);
@@ -2371,7 +2409,7 @@ static void openSystem(lv_event_t *) {
 // Settings submenu — device-level config: networking, GPS/time, system.
 static void openSettings(lv_event_t *) {
   s_rootFocus = 5;  // "Settings" in the root menu
-  page = newListPage();
+  page = newListPage("Settings");
   listItem(page, LV_SYMBOL_WIFI, "Networking", openNetworking);
   listItem(page, LV_SYMBOL_GPS, "GPS/Time", openTime);
   listItem(page, LV_SYMBOL_SETTINGS, "System", openSystem);
@@ -2632,6 +2670,7 @@ void screenBegin() {
   lv_label_set_text(lv_label_create(logBack), LV_SYMBOL_LEFT " menu");
   lv_obj_add_event_cb(logBack, onBack, LV_EVENT_CLICKED, NULL);
   logList = lv_list_create(logPage);
+  lv_list_add_text(logList, "Log");  // the lib's section-header row (trim-protected)
   lv_obj_set_width(logList, LV_PCT(100));
   lv_obj_set_flex_grow(logList, 1);
   lv_obj_set_scroll_dir(logList, LV_DIR_VER);  // vertical only
@@ -2788,23 +2827,6 @@ static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
   return -2;
 }
 
-// A two-column field/value table — the lib's structured display (lv_table).
-// Compact cell padding; the value column wraps long text.
-static lv_obj_t *pktTable(lv_obj_t *parent, int rows) {
-  lv_obj_t *t = lv_table_create(parent);
-  lv_table_set_col_cnt(t, 2);
-  lv_table_set_col_width(t, 0, 104);
-  lv_table_set_col_width(t, 1, 200);
-  lv_obj_set_width(t, LV_PCT(100));
-  lv_obj_set_style_pad_ver(t, 1, LV_PART_ITEMS);
-  lv_obj_set_style_pad_hor(t, 2, LV_PART_ITEMS);
-  lv_obj_set_style_text_color(t, lv_color_hex(0x9aa0b0), LV_PART_ITEMS);  // dim field col...
-  return t;
-}
-static void trow(lv_obj_t *t, int r, const char *f, const char *v) {
-  lv_table_set_cell_value(t, r, 0, f);
-  lv_table_set_cell_value(t, r, 1, v);
-}
 
 // Rebuild the breakdown inside s_pktBody (in place — page, action bar and Back
 // stay put, so no whole-screen teardown flicker after a shuffle/bruteforce).
@@ -2820,7 +2842,7 @@ static void pktRefresh() {
 
   // --- RF header (upstream MeshPacket header layout) ---
   fieldLabel(page_, "rf header");
-  lv_obj_t *t = pktTable(page_, 8);
+  lv_obj_t *t = kvTable(page_, 8);
   int r = 0;
   char nm[40];
   if (n >= 16) {
@@ -2828,27 +2850,27 @@ static void pktRefresh() {
     if (to == 0xFFFFFFFFu) strlcpy(v, "broadcast (!ffffffff)", sizeof(v));
     else if (nodeDbName(to, nm, sizeof(nm))) snprintf(v, sizeof(v), "%s  !%08x", nm, (unsigned)to);
     else snprintf(v, sizeof(v), "!%08x", (unsigned)to);
-    trow(t, r++, "to", v);
+    kvRow(t, r++, "to", v);
     if (nodeDbName(from, nm, sizeof(nm))) snprintf(v, sizeof(v), "%s  !%08x", nm, (unsigned)from);
     else snprintf(v, sizeof(v), "!%08x", (unsigned)from);
-    trow(t, r++, "from", v);
+    kvRow(t, r++, "from", v);
     snprintf(v, sizeof(v), "0x%08x", (unsigned)id);
-    trow(t, r++, "id", v);
+    kvRow(t, r++, "id", v);
     const char *chName = "";
     for (int i = 0; i < (int)g_chans.channels_count; i++)
       if (g_chans.channels[i].hash == b[13] && g_chans.channels[i].name[0]) { chName = g_chans.channels[i].name; break; }
     snprintf(v, sizeof(v), "0x%02x %s", b[13], chName);
-    trow(t, r++, "channel", v);
+    kvRow(t, r++, "channel", v);
     uint8_t fl = b[12];
     snprintf(v, sizeof(v), "%u / %u (used %u)", fl & 0x07, (fl >> 5) & 0x07, ((fl >> 5) & 0x07) - (fl & 0x07));
-    trow(t, r++, "hop l/s", v);
+    kvRow(t, r++, "hop l/s", v);
     snprintf(v, sizeof(v), "%s %s", (fl >> 3) & 1 ? "yes" : "no", (fl >> 4) & 1 ? " mqtt" : "");
-    trow(t, r++, "want_ack", v);
+    kvRow(t, r++, "want_ack", v);
     snprintf(v, sizeof(v), "0x%02x / 0x%02x", b[14], b[15]);
-    trow(t, r++, "nhop/relay", v);
+    kvRow(t, r++, "nhop/relay", v);
   }
   snprintf(v, sizeof(v), "%u B   %d dBm   %.1f dB", n, pi->rssi, (double)pi->snr);
-  trow(t, r++, "len/rssi/snr", v);
+  kvRow(t, r++, "len/rssi/snr", v);
   lv_table_set_row_cnt(t, r);
 
   // --- decrypted Data (upstream schema) ---
@@ -2857,24 +2879,24 @@ static void pktRefresh() {
   s_pktKey = pktDecode(&d, keyName, sizeof(keyName));
   fieldLabel(page_, "data");
   if (s_pktKey == -2) {
-    t = pktTable(page_, 1);
-    trow(t, 0, "payload", n > 16 ? "encrypted — no matching key (add it under Meshtastic settings > Keys, or try 1B)" : "(none)");
+    t = kvTable(page_, 1);
+    kvRow(t, 0, "payload", n > 16 ? "encrypted — no matching key (add it under Meshtastic settings > Keys, or try 1B)" : "(none)");
     lv_table_set_row_cnt(t, 1);
   } else {
-    t = pktTable(page_, 10);
+    t = kvTable(page_, 10);
     r = 0;
-    trow(t, r++, "key", keyName);
+    kvRow(t, r++, "key", keyName);
     snprintf(v, sizeof(v), "%s (%u)", portName(d.portnum), (unsigned)d.portnum);
-    trow(t, r++, "portnum", v);
+    kvRow(t, r++, "portnum", v);
     snprintf(v, sizeof(v), "%u B", (unsigned)d.payload.size);
-    trow(t, r++, "payload", v);
-    if (d.want_response) trow(t, r++, "want_resp", "true");
-    if (d.dest) { snprintf(v, sizeof(v), "!%08x", (unsigned)d.dest); trow(t, r++, "dest", v); }
-    if (d.source) { snprintf(v, sizeof(v), "!%08x", (unsigned)d.source); trow(t, r++, "source", v); }
-    if (d.request_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.request_id); trow(t, r++, "request_id", v); }
-    if (d.reply_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.reply_id); trow(t, r++, "reply_id", v); }
-    if (d.emoji) { snprintf(v, sizeof(v), "%u", (unsigned)d.emoji); trow(t, r++, "emoji", v); }
-    if (d.has_bitfield) { snprintf(v, sizeof(v), "%u", d.bitfield); trow(t, r++, "bitfield", v); }
+    kvRow(t, r++, "payload", v);
+    if (d.want_response) kvRow(t, r++, "want_resp", "true");
+    if (d.dest) { snprintf(v, sizeof(v), "!%08x", (unsigned)d.dest); kvRow(t, r++, "dest", v); }
+    if (d.source) { snprintf(v, sizeof(v), "!%08x", (unsigned)d.source); kvRow(t, r++, "source", v); }
+    if (d.request_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.request_id); kvRow(t, r++, "request_id", v); }
+    if (d.reply_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.reply_id); kvRow(t, r++, "reply_id", v); }
+    if (d.emoji) { snprintf(v, sizeof(v), "%u", (unsigned)d.emoji); kvRow(t, r++, "emoji", v); }
+    if (d.has_bitfield) { snprintf(v, sizeof(v), "%u", d.bitfield); kvRow(t, r++, "bitfield", v); }
     lv_table_set_row_cnt(t, r);
 
     // --- payload, decoded by portnum with upstream types ---
@@ -2886,50 +2908,50 @@ static void pktRefresh() {
       if (d.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP) {
         char txt[160]; size_t m = plLen < sizeof(txt) - 1 ? plLen : sizeof(txt) - 1;
         memcpy(txt, pl, m); txt[m] = 0;
-        t = pktTable(page_, 1);
-        trow(t, 0, "text", txt);
+        t = kvTable(page_, 1);
+        kvRow(t, 0, "text", txt);
         lv_table_set_row_cnt(t, 1);
       } else if (d.portnum == meshtastic_PortNum_NODEINFO_APP) {
         meshtastic_User u = meshtastic_User_init_zero;
         pb_istream_t us = pb_istream_from_buffer(pl, plLen);
         if (pb_decode(&us, meshtastic_User_fields, &u)) {
-          t = pktTable(page_, 6);
+          t = kvTable(page_, 6);
           r = 0;
-          trow(t, r++, "id", u.id);
-          trow(t, r++, "long_name", u.long_name);
-          trow(t, r++, "short_name", u.short_name);
+          kvRow(t, r++, "id", u.id);
+          kvRow(t, r++, "long_name", u.long_name);
+          kvRow(t, r++, "short_name", u.short_name);
           snprintf(v, sizeof(v), "%u%s", (unsigned)u.hw_model, u.is_licensed ? "  (licensed/HAM)" : "");
-          trow(t, r++, "hw_model", v);
+          kvRow(t, r++, "hw_model", v);
           if (u.macaddr[0] || u.macaddr[1]) {
             snprintf(v, sizeof(v), "%02x:%02x:%02x:%02x:%02x:%02x", u.macaddr[0], u.macaddr[1],
                      u.macaddr[2], u.macaddr[3], u.macaddr[4], u.macaddr[5]);
-            trow(t, r++, "macaddr", v);
+            kvRow(t, r++, "macaddr", v);
           }
-          trow(t, r++, "public_key", u.public_key.size ? "set" : "none");
+          kvRow(t, r++, "public_key", u.public_key.size ? "set" : "none");
           lv_table_set_row_cnt(t, r);
         }
       } else if (d.portnum == meshtastic_PortNum_POSITION_APP) {
         meshtastic_Position ps = meshtastic_Position_init_zero;
         pb_istream_t pis = pb_istream_from_buffer(pl, plLen);
         if (pb_decode(&pis, meshtastic_Position_fields, &ps)) {
-          t = pktTable(page_, 5);
+          t = kvTable(page_, 5);
           r = 0;
           if (ps.has_latitude_i && ps.has_longitude_i) {
             snprintf(v, sizeof(v), "%.5f, %.5f", ps.latitude_i / 1e7, ps.longitude_i / 1e7);
-            trow(t, r++, "lat, lon", v);
+            kvRow(t, r++, "lat, lon", v);
           }
-          if (ps.has_altitude) { snprintf(v, sizeof(v), "%d m", (int)ps.altitude); trow(t, r++, "altitude", v); }
-          if (ps.sats_in_view) { snprintf(v, sizeof(v), "%u", (unsigned)ps.sats_in_view); trow(t, r++, "sats", v); }
-          if (ps.ground_speed) { snprintf(v, sizeof(v), "%u km/h", (unsigned)ps.ground_speed); trow(t, r++, "speed", v); }
-          if (ps.time) { snprintf(v, sizeof(v), "%u", (unsigned)ps.time); trow(t, r++, "time", v); }
+          if (ps.has_altitude) { snprintf(v, sizeof(v), "%d m", (int)ps.altitude); kvRow(t, r++, "altitude", v); }
+          if (ps.sats_in_view) { snprintf(v, sizeof(v), "%u", (unsigned)ps.sats_in_view); kvRow(t, r++, "sats", v); }
+          if (ps.ground_speed) { snprintf(v, sizeof(v), "%u km/h", (unsigned)ps.ground_speed); kvRow(t, r++, "speed", v); }
+          if (ps.time) { snprintf(v, sizeof(v), "%u", (unsigned)ps.time); kvRow(t, r++, "time", v); }
           lv_table_set_row_cnt(t, r);
         }
       } else {  // other apps: payload bytes
         String ph;
         for (size_t i = 0; i < plLen && i < 48; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", pl[i]); ph += x; }
         if (plLen > 48) ph += "...";
-        t = pktTable(page_, 1);
-        trow(t, 0, "bytes", ph.c_str());
+        t = kvTable(page_, 1);
+        kvRow(t, 0, "bytes", ph.c_str());
         lv_table_set_row_cnt(t, 1);
       }
     }
@@ -2946,7 +2968,7 @@ static void openPacket(PktEntry *e) {
   if (!e) return;
   s_pktWork = *e;  // SNAPSHOT — the ring slot is live and can be overwritten
   s_pktKey = -2;
-  page = newPage();
+  page = newPage("Packet");
   channelsGet(&g_chans);  // for channel-name lookup + keyring
   keysGet(&g_keys);
   char l[96];
@@ -2982,7 +3004,7 @@ static void pktInspectCb(lv_event_t *e) {
 }
 static void openPkts(lv_event_t *) {
   s_rootFocus = 2;  // "Packets" in the root menu
-  page = newPage();
+  page = newPage("Packets");
   s_pktsActive = true;  // set AFTER newPage (killPage clears it)
   if (!s_pktCount) infoRow(page, "(no packets heard yet)");
   for (int i = 0; i < s_pktCount; i++) {  // newest first
@@ -3076,7 +3098,7 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
   s += text;
   lv_obj_t *btn = lv_list_add_btn(logList, NULL, s.c_str());
   if (logActive) focusable(btn);  // scrollable via the wheel while viewing
-  while (lv_obj_get_child_cnt(logList) > 60) lv_obj_del(lv_obj_get_child(logList, 0));
+  while (lv_obj_get_child_cnt(logList) > 61) lv_obj_del(lv_obj_get_child(logList, 1));  // child 0 = the header
   lv_obj_scroll_to_view(lv_obj_get_child(logList, lv_obj_get_child_cnt(logList) - 1), LV_ANIM_OFF);
 }
 
