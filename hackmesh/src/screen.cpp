@@ -2161,14 +2161,6 @@ static void returnToLauncherCb(lv_event_t *) {
   delay(120);
   esp_restart();
 }
-// Section header inside a page — stronger than a field caption.
-static void sectionLabel(lv_obj_t *parent, const char *txt) {
-  lv_obj_t *l = lv_label_create(parent);
-  lv_label_set_text(l, txt);
-  lv_obj_set_style_text_color(l, lv_color_hex(0x8be9fd), 0);  // Dracula cyan
-  lv_obj_set_style_pad_top(l, 8, 0);
-  focusStop(l);  // wheel can scroll to it, like fieldLabel
-}
 // A caption + lv_bar meter (pct of 0..100). The caption is the focus/scroll
 // stop; the bar itself is inert.
 static void meterRow(lv_obj_t *parent, const char *caption, int pct, lv_color_t color) {
@@ -2182,12 +2174,14 @@ static void meterRow(lv_obj_t *parent, const char *caption, int pct, lv_color_t 
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(b, color, LV_PART_INDICATOR);
 }
-static void openSystem(lv_event_t *) {
-  s_setFocus = 2;  // "System" in the Settings menu
+static void openSystem(lv_event_t *);
+static void sysBackCb(lv_event_t *) { openSystem(nullptr); }
+static int s_sysFocus = 0;
+// System > Resources — live usage meters + charger ground truth.
+static void openSysRes(lv_event_t *) {
+  s_sysFocus = 0;
   page = newPage();
   char l[96];
-
-  sectionLabel(page, "Resources");
   { uint32_t freeKb = ESP.getFreeHeap() / 1024, totKb = ESP.getHeapSize() / 1024;
     uint32_t usedKb = totKb - freeKb;
     snprintf(l, sizeof(l), "heap — %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / (totKb ? totKb : 1)),
@@ -2215,8 +2209,12 @@ static void openSystem(lv_event_t *) {
       infoRow(page, l);
     }
   }
-
-  sectionLabel(page, "Controls");
+  addBack(page, sysBackCb);
+}
+// System > Controls — keyboard/audio/screen.
+static void openSysCtl(lv_event_t *) {
+  s_sysFocus = 1;
+  page = newPage();
 #if !defined(HACKMESH_BOARD_TDECK)
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
 #endif
@@ -2242,8 +2240,12 @@ static void openSystem(lv_event_t *) {
   lv_obj_set_width(vol, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(vol);
-
-  sectionLabel(page, "Maintenance");
+  addBack(page, sysBackCb);
+}
+// System > Maintenance — destructive / device-lifecycle actions.
+static void openSysMnt(lv_event_t *) {
+  s_sysFocus = 2;
+  page = newPage();
 #if defined(HACKMESH_BOARD_TDECK)
   addBtn(page, "Calibrate touch", doTouchCalibrate);
 #endif
@@ -2252,7 +2254,16 @@ static void openSystem(lv_event_t *) {
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Return to Launcher", returnToLauncherCb);
   addBtn(page, "Shutdown", shutdownCb);
-  addBack(page, settingsBackCb);
+  addBack(page, sysBackCb);
+}
+static void openSystem(lv_event_t *) {
+  s_setFocus = 2;  // "System" in the Settings menu
+  page = newListPage();
+  listItem(page, LV_SYMBOL_LIST, "Resources", openSysRes);
+  listItem(page, LV_SYMBOL_SETTINGS, "Controls", openSysCtl);
+  listItem(page, LV_SYMBOL_WARNING, "Maintenance", openSysMnt);
+  listBack(page, settingsBackCb);
+  focusIdx(s_sysFocus);
 }
 
 // Settings submenu — device-level config: networking, GPS/time, system.
