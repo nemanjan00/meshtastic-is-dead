@@ -604,6 +604,17 @@ static void listBack(lv_obj_t *list, lv_event_cb_t cb) {
 static lv_obj_t *s_modal = nullptr;
 static lv_group_t *s_modalGroup = nullptr;
 static lv_event_cb_t s_modalYes = nullptr;
+// The top-bar labels are bright on transparent bg and LIVE (status/batt/RF tick
+// every second) — under the modal's 70% scrim they bleed through and keep
+// repainting under the dialog. Hide them while a modal is up.
+static void topBarHidden(bool hide) {
+  lv_obj_t *tb[] = { titleLbl, statusLbl, battLbl, modLbl, gpsLbl, rfLbl };
+  for (lv_obj_t *o : tb) {
+    if (!o) continue;
+    if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
 static void modalClose() {
   if (!s_modal) return;
   if (s_encIndev) lv_indev_set_group(s_encIndev, group);  // restore the page's group
@@ -611,6 +622,7 @@ static void modalClose() {
   lv_obj_del(s_modal);
   s_modal = nullptr;
   if (s_modalGroup) { lv_group_del(s_modalGroup); s_modalGroup = nullptr; }
+  topBarHidden(false);
   // The overlay lived on lv_layer_top(); on the T-Pager (LVGL 8.4, partial draw
   // buffer, non-DMA flush) deleting it leaves stale pixels where it sat — force
   // a full repaint of the screen underneath (same trick as after raw drawing).
@@ -647,6 +659,7 @@ static void confirmModal(const char *msg, lv_event_cb_t onYes) {
   lv_obj_add_event_cb(s_modal, modalCancelCb, LV_EVENT_CLICKED, NULL);  // tap outside = cancel
   lv_obj_set_flex_flow(s_modal, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(s_modal, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  topBarHidden(true);  // keep the live title strip from bleeding through the scrim
 
   lv_obj_t *card = lv_obj_create(s_modal);
   lv_obj_set_width(card, lv_pct(88));
