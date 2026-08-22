@@ -2794,6 +2794,15 @@ void screenService() {
   if (backReq) {  // Backspace (deferred): mirror the current page's Back button
     backReq = false;
     if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
+    else if (chatLog && taChatText) {
+      // Chat page: if focus is IN the message history (scrolling bubbles),
+      // Backspace first pops focus back to the input field — only a second
+      // Backspace (from the top controls) leaves the chat.
+      lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
+      if (foc && lv_obj_get_parent(foc) == chatLog) lv_group_focus_obj(taChatText);
+      else if (s_backCb) s_backCb(nullptr);
+      else showMenu();
+    }
     else if (s_backCb) s_backCb(nullptr); else showMenu();
   }
   if (s_volTestUntil && millis() > s_volTestUntil) {  // end the volume test blip
