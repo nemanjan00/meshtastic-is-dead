@@ -2709,9 +2709,30 @@ static void pktBruteCb(lv_event_t *) {
     if (meshDataDecode(dec, elen, &d) && d.portnum > meshtastic_PortNum_UNKNOWN_APP &&
         d.portnum < 128) {  // standard apps live below 128 (private apps are 256+)
       s_pktBrute = k;
-      char t[40];
-      snprintf(t, sizeof(t), "1-byte key found: 0x%02X", k);
+      char b64[8];
+      b64encode(raw, 1, b64, sizeof(b64));  // base64, matching the key store / web UI
+      char t[48];
+      snprintf(t, sizeof(t), "1-byte key found: %s (added to keys)", b64);
       screenNotify(t, false);
+      // A found key is a kept key: add it to the store (NVS via CMD_SET_KEYS) so
+      // the keyring matches it everywhere from now on. Skip if already stored.
+      hackmesh_Keys ks;
+      keysGet(&ks);
+      bool have = false;
+      int nid = 1;
+      for (int i = 0; i < (int)ks.keys_count; i++) {
+        if (ks.keys[i].psk.size == 1 && ks.keys[i].psk.bytes[0] == k) have = true;
+        if ((int)ks.keys[i].id >= nid) nid = ks.keys[i].id + 1;
+      }
+      if (!have && ks.keys_count < 16) {  // hackmesh.Keys.keys max_count
+        hackmesh_Key &nk = ks.keys[ks.keys_count++];
+        nk = hackmesh_Key_init_zero;
+        nk.id = nid;
+        snprintf(nk.name, sizeof(nk.name), "1B %s", b64);
+        nk.psk.size = 1;
+        nk.psk.bytes[0] = k;
+        postCmd(CMD_SET_KEYS, hackmesh_Keys_fields, ks);  // persists on the loop task
+      }
       pktRefresh();  // in-place: now decodes with the found key
       return;
     }
@@ -2737,7 +2758,9 @@ static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
     size_t klen = meshExpandKey(raw, 1, key);
     meshCrypt(key, klen, id, from, b + 16, dec, elen);
     if (meshDataDecode(dec, elen, d) && d->portnum != meshtastic_PortNum_UNKNOWN_APP) {
-      snprintf(keyName, knCap, "1B 0x%02X", s_pktBrute);
+      char b64[8];
+      b64encode(raw, 1, b64, sizeof(b64));  // base64, matching the key store / web UI
+      snprintf(keyName, knCap, "1B %s", b64);
       return -3;
     }
   }
