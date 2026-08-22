@@ -706,7 +706,7 @@ static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
 static lv_obj_t *ddTkNode, *ddTkChan, *taTkChan, *taTkKey, *taTkInt, *taTkCount;
 static uint32_t s_tkTarget = 0;  // victim node num picked in the TR-crash page
-static lv_obj_t *taIdId, *taIdLong, *taIdShort;  // Identity page fields
+static lv_obj_t *taIdId, *taIdLong, *taIdShort, *ddIdChan;  // Identity page fields
 static lv_obj_t *ddChatChan, *taChatChan, *taChatKey, *taChatPort, *taChatText;
 
 // Minimal base64 decoder for PSK entry (matches the web's AQ== convention).
@@ -1250,12 +1250,26 @@ static void idSaveCb(lv_event_t *) {
 static void idNodeInfoCb(lv_event_t *) {
   hackmesh_Chat ch = hackmesh_Chat_init_zero;
   ch.action = 2;      // NODEINFO
-  ch.channel = 0x08;  // announce on the default LongFast channel
+  int sel = lv_dropdown_get_selected(ddIdChan);  // index into g_chans (loaded by openIdentity)
+  if (sel >= 0 && sel < (int)g_chans.channels_count) {
+    const hackmesh_Channel &c = g_chans.channels[sel];
+    ch.channel = c.hash;
+    for (int i = 0; i < (int)g_keys.keys_count; i++)
+      if (g_keys.keys[i].id == c.key_id) {  // announce must use the channel's PSK
+        memcpy(ch.key.bytes, g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size);
+        ch.key.size = g_keys.keys[i].psk.size;
+        break;
+      }
+  } else {
+    ch.channel = 0x08;  // no stored channels: fall back to default LongFast
+  }
   postCmd(CMD_CHAT, hackmesh_Chat_fields, ch);
 }
 static void openIdentity(lv_event_t *) {
   s_meshFocus = 3;  // our entry in the Meshtastic menu
   page = newPage();
+  channelsGet(&g_chans);
+  keysGet(&g_keys);
   hackmesh_Identity me;
   identityGet(&me);
   char idhex[12];
@@ -1264,7 +1278,15 @@ static void openIdentity(lv_event_t *) {
   taIdLong = txtField(page, "long name", me.long_name);
   taIdShort = txtField(page, "short name", me.short_name);
   addBtn(page, LV_SYMBOL_SAVE " Save identity", idSaveCb);
-  addBtn(page, LV_SYMBOL_UPLOAD " Send NodeInfo (LongFast)", idNodeInfoCb);
+  fieldLabel(page, "announce channel");
+  ddIdChan = lv_dropdown_create(page);
+  { String o;
+    for (int i = 0; i < (int)g_chans.channels_count; i++) { if (i) o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
+    if (!g_chans.channels_count) o = "LongFast (default)";
+    lv_dropdown_set_options(ddIdChan, o.c_str()); }  // defaults to the first stored channel
+  fullWidth(ddIdChan);
+  focusable(ddIdChan);
+  addBtn(page, LV_SYMBOL_UPLOAD " Send NodeInfo", idNodeInfoCb);
   addBack(page, meshBackCb);
   lv_group_focus_obj(taIdLong);
 }
