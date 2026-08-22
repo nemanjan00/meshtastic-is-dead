@@ -106,6 +106,7 @@ static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 // screenBegin() once LVGL is up.
 static lv_style_t s_rowStyle;        // unified flat "row" look for buttons + menu items
 static lv_style_t s_focusStyle;      // clickable widgets: bold green border + fill
+static lv_style_t s_focusShadowStyle;  // quick-menu switches: green drop shadow
 static lv_style_t s_focusTextStyle;  // read-only rows: just green text (a scroll cursor)
 static void focusable(lv_obj_t *o) {
   lv_group_add_obj( group, o);  // spacing keeps the bulk sed off this one line
@@ -958,6 +959,8 @@ static lv_obj_t *quickSwitch(lv_obj_t *card, const char *label, bool on, lv_even
   lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_remove_style(sw, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
   lv_obj_add_style(sw, &s_focusStyle, LV_STATE_FOCUSED);
+  lv_obj_remove_style(sw, &s_focusShadowStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(sw, &s_focusShadowStyle, LV_STATE_FOCUSED);  // focused = green glow
   lv_group_add_obj(s_modalGroup, sw);
   return sw;
 }
@@ -2413,6 +2416,14 @@ void screenBegin() {
   lv_style_set_bg_color(&s_focusStyle, lv_color_hex(0x1e3a24));
   lv_style_set_bg_opa(&s_focusStyle, LV_OPA_COVER);
   lv_style_set_outline_width(&s_focusStyle, 0);  // kill the theme's default focus outline
+  // Quick-menu switches: the border+fill focus cue is invisible on a switch's
+  // small track — give them a green drop shadow instead. (Shadows draw OUTSIDE
+  // the widget, so this is only for spaced-out rows like the quick menu, not
+  // the tightly stacked list rows.)
+  lv_style_init(&s_focusShadowStyle);
+  lv_style_set_shadow_width(&s_focusShadowStyle, 16);
+  lv_style_set_shadow_color(&s_focusShadowStyle, lv_color_hex(0x50fa7b));
+  lv_style_set_shadow_opa(&s_focusShadowStyle, LV_OPA_60);
   // Read-only rows: a subtle green-text cursor (no border/fill — not a button).
   lv_style_init(&s_focusTextStyle);
   lv_style_set_text_color(&s_focusTextStyle, lv_color_hex(0x50fa7b));
