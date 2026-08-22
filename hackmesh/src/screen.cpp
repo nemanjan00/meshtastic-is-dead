@@ -83,6 +83,7 @@ static lv_obj_t *trkillStartBtn = nullptr, *trkillStopBtn = nullptr;
 static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
 static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
 static uint32_t s_chatSeqToasted = 0;    // last seq toasted (off-page notifications)
+static uint32_t s_msgBeepUntil = 0;      // message-beep stop deadline
 static lv_obj_t *s_volLbl = nullptr, *s_brightLbl = nullptr;  // System sliders' readouts
 static uint32_t s_volTestUntil = 0;      // volume-test blip auto-silence deadline
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
@@ -3426,8 +3427,14 @@ void screenService() {
         if (!nodeDbName(from, who, sizeof(who))) snprintf(who, sizeof(who), "!%08x", (unsigned)from);
         snprintf(t, sizeof(t), "%s: %s", who, txt);
         screenNotify(t, false);
+        audioPulse(988, 90, 110);  // two-blip message beep (mute switch applies)
+        s_msgBeepUntil = now + 420;
       }
     }
+  }
+  if (s_msgBeepUntil && now > s_msgBeepUntil) {  // end the message beep
+    s_msgBeepUntil = 0;
+    audioStop();
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
     int n = WiFi.scanComplete();
