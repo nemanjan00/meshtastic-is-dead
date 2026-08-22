@@ -904,19 +904,70 @@ static void openNetworking(lv_event_t *) {
 }
 // Quick toggles — opened by the USR1 button (GPIO0 on the T-Pager). Fast access
 // to enable/disable BINGO + WiFi without diving through menus.
+// A label + switch row inside the quick-menu overlay card. The switch joins the
+// modal-only group (NOT the page group), like modalBtn().
+static lv_obj_t *quickSwitch(lv_obj_t *card, const char *label, bool on, lv_event_cb_t cb) {
+  lv_obj_t *row = lv_obj_create(card);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_height(row, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *l = lv_label_create(row);
+  lv_label_set_text(l, label);
+  lv_obj_set_style_text_color(l, lv_color_hex(0xf8f8f2), 0);
+  lv_obj_t *sw = lv_switch_create(row);
+  if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_remove_style(sw, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
+  lv_obj_add_style(sw, &s_focusStyle, LV_STATE_FOCUSED);
+  lv_group_add_obj(s_modalGroup, sw);
+  return sw;
+}
+// Quick menu — a top-layer OVERLAY (not a page), so it never tears down / stops
+// what's running underneath (e.g. an active DF sweep keeps going and you return
+// to it). Long-press again / tap outside / Backspace closes it.
 static void openQuick(lv_event_t *) {
-  page = newPage();
-  fieldLabel(page, "quick toggles");
-  switchRow(page, "BINGO proximity alert", s_bingoOn, [](lv_event_t *e) {
+  if (s_modal) { modalClose(); return; }  // toggle: a second long-press closes it
+  s_modal = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(s_modal);
+  lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(s_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(s_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(s_modal, modalCancelCb, LV_EVENT_CLICKED, NULL);  // tap outside = close
+  lv_obj_set_flex_flow(s_modal, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s_modal, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  lv_obj_t *card = lv_obj_create(s_modal);
+  lv_obj_set_width(card, lv_pct(90));
+  lv_obj_set_height(card, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(card, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(0xbd93f9), 0);
+  lv_obj_set_style_border_width(card, 2, 0);
+  lv_obj_set_style_radius(card, 10, 0);
+  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(card, 10, 0);
+  lv_obj_set_style_pad_row(card, 8, 0);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *ttl = lv_label_create(card);
+  lv_label_set_text(ttl, "Quick toggles");
+  lv_obj_set_style_text_color(ttl, lv_color_hex(0xbd93f9), 0);
+
+  s_modalGroup = lv_group_create();
+  lv_obj_t *first = quickSwitch(card, "BINGO", s_bingoOn, [](lv_event_t *e) {
     s_bingoOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
   });
-  switchRow(page, "WiFi radio", s_wifiOn, [](lv_event_t *e) {
+  quickSwitch(card, "WiFi", s_wifiOn, [](lv_event_t *e) {
     s_wifiOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     wifiPost(s_wifiOn);
   });
-  addBack(page, onBack);
-  focusIdx(0);
+  modalBtn(card, LV_SYMBOL_CLOSE " Close", modalCancelCb);
+  if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
+  if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
+  lv_group_focus_obj(first);
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
   fieldLabel(parent, label);
@@ -2491,7 +2542,7 @@ void screenService() {
   {  // USR1 button (GPIO0, active-low): a press opens the quick-toggle menu
     static bool usrPrev = true;
     bool usr = digitalRead(USR_BTN);
-    if (usrPrev && !usr && !s_modal && !bingoOverlay) openQuick(nullptr);
+    if (usrPrev && !usr && !bingoOverlay) openQuick(nullptr);  // openQuick toggles
     usrPrev = usr;
   }
 #endif
@@ -2505,7 +2556,7 @@ void screenService() {
       if (!pressStart) pressStart = millis();
       else if (!fired && millis() - pressStart > 700) {
         fired = true;
-        if (!s_modal && !bingoOverlay) openQuick(nullptr);
+        if (!bingoOverlay) openQuick(nullptr);  // openQuick toggles (opens/closes)
       }
     } else { pressStart = 0; fired = false; }
   }
