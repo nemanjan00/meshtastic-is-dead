@@ -1027,6 +1027,48 @@ static void openNetworking(lv_event_t *) {
   listBack(page, settingsBackCb);
   focusIdx(s_netFocus);
 }
+// ---- lock screen (quick menu) ---------------------------------------------------
+// A fullscreen black overlay that swallows ALL input (indevs captured into an
+// empty group, overlay absorbs taps) while everything underneath keeps running
+// (radio RX, relay, web). Unlock: hold the wheel/trackball button (or USR1) for
+// ~1.2 s. Toasts are suppressed while locked (privacy).
+static bool s_locked = false;
+static lv_obj_t *s_lock = nullptr;
+static lv_group_t *s_lockGroup = nullptr;
+static uint32_t s_lockPressStart = 0;
+static void unlockNow();
+static void lockNow() {
+  s_locked = true;
+  s_lockPressStart = 0;
+  s_lock = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(s_lock);
+  lv_obj_set_size(s_lock, LV_PCT(100), LV_PCT(100));  // covers the app bar too
+  lv_obj_set_style_bg_color(s_lock, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(s_lock, LV_OPA_COVER, 0);
+  lv_obj_add_flag(s_lock, LV_OBJ_FLAG_CLICKABLE);  // swallow touch
+  lv_obj_t *l = lv_label_create(s_lock);
+  lv_label_set_text(l, "\U0001F512  hackmesh\n\nhold the wheel button to unlock");
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(l, lv_pct(80));
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(0x6272a4), 0);
+  lv_obj_center(l);
+  s_lockGroup = lv_group_create();  // empty: swallows encoder + keyboard
+  if (s_encIndev) lv_indev_set_group(s_encIndev, s_lockGroup);
+  if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_lockGroup);
+}
+static void unlockNow() {
+  s_locked = false;
+  if (s_encIndev) lv_indev_set_group(s_encIndev, group);
+  if (s_kbIndev) lv_indev_set_group(s_kbIndev, group);
+  lv_obj_del_async(s_lock);
+  s_lock = nullptr;
+  if (s_lockGroup) { lv_group_del(s_lockGroup); s_lockGroup = nullptr; }
+  lv_obj_invalidate(lv_scr_act());  // layer_top delete: full repaint (as modalClose)
+  screenNotify("unlocked", false);
+}
+static void lockCb(lv_event_t *) { modalClose(); lockNow(); }  // quick-menu button
+
 // Quick toggles - opened by the USR1 button (GPIO0 on the T-Pager). Fast access
 // to enable/disable BINGO + WiFi without diving through menus.
 // A label + switch row inside the quick-menu overlay card. The switch joins the
@@ -1098,6 +1140,7 @@ static void openQuick(lv_event_t *) {
     s_wifiOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     wifiPost(s_wifiOn);
   });
+  modalBtn(card, "\U0001F512 Lock screen", lockCb);
   modalBtn(card, LV_SYMBOL_CLOSE " Close", modalCancelCb);
   if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
@@ -3133,6 +3176,7 @@ static void toastDismiss() {
 static void toastClickCb(lv_event_t *) { toastDismiss(); }  // tap = dismiss
 void screenNotify(const char *text, bool warn) {
   if (!titleLbl) return;  // screen not up yet (boot logs precede screenBegin)
+  if (s_locked) return;   // locked: no message content on the lock screen
   if (s_toast) { lv_obj_del_async(s_toast); s_toast = nullptr; }
   s_toast = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_toast);
@@ -3207,6 +3251,8 @@ void screenService() {
 
   if (backReq) {  // Backspace (deferred): mirror the current page's Back button
     backReq = false;
+    if (s_locked) { backReq = false; }  // locked: no navigation
+    else
     if (s_toast) toastDismiss();  // a toast is up -> Backspace dismisses it first
     else if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
     else if (chatLog && taChatText) {
@@ -3224,6 +3270,16 @@ void screenService() {
     s_volTestUntil = 0;
     audioTone(0);
   }
+  if (s_locked) {  // locked: the input buttons are the unlock gesture
+    bool down = digitalRead(ROTARY_PRESS) == LOW;
+#ifdef USR_BTN
+    if (digitalRead(USR_BTN) == LOW) down = true;
+#endif
+    if (down) {
+      if (!s_lockPressStart) s_lockPressStart = now;
+      if (now - s_lockPressStart > 1200) unlockNow();
+    } else s_lockPressStart = 0;
+  } else {
 #if defined(USR_BTN)
   {  // USR1 button (GPIO0, active-low): a press opens the quick-toggle menu
     static bool usrPrev = true;
@@ -3245,6 +3301,7 @@ void screenService() {
         if (!bingoOverlay) openQuick(nullptr);  // openQuick toggles (opens/closes)
       }
     } else { pressStart = 0; fired = false; }
+  }
   }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
