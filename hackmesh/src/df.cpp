@@ -36,10 +36,13 @@ static uint32_t rd32(const uint8_t *p) {
 
 static void onFrame(const Frame &f) {
   if (f.kind != Frame::RF || f.dir != Frame::RX || !f.payload || f.len < 16) return;
-  if (s_active && rd32(f.payload + 4) == s_target) {  // heard from the target
-    s_rssi = f.rssi;
-    s_seen = millis();
-  }
+  if (!s_active || rd32(f.payload + 4) != s_target) return;  // not the target
+  // Only DIRECT frames (hop_limit == hop_start, 0 hops taken): a relayed copy
+  // measures the RELAY's signal, not the target's - it would poison the RSSI.
+  uint8_t fl = f.payload[12];
+  if ((fl & 0x07) != ((fl >> 5) & 0x07)) return;
+  s_rssi = f.rssi;
+  s_seen = millis();
 }
 
 void dfBegin(PacketBus &bus) {
