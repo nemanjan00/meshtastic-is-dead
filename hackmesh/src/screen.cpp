@@ -1479,7 +1479,7 @@ static const char *chatChannelName() {
   return "custom";
 }
 static void openChat(lv_event_t *) {
-  s_utilsFocus = 4;  // "Chat" in Utils
+  s_utilsFocus = 3;  // "Chat" in Utils
   page = newPage();
   lv_obj_set_style_pad_all(page, 4, 0);  // trim the wide default page margin...
   lv_obj_set_style_pad_row(page, 3, 0);  // ...and tighten the gap between bars/log
@@ -1869,7 +1869,7 @@ static void openSdFormatConfirm(lv_event_t *) {
   focusIdx(1);  // default to Cancel — Format is the deliberate choice
 }
 static void openSdCap(lv_event_t *) {
-  s_utilsFocus = 2;  // "SD Capture" in the Utils submenu
+  s_setFocus = 3;  // "SD Capture" in the Settings submenu
   page = newPage();
   char l[48];
   if (!sdcapPresent()) {
@@ -1891,11 +1891,11 @@ static void openSdCap(lv_event_t *) {
     addBtn(page, "Replay last (TX)", [](lv_event_t *) { sdcapReplayLast(); });
   }
   addBtn(page, "Format card", openSdFormatConfirm);  // works even if unmounted
-  addBack(page, utilsBackCb);
+  addBack(page, settingsBackCb);
   focusIdx(0);
 }
 static void openRelay(lv_event_t *) {
-  s_utilsFocus = 3;  // "Relay" in the Utils submenu
+  s_utilsFocus = 2;  // "Relay" in the Utils submenu
   page = newPage();
   char l[48];
   snprintf(l, sizeof(l), "relay: %s", relayActive() ? "ON" : "off");
@@ -1916,7 +1916,6 @@ static void openUtils(lv_event_t *) {
   page = newListPage();
   listItem(page, LV_SYMBOL_GPS, "Direction Find", openDF);
   listItem(page, LV_SYMBOL_BELL, "BINGO", openBingo);
-  listItem(page, LV_SYMBOL_SD_CARD, "SD Capture", openSdCap);
   listItem(page, LV_SYMBOL_REFRESH, "Relay", openRelay);
   listItem(page, LV_SYMBOL_ENVELOPE, "Chat", openChat);
   listBack(page, onBack);
@@ -2203,6 +2202,7 @@ static void openSettings(lv_event_t *) {
   listItem(page, LV_SYMBOL_WIFI, "Networking", openNetworking);
   listItem(page, LV_SYMBOL_GPS, "GPS/Time", openTime);
   listItem(page, LV_SYMBOL_SETTINGS, "System", openSystem);
+  listItem(page, LV_SYMBOL_SD_CARD, "SD Capture", openSdCap);
   listBack(page, onBack);
   focusIdx(s_setFocus);
 }
