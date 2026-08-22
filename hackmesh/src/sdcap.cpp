@@ -92,16 +92,31 @@ bool sdcapReplaying() { return s_replaying; }
 uint32_t sdcapCount() { return s_count; }
 const char *sdcapLastFile() { return s_lastName; }
 
-const char *sdcapStartCapture() {
+const char *sdcapStartCapture(const char *name) {
   if (!s_present || s_capturing || s_replaying) return nullptr;
-  char name[32];
-  for (;;) {
-    snprintf(name, sizeof(name), "/cap-%04u.hmc", (unsigned)s_seq++);  // root-relative (SD prepends /sd)
-    if (!SD.exists(name)) break;
-    if (s_seq > 9999) return nullptr;
+  char fname[32];
+  if (name && name[0]) {  // named flow: /cap-<name>.hmc (sanitized, deduped)
+    char clean[17];
+    size_t c = 0;
+    for (const char *p = name; *p && c < sizeof(clean) - 1; p++) {
+      char ch = *p;
+      if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_') clean[c++] = ch;
+      else if (ch >= 'A' && ch <= 'Z') clean[c++] = ch + 32;
+      else if (ch == ' ') clean[c++] = '-';
+    }
+    clean[c] = 0;
+    if (!c) return nullptr;
+    snprintf(fname, sizeof(fname), "/cap-%s.hmc", clean);
+    if (SD.exists(fname)) return nullptr;  // name taken - pick another
+  } else {
+    for (;;) {
+      snprintf(fname, sizeof(fname), "/cap-%04u.hmc", (unsigned)s_seq++);  // root-relative (SD prepends /sd)
+      if (!SD.exists(fname)) break;
+      if (s_seq > 9999) return nullptr;
+    }
   }
   xSemaphoreTake(spiLock(), portMAX_DELAY);
-  s_wfile = SD.open(name, FILE_WRITE);
+  s_wfile = SD.open(fname, FILE_WRITE);
   bool ok = (bool)s_wfile;
   if (ok) {
     const uint8_t magic[4] = {'H', 'M', 'C', '1'};
@@ -109,13 +124,13 @@ const char *sdcapStartCapture() {
   }
   xSemaphoreGive(spiLock());
   if (!ok) {
-    logf("sd: open %s failed", name);
+    logf("sd: open %s failed", fname);
     return nullptr;
   }
-  strlcpy(s_lastName, name, sizeof(s_lastName));
+  strlcpy(s_lastName, fname, sizeof(s_lastName));
   s_count = 0;
   s_capturing = true;
-  logf("sd: capturing -> %s", name);
+  logf("sd: capturing -> %s", fname);
   return s_lastName;
 }
 
@@ -163,8 +178,9 @@ bool sdcapFormat() {
   return ok;
 }
 
-bool sdcapReplayLast() {
-  if (!s_present || s_replaying || s_capturing || !s_lastName[0]) return false;
+bool sdcapReplay(const char *name) {
+  if (!s_present || s_replaying || s_capturing || !name[0]) return false;
+  strlcpy(s_lastName, name, sizeof(s_lastName));
   xSemaphoreTake(spiLock(), portMAX_DELAY);
   s_rfile = SD.open(s_lastName, FILE_READ);
   bool ok = (bool)s_rfile;
@@ -178,6 +194,45 @@ bool sdcapReplayLast() {
   s_lastReplay = 0;
   logf("sd: replaying %s", s_lastName);
   return true;
+}
+
+bool sdcapReplayLast() { return sdcapReplay(s_lastName); }
+
+// Enumerate previous captures (cap-*.hmc), newest first by name. Runs on the UI
+// task; SD shares FSPI -> under spiLock.
+int sdcapList(char (*out)[32], int max) {
+  if (!s_present || !out || max <= 0) return 0;
+  int n = 0;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File root = SD.open("/");
+  if (root) {
+    for (File f = root.openNextFile(); f && n < max; f = root.openNextFile()) {
+      const char *nm = f.name();  // may be bare or /sd-prefixed depending on core
+      const char *base = strrchr(nm, '/');
+      base = base ? base + 1 : nm;
+      size_t bl = strlen(base);
+      if (bl > 4 && strncmp(base, "cap-", 4) == 0 && strcmp(base + bl - 4, ".hmc") == 0) {
+        snprintf(out[n], 32, "/%s", base);
+        n++;
+      }
+      f.close();
+    }
+    root.close();
+  }
+  xSemaphoreGive(spiLock());
+  // newest-first: names are cap-NNNN (zero-padded) or cap-<name>, so a plain
+  // descending strcmp orders the numbered ones correctly and names float on top.
+  for (int i = 1; i < n; i++) {  // insertion sort, tiny n
+    char tmp[32];
+    strlcpy(tmp, out[i], sizeof(tmp));
+    int j = i;
+    while (j > 0 && strcmp(out[j - 1], tmp) < 0) {
+      strlcpy(out[j], out[j - 1], 32);
+      j--;
+    }
+    strlcpy(out[j], tmp, 32);
+  }
+  return n;
 }
 
 void sdcapTick() {
@@ -224,9 +279,11 @@ bool sdcapCapturing() { return false; }
 bool sdcapReplaying() { return false; }
 uint32_t sdcapCount() { return 0; }
 const char *sdcapLastFile() { return ""; }
-const char *sdcapStartCapture() { return nullptr; }
+const char *sdcapStartCapture(const char *) { return nullptr; }
 void sdcapStopCapture() {}
 bool sdcapReplayLast() { return false; }
+bool sdcapReplay(const char *) { return false; }
+int sdcapList(char (*)[32], int) { return 0; }
 bool sdcapFormat() { return false; }
 void sdcapTick() {}
 #endif  // SD_CS

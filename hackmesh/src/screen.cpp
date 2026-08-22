@@ -2049,6 +2049,22 @@ static void openSdFormatConfirm(lv_event_t *) {
   addBack(page, [](lv_event_t *) { openSdCap(nullptr); });
   focusIdx(1);  // default to Cancel - Format is the deliberate choice
 }
+static lv_obj_t *taCapName = nullptr;  // capture name field ("" -> auto cap-NNNN)
+// Tap a previous capture -> replay it on-air (re-TX).
+static void capReplayCb(lv_event_t *e) {
+  const char *name = (const char *)lv_obj_get_user_data(lv_event_get_current_target(e));
+  if (name) sdcapReplay(name);
+  openSdCap(nullptr);  // rebuild to show the replaying state
+}
+static void capStartCb(lv_event_t *) {
+  if (sdcapCapturing()) sdcapStopCapture();
+  else {
+    const char *nm = taCapName ? lv_textarea_get_text(taCapName) : "";
+    const char *started = sdcapStartCapture(nm);
+    if (!started && nm[0]) screenNotify("name taken / bad name - not started", true);
+  }
+  openSdCap(nullptr);  // rebuild to reflect the new state
+}
 static void openSdCap(lv_event_t *) {
   s_setFocus = 3;  // "microSD" in the Settings submenu
   page = newPage("microSD");
@@ -2064,12 +2080,19 @@ static void openSdCap(lv_event_t *) {
       infoRow(page, l);
     }
     if (sdcapReplaying()) infoRow(page, "replaying...");
-    addBtn(page, sdcapCapturing() ? "Stop capture" : "Start capture", [](lv_event_t *) {
-      if (sdcapCapturing()) sdcapStopCapture();
-      else sdcapStartCapture();
-      openSdCap(nullptr);  // rebuild to reflect the new state
-    });
-    addBtn(page, "Replay last (TX)", [](lv_event_t *) { sdcapReplayLast(); });
+    // Named flows: blank = auto cap-NNNN; a name makes /cap-<name>.hmc.
+    taCapName = txtField(page, "capture name (blank = auto)", "");
+    addBtn(page, sdcapCapturing() ? "Stop capture" : "Start capture", capStartCb);
+    // Previous captures on the card, newest first; tap = replay.
+    static char names[12][32];  // static: rows reference them via user_data
+    int nf = sdcapList(names, 12);
+    if (nf) {
+      fieldLabel(page, "previous captures (tap = replay)");
+      for (int i = 0; i < nf; i++) {
+        lv_obj_t *b = addBtn(page, names[i] + 1, capReplayCb);  // strip leading /
+        lv_obj_set_user_data(b, (void *)names[i]);
+      }
+    }
   }
   addBtn(page, "Format card", openSdFormatConfirm);  // works even if unmounted
   addBack(page, settingsBackCb);
