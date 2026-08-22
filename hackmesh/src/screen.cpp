@@ -740,6 +740,7 @@ static lv_obj_t *kvTable(lv_obj_t *parent, int rows) {
   lv_obj_set_width(t, LV_PCT(100));
   lv_obj_set_style_pad_ver(t, 1, LV_PART_ITEMS);
   lv_obj_set_style_pad_hor(t, 2, LV_PART_ITEMS);
+  focusStop(t);  // tables are read-only but must be scrollable-to (wheel focus)
   return t;
 }
 static void kvRow(lv_obj_t *t, int r, const char *f, const char *v) {
