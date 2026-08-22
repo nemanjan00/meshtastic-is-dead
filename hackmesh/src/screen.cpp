@@ -264,7 +264,9 @@ static void brightnessLoad() {
     s_brightness = p.getUChar("bl", 200);
     s_bingoOn = p.getBool("bingo", false);
     s_bingoThresh = p.getInt("bingoT", -50);
+    bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
+    relaySetActive(rel);  // apply after end() — relay.cpp owns the state
   }
 }
 static void brightnessSave() {
@@ -274,6 +276,10 @@ static void brightnessSave() {
 static void bingoSave() {
   Preferences p;
   if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.end(); }
+}
+static void relaySave() {  // persist the relay on/off choice (survives reboot)
+  Preferences p;
+  if (p.begin("hm-scr", false)) { p.putBool("relay", relayActive()); p.end(); }
 }
 static void toggleBacklight() {
   s_brightness = s_brightness >= 200 ? 60 : (s_brightness >= 60 ? 0 : 200);  // bright->dim->off->
@@ -989,6 +995,10 @@ static void openQuick(lv_event_t *) {
   lv_obj_t *first = quickSwitch(card, "BINGO", s_bingoOn, [](lv_event_t *e) {
     s_bingoOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
+  });
+  quickSwitch(card, "Relay", relayActive(), [](lv_event_t *e) {
+    relaySetActive(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    relaySave();
   });
   quickSwitch(card, "WiFi", s_wifiOn, [](lv_event_t *e) {
     s_wifiOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
@@ -1908,6 +1918,7 @@ static void openRelay(lv_event_t *) {
   infoRow(page, l);
   addBtn(page, relayActive() ? "Stop relaying" : "Start relaying", [](lv_event_t *) {
     relaySetActive(!relayActive());
+    relaySave();       // persists — the relay is a background service now
     openRelay(nullptr);  // rebuild to reflect the new state
   });
   addBack(page, utilsBackCb);
