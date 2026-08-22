@@ -462,9 +462,10 @@ static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
 
 // ---- commands: the SAME CmdTypes the web/serial front-ends post -------------
 // The C-side analog of client.js build.*: encode a message and post its CmdType.
+// 300 B buffer: a full-size Frame (256 B payload + overhead) must fit.
 template <typename T>
 static void postCmd(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
-  uint8_t b[160];
+  uint8_t b[300];
   pb_ostream_t os = pb_ostream_from_buffer(b, sizeof(b));
   if (pb_encode(&os, fields, &msg)) controlPostBody(type, b, os.bytes_written);
 }
@@ -1393,11 +1394,7 @@ static void openIdentity(lv_event_t *) {
 // Send/receive normal text-protocol messages as OUR node. The portnum is
 // configurable (default 1 = TEXT_MESSAGE_APP). Incoming messages on the tuned
 // channel appear in the log below (rebuilt on change in screenService).
-static void postChat(const hackmesh_Chat &ch) {  // text can be 200B: bigger than postCmd's 160B buf
-  uint8_t buf[300];
-  pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
-  if (pb_encode(&os, hackmesh_Chat_fields, &ch)) controlPostBody(CMD_CHAT, buf, os.bytes_written);
-}
+static void postChat(const hackmesh_Chat &ch) { postCmd(CMD_CHAT, hackmesh_Chat_fields, ch); }
 // Chat session config held in statics so it survives page navigation — the
 // conversation screen and its Options screen are separate pages.
 static uint8_t s_chatChan = 0x08;
@@ -2670,11 +2667,9 @@ static void pktBackCb(lv_event_t *) { s_pktBrute = 0; openPkts(nullptr); }  // d
 
 static void pktTxCb(lv_event_t *) {  // replay the snapshot verbatim on-air
   if (!s_pktWork.pi.len) return;
-  hackmesh_Frame fr = hackmesh_Frame_init_zero;
-  fr.direction = hackmesh_Direction_DIRECTION_TX;
-  fr.payload.size = s_pktWork.pi.len;
-  memcpy(fr.payload.bytes, s_pktWork.pi.bytes, s_pktWork.pi.len);
-  postCmd(CMD_TX_FRAME, hackmesh_Frame_fields, fr);  // loop task publishes -> radio
+  // CMD_TX_FRAME's body IS the raw frame (same convention as /api/tx) — NOT an
+  // encoded Frame protobuf (that put the wrapper bytes on-air: wrong header).
+  controlPostBody(CMD_TX_FRAME, s_pktWork.pi.bytes, s_pktWork.pi.len);
   screenNotify("packet queued for TX", false);
 }
 static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
