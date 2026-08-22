@@ -20,6 +20,10 @@ void sdcapStopCapture();
 bool sdcapReplayLast();            // replay the last captured file (re-TX on-air)
 bool sdcapReplay(const char *name);  // replay a chosen previous capture
 int sdcapList(char (*out)[32], int max);  // previous captures (cap-*.hmc), newest-first
+// Dump memory-resident frames (e.g. the packet-history ring) to a fresh
+// auto-named HMC1 file - same format as a live capture, so it's replayable.
+struct SdCapRec { uint32_t ts; uint8_t dir; int16_t rssi; float snr; const uint8_t *payload; uint16_t len; };
+bool sdcapSaveRecords(const SdCapRec *recs, int count);
 bool sdcapFormat();                // user-initiated FAT32 format (only if no valid FAT; never wipes a working card)
 void sdcapTick();                  // paces replay; call from loop()
 

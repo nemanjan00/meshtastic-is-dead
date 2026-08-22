@@ -198,6 +198,38 @@ bool sdcapReplay(const char *name) {
 
 bool sdcapReplayLast() { return sdcapReplay(s_lastName); }
 
+// One-shot dump of memory-resident frames (the packet-history ring) into a
+// fresh HMC1 file - same record format as a live capture, so the file is
+// replayable. Auto-named like captures. (freq/lat/lon unknown for ring entries.)
+bool sdcapSaveRecords(const SdCapRec *recs, int count) {
+  if (!s_present || s_capturing || s_replaying || !recs || count <= 0) return false;
+  char name[32];
+  for (;;) {
+    snprintf(name, sizeof(name), "/cap-%04u.hmc", (unsigned)s_seq++);
+    if (!SD.exists(name)) break;
+    if (s_seq > 9999) return false;
+  }
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(name, FILE_WRITE);
+  bool ok = (bool)f;
+  if (ok) {
+    const uint8_t magic[4] = {'H', 'M', 'C', '1'};
+    f.write(magic, 4);
+    for (int i = 0; i < count && ok; i++) {
+      CapRec r{recs[i].ts, recs[i].dir, recs[i].rssi, recs[i].snr, 0, 0, 0, recs[i].len};
+      ok = f.write((const uint8_t *)&r, sizeof(r)) == (int)sizeof(r) &&
+           f.write(recs[i].payload, recs[i].len) == (int)recs[i].len;
+    }
+    f.close();
+  }
+  xSemaphoreGive(spiLock());
+  if (ok) {
+    strlcpy(s_lastName, name, sizeof(s_lastName));
+    logf("sd: saved %d frames -> %s", count, name);
+  }
+  return ok;
+}
+
 // Enumerate previous captures (cap-*.hmc), newest first by name. Runs on the UI
 // task; SD shares FSPI -> under spiLock.
 int sdcapList(char (*out)[32], int max) {
@@ -284,6 +316,7 @@ void sdcapStopCapture() {}
 bool sdcapReplayLast() { return false; }
 bool sdcapReplay(const char *) { return false; }
 int sdcapList(char (*)[32], int) { return 0; }
+bool sdcapSaveRecords(const SdCapRec *, int) { return false; }
 bool sdcapFormat() { return false; }
 void sdcapTick() {}
 #endif  // SD_CS

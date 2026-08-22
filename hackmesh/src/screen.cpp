@@ -3098,9 +3098,27 @@ static void pktInspectCb(lv_event_t *e) {
   int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
   if (idx >= 0 && idx < PKT_RING) openPacket(&s_pkts[idx]);  // an armed brute key stays a session candidate
 }
+// Dump the whole packet-history ring to an SD flow file (HMC1 - replayable
+// from the microSD page). Oldest-first in the file.
+static void pktSaveAllCb(lv_event_t *) {
+  if (!sdcapPresent()) { screenNotify("no SD card", true); return; }
+  if (!s_pktCount) { screenNotify("no packets to save", true); return; }
+  SdCapRec recs[PKT_RING];
+  int n = 0;
+  for (int i = s_pktCount - 1; i >= 0; i--) {
+    PktEntry &e = s_pkts[(s_pktHead - 1 - i + 2 * PKT_RING) % PKT_RING];
+    recs[n++] = { e.ms, e.dir, (int16_t)e.pi.rssi, e.pi.snr, e.pi.bytes, e.pi.len };
+  }
+  if (sdcapSaveRecords(recs, n)) {
+    char t[64];
+    snprintf(t, sizeof(t), "saved %d frames -> %s", n, sdcapLastFile());
+    screenNotify(t, false);
+  } else screenNotify("save failed", true);
+}
 static void openPkts(lv_event_t *) {
   s_rootFocus = 2;  // "Packets" in the root menu
   page = newPage("Packets");
+  addBtn(page, LV_SYMBOL_SD_CARD " Save all to SD", pktSaveAllCb);
   s_pktsActive = true;  // set AFTER newPage (killPage clears it)
   if (!s_pktCount) infoRow(page, "(no packets heard yet)");
   for (int i = 0; i < s_pktCount; i++) {  // newest first
