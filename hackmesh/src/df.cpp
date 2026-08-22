@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <string.h>
 
+#include "channels.h"
 #include "meshpkt.h"
 
 namespace hm {
@@ -83,6 +84,24 @@ static void txTraceroute() {
   o.to = target;
   o.from = from;
   o.channel = chan;
+  // Probe with the channel's OWN PSK (store lookup by hash) — a non-default
+  // channel's nodes can't read a default-key probe, so DF went deaf there.
+  { hackmesh_Channels chans;
+    channelsGet(&chans);
+    hackmesh_Keys keys;
+    keysGet(&keys);
+    static uint8_t kbuf[32];
+    for (int i = 0; i < (int)chans.channels_count; i++)
+      if (chans.channels[i].hash == chan)
+        for (int j = 0; j < (int)keys.keys_count; j++)
+          if (keys.keys[j].id == chans.channels[i].key_id && keys.keys[j].psk.size) {
+            size_t kl = keys.keys[j].psk.size > sizeof(kbuf) ? sizeof(kbuf) : keys.keys[j].psk.size;
+            memcpy(kbuf, keys.keys[j].psk.bytes, kl);
+            o.key = kbuf;
+            o.keyLen = kl;
+            break;
+          }
+  }
   o.portnum = 70;         // TRACEROUTE_APP
   o.wantResponse = true;
   o.dest = target;
