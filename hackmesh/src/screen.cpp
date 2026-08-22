@@ -809,7 +809,7 @@ static void applyRadioCb(lv_event_t *) {
   showMenu();
 }
 static void openRadio(lv_event_t *) {
-  s_rootFocus = 3;  // "Radio" in the root menu
+  s_meshFocus = 0;  // "Radio" in the Meshtastic settings menu
   page = newPage();
   fieldLabel(page, "region");
   ddRegion = lv_dropdown_create(page);
@@ -833,7 +833,7 @@ static void openRadio(lv_event_t *) {
   fullWidth(ddRadio);
   focusable(ddRadio);
   addBtn(page, "Apply", applyRadioCb);
-  addBack(page, onBack);
+  addBack(page, meshBackCb);
   lv_group_focus_obj(ddRegion);
 }
 static void applyWifiCb(lv_event_t *) {
@@ -919,7 +919,7 @@ static bool s_wifiOn = true;  // UI intent for the WiFi radio (default on, match
 static void wifiPost(bool on) { uint8_t b = on ? 1 : 0; controlPostBody(CMD_WIFI_ENABLE, &b, 1); }
 static void netWifiToggleCb(lv_event_t *) { s_wifiOn = !s_wifiOn; wifiPost(s_wifiOn); openNetworking(nullptr); }
 static void openNetworking(lv_event_t *) {
-  s_rootFocus = 4;  // "Networking" in the root menu
+  s_rootFocus = 3;  // "Networking" in the root menu
   page = newListPage();
   listItem(page, s_wifiOn ? LV_SYMBOL_WIFI : LV_SYMBOL_CLOSE, s_wifiOn ? "WiFi: ON" : "WiFi: OFF", netWifiToggleCb);
   listItem(page, LV_SYMBOL_WIFI, "Network status", openNetStatus);
@@ -1285,7 +1285,7 @@ static void idNodeInfoCb(lv_event_t *) {
   postCmd(CMD_CHAT, hackmesh_Chat_fields, ch);
 }
 static void openIdentity(lv_event_t *) {
-  s_meshFocus = 3;  // our entry in the Meshtastic menu
+  s_meshFocus = 4;  // our entry in the Meshtastic settings menu
   page = newPage();
   channelsGet(&g_chans);
   keysGet(&g_keys);
@@ -1588,7 +1588,7 @@ static void keyRowCb(lv_event_t *e) {
 }
 static void addKeyCb(lv_event_t *) { editKey(-1); }
 static void openKeys(lv_event_t *) {
-  s_meshFocus = 1;
+  s_meshFocus = 2;
   keysGet(&g_keys);
   page = newPage();
   for (int i = 0; i < (int)g_keys.keys_count; i++) {
@@ -1671,7 +1671,7 @@ static void chRowCb(lv_event_t *e) {
 }
 static void addChCb(lv_event_t *) { editChannel(-1); }
 static void openChannels(lv_event_t *) {
-  s_meshFocus = 0;
+  s_meshFocus = 1;
   channelsGet(&g_chans);
   page = newPage();
   for (int i = 0; i < (int)g_chans.channels_count; i++) {
@@ -1696,7 +1696,7 @@ static void fmtLocalTime(char *out, size_t cap) {
   strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
 }
 static void openTime(lv_event_t *) {
-  s_rootFocus = 6;  // "GPS/Time" in the root menu
+  s_rootFocus = 5;  // "GPS/Time" in the root menu
   page = newPage();
   char l[64];
   fieldLabel(page, "local time");
@@ -1967,7 +1967,7 @@ static bool ndbMatch(const char *q, const char *lng, const char *sht, uint32_t n
   return strstr(hay, needle) != nullptr;
 }
 static void openNodeDb(lv_event_t *) {
-  s_meshFocus = 2;  // "Node DB" in the Meshtastic submenu
+  s_meshFocus = 3;  // "Node DB" in the Meshtastic settings submenu
   page = newPage();
   int n = nodeDbCount();
   const int PAGE = 50;
@@ -2040,6 +2040,7 @@ static void applyHopCb(lv_event_t *) {
   openMesh(nullptr);
 }
 static void openHop(lv_event_t *) {
+  s_meshFocus = 5;  // "Hop limit" in the Meshtastic settings menu
   page = newPage();
   fieldLabel(page, "hop limit for crafted packets");
   fieldLabel(page, "(blast / impersonate / chat / nodeinfo — DF has its own)");
@@ -2053,8 +2054,9 @@ static void openHop(lv_event_t *) {
   lv_group_focus_obj(ddHop);
 }
 static void openMesh(lv_event_t *) {
-  s_rootFocus = 5;  // "Meshtastic settings" in the root menu
+  s_rootFocus = 4;  // "Meshtastic settings" in the root menu
   page = newListPage();
+  listItem(page, LV_SYMBOL_WIFI, "Radio", openRadio);
   listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
   listItem(page, LV_SYMBOL_SETTINGS, "Keys", openKeys);
   listItem(page, LV_SYMBOL_DIRECTORY, "Node DB", openNodeDbMenu);
@@ -2130,7 +2132,7 @@ static void returnToLauncherCb(lv_event_t *) {
   esp_restart();
 }
 static void openSystem(lv_event_t *) {
-  s_rootFocus = 7;  // "System" in the root menu
+  s_rootFocus = 6;  // "System" in the root menu
   page = newPage();
   char l[64];
   snprintf(l, sizeof(l), "heap: %u / %u KB free", (unsigned)(ESP.getFreeHeap() / 1024),
@@ -2400,8 +2402,8 @@ void screenBegin() {
   // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
       {"\U0001F9F0", "Utils", openUtils},          {"\U0001F4A5", "Attack utils", openAttack},
-      {"\U0001F4CB", "Log", openLog},              {"\U0001F4E1", "Radio", openRadio},
-      {"\U0001F4F6", "Networking", openNetworking},{"\U0001F310", "Meshtastic settings", openMesh},
+      {"\U0001F4CB", "Log", openLog},              {"\U0001F4F6", "Networking", openNetworking},
+      {"\U0001F310", "Meshtastic settings", openMesh},
       {"\U0001F4CD", "GPS/Time", openTime},        {"\U0001F527", "System", openSystem},
   };
   for (auto &it : items) {
