@@ -112,6 +112,10 @@ message MeshData {
   uint32 portnum = 1;  // 4 = NODEINFO_APP
   bytes payload = 2;
   bool want_response = 3;  // ask hearing nodes to reply (NodeInfo -> their NodeInfo)
+  // Traceroute requests carry these (tags match upstream meshtastic.Data, so a
+  // crafted probe is byte-identical to a real one):
+  fixed32 dest = 4;      // target node (0 = absent)
+  uint32 bitfield = 9;   // 0 = absent
 }
 
 // The device's OWN node identity — a real node it presents as (not a spoof).

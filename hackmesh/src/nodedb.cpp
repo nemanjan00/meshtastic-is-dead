@@ -8,7 +8,7 @@
 
 #include "hm_log.h"
 #include "hwlock.h"
-#include "meshcrypto.h"
+#include "meshpkt.h"
 #include "sdcap.h"
 
 // Paths are relative to the SD mount root — the SD object prepends its "/sd"
@@ -43,9 +43,6 @@ struct NdbLock {
   ~NdbLock() { if (s_lock) xSemaphoreGive(s_lock); }
 };
 
-static uint32_t rd32(const uint8_t *p) {
-  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 static uint32_t rvarint(const uint8_t *b, size_t len, size_t &i) {
   uint32_t v = 0;
   int s = 0;
@@ -102,22 +99,12 @@ static void parseUser(const uint8_t *b, size_t len, uint32_t num, uint8_t chan) 
 // Decode a NodeInfo (NODEINFO_APP) frame with the default key and record names.
 static void onFrame(const Frame &f) {
   if (f.kind != Frame::RF || f.dir != Frame::RX || !f.payload || f.len <= 16 || f.len > 256) return;
-  uint32_t from = rd32(f.payload + 4), id = rd32(f.payload + 8);
+  MeshHeader h;
   uint8_t dec[256];
-  size_t elen = f.len - 16;
-  meshCrypt(meshDefaultKey(), 16, id, from, f.payload + 16, dec, elen);
-  uint32_t port = 0;
-  const uint8_t *pl = nullptr;
-  size_t pll = 0;
-  for (size_t i = 0; i < elen;) {  // Data: field1=portnum, field2=payload
-    uint8_t tag = dec[i++], field = tag >> 3, wire = tag & 7;
-    if (wire == 0) { uint32_t v = rvarint(dec, elen, i); if (field == 1) port = v; }
-    else if (wire == 2) { uint32_t n = rvarint(dec, elen, i); if (i + n > elen) return; if (field == 2) { pl = dec + i; pll = n; } i += n; }
-    else if (wire == 5) i += 4;
-    else if (wire == 1) i += 8;
-    else return;
-  }
-  if (port == 4 && pl && pll) parseUser(pl, pll, from, f.payload[13]);  // NODEINFO_APP
+  if (!meshUnpack(f.payload, f.len, &h, dec)) return;  // header + default-key decrypt
+  hackmesh_MeshData d;
+  if (!meshDataDecode(dec, f.len - 16, &d)) return;  // corrupt / wrong key
+  if (d.portnum == 4 && d.payload.size) parseUser(d.payload.bytes, d.payload.size, h.from, h.channel);  // NODEINFO_APP
 }
 
 void nodeDbBegin(PacketBus &bus) {

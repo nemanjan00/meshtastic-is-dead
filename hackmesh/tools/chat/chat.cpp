@@ -10,25 +10,13 @@
 
 #include "api.h"
 #include "channels.h"
-#include "config.h"
 #include "control.h"
 #include "frame.h"
 #include "hackmesh.pb.h"
 #include "hm_log.h"
-#include "meshcrypto.h"
+#include "meshpkt.h"
 
 namespace hm {
-
-// Meshtastic 16-byte PacketHeader (little-endian on ESP32).
-struct __attribute__((packed)) MeshHeader {
-  uint32_t to, from, id;
-  uint8_t flags, channel, next_hop, relay_node;
-};
-static_assert(sizeof(MeshHeader) == 16, "header must be 16 bytes");
-
-static uint32_t rd32(const uint8_t *p) {
-  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 
 static Chat *s_chat = nullptr;  // singleton for the on-screen UI accessors
 
@@ -72,57 +60,24 @@ void Chat::applyCmd(const uint8_t *data, size_t len) {
   }
 }
 
-// Build the AES key from the raw PSK (default channel key if none configured).
-static size_t chatKey(const uint8_t *raw, size_t rawLen, uint8_t out[32]) {
-  size_t klen = meshExpandKey(raw, rawLen, out);
-  if (!klen) {
-    memcpy(out, meshDefaultKey(), 16);
-    klen = 16;
-  }
-  return klen;
-}
-
 void Chat::sendText(const char *text, uint32_t to) {
   if (!bus_ || !text[0]) return;
   hackmesh_Identity me;
   identityGet(&me);
 
   // Data{portnum=portnum_, payload=<raw UTF-8 text>}
-  hackmesh_MeshData d = hackmesh_MeshData_init_zero;
-  d.portnum = portnum_;
-  size_t tl = strlen(text);
-  if (tl > sizeof(d.payload.bytes)) tl = sizeof(d.payload.bytes);
-  d.payload.size = tl;
-  memcpy(d.payload.bytes, text, tl);
-  uint8_t dataBuf[288];
-  pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
-  if (!pb_encode(&dos, hackmesh_MeshData_fields, &d)) return;
-
-  uint32_t pid = esp_random();
-  uint8_t k[32];
-  size_t klen = chatKey(key_, keyLen_, k);
-  uint8_t enc[288];
-  meshCrypt(k, klen, pid, me.id, dataBuf, enc, dos.bytes_written);
-
-  MeshHeader h;
-  h.to = to;
-  h.from = me.id;
-  h.id = pid;
-  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
-  h.channel = chan_;
-  h.next_hop = 0;
-  h.relay_node = 0;
-  uint8_t pkt[sizeof(MeshHeader) + 288];
-  memcpy(pkt, &h, sizeof(h));
-  memcpy(pkt + sizeof(h), enc, dos.bytes_written);
-
-  Frame f;
-  f.dir = Frame::TX;
-  f.timestampMs = millis();
-  f.epoch = (uint32_t)time(nullptr);
-  f.payload = pkt;
-  f.len = sizeof(h) + dos.bytes_written;
-  bus_->publish(f);  // publish first (releases bus lock) ...
+  MeshSendOpts o;
+  o.to = to;
+  o.from = me.id;
+  o.channel = chan_;
+  o.key = key_;
+  o.keyLen = keyLen_;
+  o.portnum = portnum_;
+  o.payload = (const uint8_t *)text;
+  o.payloadLen = strlen(text);
+  o.stampEpoch = true;
+  uint32_t pid = meshSendPacket(bus_, o);
+  if (!pid) return;
   dupe(me.id, pid);  // ... remember our own packet id so a relayed copy of it
                      // doesn't land in the log as an incoming message ...
   push(me.id, true, text);  // ... then echo into our own chat log
@@ -149,39 +104,17 @@ void Chat::sendNodeInfo() {
   pb_ostream_t uos = pb_ostream_from_buffer(userBuf, sizeof(userBuf));
   if (!pb_encode(&uos, hackmesh_MeshUser_fields, &user)) return;
 
-  hackmesh_MeshData d = hackmesh_MeshData_init_zero;
-  d.portnum = 4;  // NODEINFO_APP
-  d.payload.size = uos.bytes_written;
-  memcpy(d.payload.bytes, userBuf, uos.bytes_written);
-  uint8_t dataBuf[160];
-  pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
-  if (!pb_encode(&dos, hackmesh_MeshData_fields, &d)) return;
-
-  uint32_t pid = esp_random();
-  uint8_t k[32];
-  size_t klen = chatKey(key_, keyLen_, k);
-  uint8_t enc[160];
-  meshCrypt(k, klen, pid, me.id, dataBuf, enc, dos.bytes_written);
-
-  MeshHeader h;
-  h.to = 0xFFFFFFFFu;  // broadcast
-  h.from = me.id;
-  h.id = pid;
-  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
-  h.channel = chan_;
-  h.next_hop = 0;
-  h.relay_node = 0;
-  uint8_t pkt[sizeof(MeshHeader) + 160];
-  memcpy(pkt, &h, sizeof(h));
-  memcpy(pkt + sizeof(h), enc, dos.bytes_written);
-
-  Frame f;
-  f.dir = Frame::TX;
-  f.timestampMs = millis();
-  f.epoch = (uint32_t)time(nullptr);
-  f.payload = pkt;
-  f.len = sizeof(h) + dos.bytes_written;
-  bus_->publish(f);
+  MeshSendOpts o;
+  o.to = 0xFFFFFFFFu;  // broadcast
+  o.from = me.id;
+  o.channel = chan_;
+  o.key = key_;
+  o.keyLen = keyLen_;
+  o.portnum = 4;  // NODEINFO_APP
+  o.payload = userBuf;
+  o.payloadLen = uos.bytes_written;
+  o.stampEpoch = true;
+  meshSendPacket(bus_, o);
   logf("chat: announced NodeInfo id=0x%08x \"%s\"", (unsigned)me.id, me.long_name);
 }
 
@@ -201,41 +134,19 @@ bool Chat::dupe(uint32_t from, uint32_t id) {
 void Chat::onFrame(const Frame &f) {
   if (!listening_ || f.kind != Frame::RF || f.dir != Frame::RX || !f.payload || f.len < 16) return;
   if (chan_ && f.payload[13] != chan_) return;  // different channel hash -> not ours
-  uint32_t from = rd32(f.payload + 4), id = rd32(f.payload + 8);
-  if (dupe(from, id)) return;  // flooded copy (or a relay of our own TX) — seen already
-  size_t elen = f.len - 16;
-  if (elen == 0 || elen > 256) return;
-  uint8_t k[32];
-  size_t klen = chatKey(key_, keyLen_, k);
+  MeshHeader h;
   uint8_t dec[256];
-  meshCrypt(k, klen, id, from, f.payload + 16, dec, elen);
+  if (!meshUnpack(f.payload, f.len, &h, dec, key_, keyLen_)) return;
+  if (dupe(h.from, h.id)) return;  // flooded copy (or a relay of our own TX) — seen already
 
-  // Parse Data protobuf: field1 = portnum (varint), field2 = payload (bytes).
-  uint32_t port = 0;
-  const uint8_t *text = nullptr;
-  size_t textlen = 0;
-  for (size_t i = 0; i < elen;) {
-    uint8_t tag = dec[i++], field = tag >> 3, wire = tag & 7;
-    if (wire == 0) {
-      uint32_t v = 0; int s = 0;
-      while (i < elen) { uint8_t b = dec[i++]; v |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; }
-      if (field == 1) port = v;
-    } else if (wire == 2) {
-      uint32_t n = 0; int s = 0;
-      while (i < elen) { uint8_t b = dec[i++]; n |= (uint32_t)(b & 0x7f) << s; if (!(b & 0x80)) break; s += 7; }
-      if (i + n > elen) return;  // corrupt / wrong key
-      if (field == 2) { text = dec + i; textlen = n; }
-      i += n;
-    } else if (wire == 5) { if (i + 4 > elen) return; i += 4; }
-    else if (wire == 1) { if (i + 8 > elen) return; i += 8; }
-    else return;  // unknown wire type -> wrong key, bail
-  }
-  if (port != portnum_ || !text || !textlen) return;  // not our chat port
+  hackmesh_MeshData d;
+  if (!meshDataDecode(dec, f.len - 16, &d)) return;  // corrupt / wrong key
+  if (d.portnum != portnum_ || !d.payload.size) return;  // not our chat port
   char buf[200];
-  size_t nn = textlen < sizeof(buf) - 1 ? textlen : sizeof(buf) - 1;
-  memcpy(buf, text, nn);
+  size_t nn = d.payload.size < sizeof(buf) - 1 ? d.payload.size : sizeof(buf) - 1;
+  memcpy(buf, d.payload.bytes, nn);
   buf[nn] = 0;
-  push(from, false, buf);
+  push(h.from, false, buf);
 }
 
 void Chat::push(uint32_t from, bool mine, const char *text) {

@@ -13,22 +13,9 @@
 #include "frame.h"
 #include "hackmesh.pb.h"
 #include "hm_log.h"
-#include "meshcrypto.h"
+#include "meshpkt.h"
 
 namespace hm {
-
-// Meshtastic PacketHeader — fixed 16-byte layout (little-endian on ESP32).
-// A packed struct, not hand-indexed buffers: bounded and overflow-free.
-struct __attribute__((packed)) MeshHeader {
-  uint32_t to;
-  uint32_t from;
-  uint32_t id;
-  uint8_t flags;
-  uint8_t channel;
-  uint8_t next_hop;
-  uint8_t relay_node;
-};
-static_assert(sizeof(MeshHeader) == 16, "header must be 16 bytes");
 
 static NodeBlast *s_inst = nullptr;  // singleton for nodeBlastRunning()
 
@@ -121,51 +108,21 @@ void NodeBlast::blastOne(const char *longName, uint32_t from) {
   pb_ostream_t uos = pb_ostream_from_buffer(userBuf, sizeof(userBuf));
   if (!pb_encode(&uos, hackmesh_MeshUser_fields, &user)) return;
 
-  // 2) wrap in Data{portnum=NODEINFO_APP, payload=User}.
-  hackmesh_MeshData data = hackmesh_MeshData_init_zero;
-  data.portnum = 4;  // NODEINFO_APP
-  data.payload.size = uos.bytes_written;
-  memcpy(data.payload.bytes, userBuf, uos.bytes_written);
-  // want_response=true makes real nodes answer a NodeInfo with their OWN NodeInfo
-  // (Meshtastic NodeInfoModule replies to a request) — turns the blast into an
-  // active harvest that provokes the mesh to reveal every node in earshot.
-  data.want_response = wantResponse_;
-
-  uint8_t dataBuf[160];
-  pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
-  if (!pb_encode(&dos, hackmesh_MeshData_fields, &data)) return;
-
-  // 3) encrypt with the configured channel key.
-  uint32_t pid = esp_random();
-  uint8_t key[32];
-  size_t klen = meshExpandKey(key_, keyLen_, key);
-  if (!klen) {
-    memcpy(key, meshDefaultKey(), 16);
-    klen = 16;
-  }
-  uint8_t enc[160];
-  meshCrypt(key, klen, pid, from, dataBuf, enc, dos.bytes_written);
-
-  // 4) prepend the 16-byte header -> raw radio frame.
-  MeshHeader h;
-  h.to = 0xFFFFFFFFu;  // broadcast
-  h.from = from;
-  h.id = pid;
-  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
-  h.channel = channel_;                      // configured channel hash
-  h.next_hop = 0;
-  h.relay_node = 0;
-
-  uint8_t pkt[sizeof(MeshHeader) + 160];
-  memcpy(pkt, &h, sizeof(h));
-  memcpy(pkt + sizeof(h), enc, dos.bytes_written);
-
-  Frame f;
-  f.dir = Frame::TX;
-  f.timestampMs = millis();
-  f.payload = pkt;
-  f.len = sizeof(h) + dos.bytes_written;
-  bus_->publish(f);
+  // 2) wrap in Data{portnum=NODEINFO_APP, payload=User} and send. want_response
+  //    makes real nodes answer with their OWN NodeInfo (Meshtastic NodeInfoModule
+  //    replies to a request) — turns the blast into an active harvest that
+  //    provokes the mesh to reveal every node in earshot.
+  MeshSendOpts o;
+  o.to = 0xFFFFFFFFu;  // broadcast
+  o.from = from;
+  o.channel = channel_;
+  o.key = key_;
+  o.keyLen = keyLen_;
+  o.portnum = 4;  // NODEINFO_APP
+  o.payload = userBuf;
+  o.payloadLen = uos.bytes_written;
+  o.wantResponse = wantResponse_;
+  meshSendPacket(bus_, o);
 }
 
 bool nodeBlastRunning() { return s_inst && s_inst->running(); }

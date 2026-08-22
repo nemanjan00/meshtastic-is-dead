@@ -3,27 +3,17 @@
 #include <Arduino.h>
 #include <esp_random.h>
 #include <string.h>
-#include <time.h>
 
 #include <pb_decode.h>
-#include <pb_encode.h>
 
 #include "api.h"
 #include "control.h"
-#include "config.h"
 #include "frame.h"
 #include "hackmesh.pb.h"
 #include "hm_log.h"
-#include "meshcrypto.h"
+#include "meshpkt.h"
 
 namespace hm {
-
-// Meshtastic 16-byte PacketHeader (little-endian on ESP32).
-struct __attribute__((packed)) MeshHeader {
-  uint32_t to, from, id;
-  uint8_t flags, channel, next_hop, relay_node;
-};
-static_assert(sizeof(MeshHeader) == 16, "header must be 16 bytes");
 
 void Impersonate::begin(PacketBus &bus, Api &api) {
   bus_ = &bus;
@@ -50,48 +40,18 @@ void Impersonate::applyCmd(const uint8_t *data, size_t len) {
 void Impersonate::sendText(uint32_t from, uint32_t to, uint8_t chan, const uint8_t *key,
                            size_t keyLen, const char *text) {
   if (!bus_) return;
-  // 1) Data{portnum=TEXT_MESSAGE_APP(1), payload=<raw UTF-8 text>}
-  hackmesh_MeshData d = hackmesh_MeshData_init_zero;
-  d.portnum = 1;
-  size_t tl = strlen(text);
-  if (tl > sizeof(d.payload.bytes)) tl = sizeof(d.payload.bytes);
-  d.payload.size = tl;
-  memcpy(d.payload.bytes, text, tl);
-  uint8_t dataBuf[288];
-  pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
-  if (!pb_encode(&dos, hackmesh_MeshData_fields, &d)) return;
-
-  // 2) encrypt with the channel key (default if none supplied).
-  uint32_t pid = esp_random();
-  uint8_t k[32];
-  size_t klen = meshExpandKey(key, keyLen, k);
-  if (!klen) {
-    memcpy(k, meshDefaultKey(), 16);
-    klen = 16;
-  }
-  uint8_t enc[288];
-  meshCrypt(k, klen, pid, from, dataBuf, enc, dos.bytes_written);
-
-  // 3) prepend the 16-byte header -> raw radio frame.
-  MeshHeader h;
-  h.to = to;
-  h.from = from;
-  h.id = pid;
-  h.flags = (config.hop & 0x07) | ((config.hop & 0x07) << 5);  // global hop limit
-  h.channel = chan;
-  h.next_hop = 0;
-  h.relay_node = 0;
-  uint8_t pkt[sizeof(MeshHeader) + 288];
-  memcpy(pkt, &h, sizeof(h));
-  memcpy(pkt + sizeof(h), enc, dos.bytes_written);
-
-  Frame f;
-  f.dir = Frame::TX;
-  f.timestampMs = millis();
-  f.epoch = (uint32_t)time(nullptr);
-  f.payload = pkt;
-  f.len = sizeof(h) + dos.bytes_written;
-  bus_->publish(f);
+  // Data{portnum=TEXT_MESSAGE_APP(1), payload=<raw UTF-8 text>}
+  MeshSendOpts o;
+  o.to = to;
+  o.from = from;
+  o.channel = chan;
+  o.key = key;
+  o.keyLen = keyLen;
+  o.portnum = 1;  // TEXT_MESSAGE_APP
+  o.payload = (const uint8_t *)text;
+  o.payloadLen = strlen(text);
+  o.stampEpoch = true;
+  meshSendPacket(bus_, o);
 }
 
 }  // namespace hm

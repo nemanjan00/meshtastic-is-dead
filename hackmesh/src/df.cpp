@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <string.h>
 
-#include "meshcrypto.h"
+#include "meshpkt.h"
 
 namespace hm {
 
@@ -16,12 +16,6 @@ namespace hm {
 // isn't handed a compiler-cached stale value (e.g. a missed active/probe toggle).
 static volatile uint32_t s_from = DF_FROM;  // spoofed source — pick a REAL node so the
                                             // target can route its reply back (no crash)
-
-struct __attribute__((packed)) MeshHeader {
-  uint32_t to, from, id;
-  uint8_t flags, channel, next_hop, relay_node;
-};
-static_assert(sizeof(MeshHeader) == 16, "header must be 16 bytes");
 
 static PacketBus *s_bus = nullptr;
 static volatile uint32_t s_target = 0;
@@ -85,39 +79,22 @@ static void txTraceroute() {
   const uint32_t target = s_target, from = s_from;
   const uint8_t hop = s_hop, chan = s_chan;
   if (!s_bus || !target) return;
-  uint8_t data[11];
-  int n = 0;
-  data[n++] = 0x08; data[n++] = 0x46;                 // portnum = TRACEROUTE_APP(70)
-  data[n++] = 0x18; data[n++] = 0x01;                 // want_response = true
-  data[n++] = 0x25;                                   // dest (field 4, fixed32) = target
-  data[n++] = (uint8_t)(target);
-  data[n++] = (uint8_t)(target >> 8);
-  data[n++] = (uint8_t)(target >> 16);
-  data[n++] = (uint8_t)(target >> 24);
-  data[n++] = 0x48; data[n++] = 0x03;                 // bitfield = 3 (field 9)
-  uint32_t id = esp_random();
-  uint8_t enc[sizeof(data)];
-  meshCrypt(meshDefaultKey(), 16, id, from, data, enc, n);
-  MeshHeader h;
-  h.to = target;
-  h.from = from;
-  h.id = id;
-  h.flags = (hop & 0x07) | ((hop & 0x07) << 5) | 0x08;  // hop_limit, hop_start, want_ack
-  h.channel = chan;
+  MeshSendOpts o;
+  o.to = target;
+  o.from = from;
+  o.channel = chan;
+  o.portnum = 70;         // TRACEROUTE_APP
+  o.wantResponse = true;
+  o.dest = target;
+  o.bitfield = 3;
+  o.hop = hop;
+  o.wantAck = true;
   // Next-hop routing hints, like a real traceroute: next_hop = target's last
   // byte (deliver directly to it), relay_node = origin's last byte. A node using
   // next-hop routing can ignore a request with these zeroed.
-  h.next_hop = (uint8_t)(target & 0xff);
-  h.relay_node = (uint8_t)(from & 0xff);
-  uint8_t pkt[16 + sizeof(data)];
-  memcpy(pkt, &h, 16);
-  memcpy(pkt + 16, enc, n);
-  Frame f;
-  f.dir = Frame::TX;
-  f.timestampMs = millis();
-  f.payload = pkt;
-  f.len = 16 + n;
-  s_bus->publish(f);
+  o.nextHop = (uint8_t)(target & 0xff);
+  o.relayNode = (uint8_t)(from & 0xff);
+  meshSendPacket(s_bus, o);
 }
 
 void dfSetProbe(bool on) { s_probe = on; }
