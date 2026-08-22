@@ -227,10 +227,18 @@ static void wifiApply() {
         g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTED;
         logf("wifi: STA up ip=%s (reach the dashboard here)", g_st.sta_ip);
       } else if (e == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+        bool wasUp = (g_wifiState == hackmesh_WifiState_WIFI_STATE_CONNECTED);
         wifiClearSta();
         if (g_wifiState != hackmesh_WifiState_WIFI_STATE_AP_ONLY) {
           g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTING;  // core auto-reconnects
-          logfW("wifi: STA disconnected — AP still up");
+          // The core's reconnect loop fires this per attempt — 100 lines/toasts
+          // per outage. Log the real drop, then at most one flap line per 10 s.
+          static uint32_t lastDisc = 0;
+          uint32_t now = millis();
+          if (wasUp || now - lastDisc > 10000) {
+            lastDisc = now;
+            logfW(wasUp ? "wifi: STA disconnected — AP still up" : "wifi: STA still reconnecting…");
+          }
         }
       }
     });
