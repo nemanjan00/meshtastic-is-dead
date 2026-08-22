@@ -132,6 +132,10 @@ static void toneTask(void *) {
 }
 
 void audioBegin() {
+#if defined(BOARD_HAS_ES8311)
+  powerAmpEnable(true);  // the speaker PA (XL9555 bit1) is gated by audioStop();
+                         // re-enable on EVERY begin, not just the first
+#endif
   if (s_begun) return;
 #if defined(BOARD_HAS_I2S_AMP)
   // MAX98357A: I2S in only (no MCLK, no I2C codec). Amp has no wired enable pin,
@@ -145,7 +149,6 @@ void audioBegin() {
   xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
   logf("audio: MAX98357A up (16kHz speaker)");
 #else
-  powerAmpEnable(true);
   s_i2s.setPins(I2S_BCK, I2S_WS, I2S_DOUT, I2S_DIN, I2S_MCLK);
   if (!s_i2s.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
     logf("audio: I2S begin failed");
