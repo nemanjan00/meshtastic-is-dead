@@ -38,8 +38,8 @@
 #include "chat/chat.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
-// Noto Emoji (main blocks). Set as the theme font so every widget — and decoded
-// message text — renders symbols and emoji instead of tofu.
+// Noto Emoji (main blocks). Set as the theme font so every widget - and decoded
+// message text - renders symbols and emoji instead of tofu.
 // hm_font.c is C, so declare with C linkage (not hm::hm_font).
 extern "C" {
 LV_FONT_DECLARE(hm_font);
@@ -116,7 +116,7 @@ static void focusable(lv_obj_t *o) {
   lv_obj_add_style(o, &s_focusStyle, LV_STATE_FOCUSED);  // remove-then-add = idempotent
 }
 // A read-only row that's still a focus STOP (so the wheel can scroll long text)
-// but is NOT clickable and doesn't look like a button — subtle green-text cursor.
+// but is NOT clickable and doesn't look like a button - subtle green-text cursor.
 static void focusStop(lv_obj_t *o) {
   lv_group_add_obj( group, o);
   lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -133,7 +133,7 @@ static void focusStop(lv_obj_t *o) {
 // parent opener via focusIdx().
 static int s_rootFocus = 0, s_utilsFocus = 0, s_attackFocus = 0, s_meshFocus = 0, s_netFocus = 0, s_setFocus = 0;
 static lv_event_cb_t s_backCb = nullptr;  // current page's Back action (for Backspace)
-// Packet history store — RF frames live here (raw bytes verbatim + meta), shown
+// Packet history store - RF frames live here (raw bytes verbatim + meta), shown
 // on the Packets page. Declared up top: killPage/screenService reference it.
 struct PktInfo { int rssi; float snr; uint16_t len; uint8_t bytes[256]; };
 struct PktEntry { PktInfo pi; uint32_t ms; uint8_t dir; uint8_t dups; char label[84]; };
@@ -151,7 +151,7 @@ static void focusIdx(int i) {  // focus a child of the current `page` (declared 
   if (n) lv_group_focus_obj(lv_obj_get_child(page, i));
 }
 
-// ---- display flush (shared SPI bus — must hold spiLock) ----------------------
+// ---- display flush (shared SPI bus - must hold spiLock) ----------------------
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
   int w = area->x2 - area->x1 + 1, h = area->y2 - area->y1 + 1;
   if (xSemaphoreTake(spiLock(), pdMS_TO_TICKS(100)) == pdTRUE) {
@@ -164,7 +164,7 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
   lv_disp_flush_ready(drv);
 }
 
-// ---- rotary encoder (LVGL ENCODER) — interrupt-driven quadrature ------------
+// ---- rotary encoder (LVGL ENCODER) - interrupt-driven quadrature ------------
 // The old decoder only sampled inside the LVGL read callback (~30 ms) and only
 // counted transitions out of the two detent states, so fast turns dropped edges
 // and the wheel felt unreliable. Decode on a pin-change ISR with Ben Buxton's
@@ -172,9 +172,9 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
 // transitions rejected, and the read callback just drains the accumulator.
 static volatile int32_t encAccum = 0;  // nav steps drained by encReadCb (both boards)
 #if defined(BOARD_HAS_TRACKBALL)
-// T-Deck: no rotary wheel — the trackball's 4 direction lines pulse like an
+// T-Deck: no rotary wheel - the trackball's 4 direction lines pulse like an
 // encoder, but MANY pulses per nudge. Accumulate and emit one nav step only
-// every TB_STEP pulses (signed: prev-/next+, so a direction change cancels) —
+// every TB_STEP pulses (signed: prev-/next+, so a direction change cancels) -
 // otherwise the focus flies across the UI. Tune TB_STEP on the bench.
 static volatile int32_t tbAcc = 0;
 static void IRAM_ATTR tbPrevISR() { if (--tbAcc <= -TB_STEP) { tbAcc = 0; encAccum--; } }
@@ -240,7 +240,7 @@ static uint8_t i2cRead(uint8_t addr, uint8_t reg) {
 static void kbBegin() {
 #if defined(TDECK_KB_ADDR)
   // T-Deck: the keyboard is a self-contained I2C MCU (addr TDECK_KB_ADDR) that
-  // already returns ASCII — no matrix/config here. It's powered by KB_POWERON,
+  // already returns ASCII - no matrix/config here. It's powered by KB_POWERON,
   // driven HIGH in powerBegin(). Nothing to init.
 #else
   // T-Pager matrix = 4 rows x 10 cols. Rows on KP_GPIO1 (0x0F), cols 0-7 on
@@ -281,7 +281,7 @@ static void brightnessLoad() {
     s_bingoThresh = p.getInt("bingoT", -50);
     bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
-    relaySetActive(rel);  // apply after end() — relay.cpp owns the state
+    relaySetActive(rel);  // apply after end() - relay.cpp owns the state
   }
 }
 static void brightnessSave() {
@@ -301,7 +301,7 @@ static void toggleBacklight() {
   gfx.setBrightness(s_brightness);
   brightnessSave();
 }
-// Keyboard LED backlight — KB_BL_PIN, LEDC PWM like the factory. Only boards
+// Keyboard LED backlight - KB_BL_PIN, LEDC PWM like the factory. Only boards
 // with KB_BL_PIN in board.h (T-Pager: GPIO46) get this; on the T-Deck GPIO46 is
 // a strapping pin and the keyboard has its own MCU-driven backlight.
 #if defined(KB_BL_PIN)
@@ -488,7 +488,7 @@ static void cmdWifi(uint8_t mode, const char *apSsid, const char *apPass, const 
   postCmd(CMD_SET_WIFI, hackmesh_WifiConfig_fields, w);
 }
 static void cmdNodeBlast(bool stop) {
-  static hackmesh_NodeBlast nb;  // ~2.6 KB — off the 8 KB UI-task stack (UI task is single-threaded)
+  static hackmesh_NodeBlast nb;  // ~2.6 KB - off the 8 KB UI-task stack (UI task is single-threaded)
   nb = hackmesh_NodeBlast_init_zero;
   if (stop) {
     nb.stop = true;
@@ -534,8 +534,8 @@ static void showMenu() {
   if (n) lv_group_focus_obj(lv_obj_get_child(menuList, ri));
 }
 static void onBack(lv_event_t *) { showMenu(); }
-// Page header: the page's own title + a hairline divider — first row of every
-// page. (The strip at the very top is the APP's; this is the page's — modern
+// Page header: the page's own title + a hairline divider - first row of every
+// page. (The strip at the very top is the APP's; this is the page's - modern
 // wayfinding, and a stable visual rhythm across pages.)
 static void pageHeader(lv_obj_t *parent, const char *title) {
   if (!title) return;
@@ -625,7 +625,7 @@ static lv_obj_t *s_modal = nullptr;
 static lv_group_t *s_modalGroup = nullptr;
 static lv_event_cb_t s_modalYes = nullptr;
 // The top-bar labels are bright on transparent bg and LIVE (status/batt/RF tick
-// every second) — under the modal's 70% scrim they bleed through and keep
+// every second) - under the modal's 70% scrim they bleed through and keep
 // repainting under the dialog. Hide them while a modal is up.
 static void topBarHidden(bool hide) {
   lv_obj_t *tb[] = { titleLbl, statusLbl, battLbl, modLbl, gpsLbl, rfLbl };
@@ -640,13 +640,13 @@ static void modalClose() {
   if (s_encIndev) lv_indev_set_group(s_encIndev, group);  // restore the page's group
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, group);
   lv_obj_del_async(s_modal);  // ASYNC: we're usually inside a modal button's own
-                              // click event — sync delete frees it mid-dispatch and
+                              // click event - sync delete frees it mid-dispatch and
                               // the half-dead overlay keeps painting over the title bar
   s_modal = nullptr;
   if (s_modalGroup) { lv_group_del(s_modalGroup); s_modalGroup = nullptr; }
   topBarHidden(false);
   // The overlay lived on lv_layer_top(); on the T-Pager (LVGL 8.4, partial draw
-  // buffer, non-DMA flush) deleting it leaves stale pixels where it sat — force
+  // buffer, non-DMA flush) deleting it leaves stale pixels where it sat - force
   // a full repaint of the screen underneath (same trick as after raw drawing).
   lv_obj_invalidate(lv_scr_act());
 }
@@ -709,7 +709,7 @@ static void confirmModal(const char *msg, lv_event_cb_t onYes) {
   lv_group_focus_obj(no);  // default to Cancel
 }
 // Full-width form control (dropdown/textarea) so pages line up cleanly.
-// Full-width form control (dropdown/textarea) — also give it the menu row look
+// Full-width form control (dropdown/textarea) - also give it the menu row look
 // (card + border) so it's obviously interactive, matching buttons + menu items.
 static void fullWidth(lv_obj_t *o) {
   lv_obj_set_width(o, LV_PCT(100));
@@ -725,7 +725,7 @@ static lv_obj_t *fieldLabel(lv_obj_t *parent, const char *txt) {
   return l;
 }
 
-// A two-column field/value table — the lib's structured display (lv_table) for
+// A two-column field/value table - the lib's structured display (lv_table) for
 // "label: value" data (packet breakdown, status pages). Compact cell padding.
 static lv_obj_t *kvTable(lv_obj_t *parent, int rows) {
   lv_obj_t *t = lv_table_create(parent);
@@ -761,7 +761,7 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
 // ---- pages (mirror the web tabs) --------------------------------------------
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *taApSsid, *taApPass, *ddRadio, *ddHop;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
-static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
+static lv_obj_t *swBlWantResp;  // "want response" toggle - provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
 static uint32_t s_atkNode = 0;  // attack target stashed via Node DB "Use for attacks"
@@ -819,7 +819,7 @@ static void b64encode(const uint8_t *in, size_t n, char *out, size_t cap) {
   }
   out[o] = 0;
 }
-// Keys/Channels can hold 16 entries — too big for postCmd's 160B buffer.
+// Keys/Channels can hold 16 entries - too big for postCmd's 160B buffer.
 template <typename T>
 static void postCmdBig(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
   // 944 = hackmesh_Keys_size (largest user; Channels=496). The old 768 was < 944,
@@ -839,7 +839,7 @@ static void openKeys(lv_event_t *);
 static void openChannels(lv_event_t *);
 // The save/delete callbacks mutate g_keys/g_chans AND post the store update
 // (applied on the loop task, async). A reload right after would read the
-// not-yet-applied store and hide the edit — skip exactly one reload.
+// not-yet-applied store and hide the edit - skip exactly one reload.
 static bool s_keysJustSaved = false, s_chansJustSaved = false;
 static void editKey(int idx);
 static void editChannel(int idx);
@@ -909,7 +909,7 @@ static void applyWifiCb(lv_event_t *) {
   showMenu();
 }
 // Kick off a non-blocking scan; screenService() populates ddScan when it lands.
-// STA (re)connect attempts starve/fail scans — the radio is busy — so failures
+// STA (re)connect attempts starve/fail scans - the radio is busy - so failures
 // get a few fresh kicks before giving up (handled in screenService).
 static int s_scanRetries = 0;
 static uint32_t s_scanStart = 0;
@@ -966,7 +966,7 @@ static void openWifi(lv_event_t *) {
   fullWidth(ddMode);
   focusable(ddMode);
   // AP settings apply in EVERY mode: STA falls back to the AP when the join
-  // fails, AP+STA has it actually active — so they're always editable.
+  // fails, AP+STA has it actually active - so they're always editable.
   fieldLabel(page, "AP SSID (fallback/active in all modes)");
   taApSsid = lv_textarea_create(page);
   lv_textarea_set_one_line(taApSsid, true);
@@ -1006,7 +1006,7 @@ static void openWifi(lv_event_t *) {
   addBack(page, netBackCb);
   lv_group_focus_obj(ddMode);
 }
-// Networking submenu — mirrors the web: network status + WiFi config.
+// Networking submenu - mirrors the web: network status + WiFi config.
 static bool s_wifiOn = true;  // UI intent for the WiFi radio (default on, matches boot)
 static void wifiPost(bool on) { uint8_t b = on ? 1 : 0; controlPostBody(CMD_WIFI_ENABLE, &b, 1); }
 static void netWifiToggleCb(lv_event_t *) { s_wifiOn = !s_wifiOn; wifiPost(s_wifiOn); openNetworking(nullptr); }
@@ -1019,7 +1019,7 @@ static void openNetworking(lv_event_t *) {
   listBack(page, settingsBackCb);
   focusIdx(s_netFocus);
 }
-// Quick toggles — opened by the USR1 button (GPIO0 on the T-Pager). Fast access
+// Quick toggles - opened by the USR1 button (GPIO0 on the T-Pager). Fast access
 // to enable/disable BINGO + WiFi without diving through menus.
 // A label + switch row inside the quick-menu overlay card. The switch joins the
 // modal-only group (NOT the page group), like modalBtn().
@@ -1047,7 +1047,7 @@ static lv_obj_t *quickSwitch(lv_obj_t *card, const char *label, bool on, lv_even
   lv_group_add_obj(s_modalGroup, sw);
   return sw;
 }
-// Quick menu — a top-layer OVERLAY (not a page), so it never tears down / stops
+// Quick menu - a top-layer OVERLAY (not a page), so it never tears down / stops
 // what's running underneath (e.g. an active DF sweep keeps going and you return
 // to it). Long-press again / tap outside / Backspace closes it.
 static void openQuick(lv_event_t *) {
@@ -1116,7 +1116,7 @@ static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) 
 }
 static void blastStopCb(lv_event_t *) { cmdNodeBlast(true); }
 static void blastStartConfirmed(lv_event_t *) {
-  static hackmesh_NodeBlast nb;  // ~2.6 KB — keep off the 8 KB UI-task stack (reboot-on-start)
+  static hackmesh_NodeBlast nb;  // ~2.6 KB - keep off the 8 KB UI-task stack (reboot-on-start)
   nb = hackmesh_NodeBlast_init_zero;
   String all = lv_textarea_get_text(taBlNames);
   for (int s = 0; s < (int)all.length() && nb.names_count < 64;) {
@@ -1141,7 +1141,7 @@ static void blastStartConfirmed(lv_event_t *) {
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (pb_encode(&os, hackmesh_NodeBlast_fields, &nb)) controlPostBody(CMD_NODEBLAST, buf, os.bytes_written);
 }
-// Node Blast is aggressive (floods the mesh with spoofed NodeInfo) — gate it.
+// Node Blast is aggressive (floods the mesh with spoofed NodeInfo) - gate it.
 static void blastStartCb(lv_event_t *) {
   confirmModal(LV_SYMBOL_WARNING " Start Node Blast?\nFloods the mesh with spoofed nodes. Only on a mesh you are authorized to test.",
                blastStartConfirmed);
@@ -1230,7 +1230,7 @@ static void impSendConfirmed(lv_event_t *) {
   if (pb_encode(&os, hackmesh_Impersonate_fields, &im)) controlPostBody(CMD_IMPERSONATE, buf, os.bytes_written);
   showMenu();
 }
-// Impersonate forges a message from another node — gate it behind a confirm.
+// Impersonate forges a message from another node - gate it behind a confirm.
 static void impSendCb(lv_event_t *) {
   confirmModal(LV_SYMBOL_WARNING " Send as a spoofed node?\nTransmits a forged message onto the mesh.",
                impSendConfirmed);
@@ -1260,7 +1260,7 @@ static void openImpersonate(lv_event_t *) {
   impNodePickCb(nullptr);  // seed s_impFrom with the first listed node
   if (int pf = atkPrefill(ddImpNode)) {  // stashed via Node DB "Use for attacks"
     s_impFrom = s_atkNode;
-    if (pf == 2) {  // beyond the shown slice — dropdown can't display it
+    if (pf == 2) {  // beyond the shown slice - dropdown can't display it
       char t[48];
       snprintf(t, sizeof(t), "spoof as: !%08x (from Node DB)", (unsigned)s_atkNode);
       fieldLabel(page, t);
@@ -1314,7 +1314,7 @@ static void cmdTraceCrash(bool stop) {
 }
 static void trkillStopCb(lv_event_t *) { cmdTraceCrash(true); }
 static void trkillStartConfirmed(lv_event_t *) { cmdTraceCrash(false); }
-// Crashes/reboots a real node — gate it hard.
+// Crashes/reboots a real node - gate it hard.
 static void trkillStartCb(lv_event_t *) {
   if (!s_tkTarget) return;  // no victim picked
   confirmModal(LV_SYMBOL_WARNING " Crash this node?\nWatchdog-reboots the target (esp. ESP32-C6) for as long as it runs. Only on a mesh you are authorized to test.",
@@ -1347,7 +1347,7 @@ static void openTrkill(lv_event_t *) {
   tkNodePickCb(nullptr);  // seed s_tkTarget with the first listed node
   if (int pf = atkPrefill(ddTkNode)) {  // stashed via Node DB "Use for attacks"
     s_tkTarget = s_atkNode;
-    if (pf == 2) {  // beyond the shown slice — dropdown can't display it
+    if (pf == 2) {  // beyond the shown slice - dropdown can't display it
       char t[48];
       snprintf(t, sizeof(t), "target: !%08x (from Node DB)", (unsigned)s_atkNode);
       fieldLabel(page, t);
@@ -1432,7 +1432,7 @@ static void openIdentity(lv_event_t *) {
 // configurable (default 1 = TEXT_MESSAGE_APP). Incoming messages on the tuned
 // channel appear in the log below (rebuilt on change in screenService).
 static void postChat(const hackmesh_Chat &ch) { postCmd(CMD_CHAT, hackmesh_Chat_fields, ch); }
-// Chat session config held in statics so it survives page navigation — the
+// Chat session config held in statics so it survives page navigation - the
 // conversation screen and its Options screen are separate pages.
 static uint8_t s_chatChan = 0x08;
 static char s_chatKeyB64[48] = "AQ==";
@@ -1526,7 +1526,7 @@ static void addChatBubble(lv_obj_t *parent, uint32_t from, bool mine, const char
   // can't land on one and enter LVGL edit-mode (which would trap the encoder and
   // stop scrolling). History scrolls via the chatLog container itself.
 }
-// Chat Options — the setup that used to crowd the chat page: channel picker,
+// Chat Options - the setup that used to crowd the chat page: channel picker,
 // hash/key, portnum, and announce-NodeInfo. Reached from the chat's gear button;
 // Back returns to the conversation.
 static void openChatOptions(lv_event_t *) {
@@ -1557,7 +1557,7 @@ static void openChatOptions(lv_event_t *) {
   addBack(page, openChat);  // Back = return to the conversation
   lv_group_focus_obj(ddChatChan);
 }
-// Chat — full-screen conversation (the home of the chat app). The bubble log
+// Chat - full-screen conversation (the home of the chat app). The bubble log
 // fills most of the screen; a message box + Send sit at the bottom; a gear
 // button opens Options (channel/portnum/announce). Back leaves the chat app.
 // A transparent, non-scrollable horizontal strip that packs its children on one
@@ -1598,7 +1598,7 @@ static void openChat(lv_event_t *) {
   keysGet(&g_keys);
 
   // Default the chat to the FIRST stored channel (its hash + key), not the raw
-  // 0x08 fallback — do it once so later edits stick.
+  // 0x08 fallback - do it once so later edits stick.
   if (!s_chatInited) {
     s_chatInited = true;
     if (g_chans.channels_count > 0) {
@@ -1745,7 +1745,7 @@ static void chDeleteCb(lv_event_t *) {
 }
 static void chBackCb(lv_event_t *) { openChannels(nullptr); }
 // Compute the header hash from the current name + selected key (XOR name ^ XOR
-// expanded PSK) — same as the web ⚙, so a channel built on-device gets the
+// expanded PSK) - same as the web ⚙, so a channel built on-device gets the
 // correct hash instead of a hand-typed guess.
 static void chComputeCb(lv_event_t *) {
   int sel = lv_dropdown_get_selected(ddChKey);  // 0 = (none) -> unencrypted
@@ -1823,7 +1823,7 @@ static void openTime(lv_event_t *) {
   fmtLocalTime(l, sizeof(l));
   timeLbl = infoRow(page, l);  // ticked live in screenService()
   GpsFix fx = gpsFix();
-  // Link liveness — proves we're actually talking to the module (vs powered but
+  // Link liveness - proves we're actually talking to the module (vs powered but
   // silent = dead/miswired), independent of whether it has a fix yet.
   uint32_t rx = gpsLastRxMs();
   uint32_t age = rx ? (millis() - rx) : 0;
@@ -1845,7 +1845,7 @@ static void openTime(lv_event_t *) {
   lv_table_set_row_cnt(t, r);
 #if defined(BOARD_HAS_GPS_GATE)
   // The GPS rail is gated via the XL9555 (BOARD_HAS_GPS_GATE). Boards without a
-  // gate (T-Deck: GPS shares the peripheral rail) omit the toggle — it'd lie.
+  // gate (T-Deck: GPS shares the peripheral rail) omit the toggle - it'd lie.
   switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
 #endif
   addBack(page, settingsBackCb);
@@ -1879,7 +1879,7 @@ static void openDFView() {
   char nm[40];
   uint32_t t = dfTarget();
   if (!nodeDbName(t, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)t);
-  infoRow(page, nm);  // target name — a focus stop so it can be scrolled into view
+  infoRow(page, nm);  // target name - a focus stop so it can be scrolled into view
   dfRssiLbl = infoRow(page, "-- dBm  (waiting)");  // ticked live in screenService
   // Live RSSI-vs-time line: sweep the antenna and watch the trace rise/fall.
   // Read-only (not in the focus group) so it never traps the encoder.
@@ -1975,7 +1975,7 @@ static void openDF(lv_event_t *) {
 
 static void openSdCap(lv_event_t *);
 // Destructive-format confirm gate. Format wipes the card no matter what, so it
-// never fires on a single tap — this second screen is the confirmation.
+// never fires on a single tap - this second screen is the confirmation.
 static void openSdFormatConfirm(lv_event_t *) {
   page = newPage("Format microSD");
   infoRow(page, LV_SYMBOL_WARNING " Format SD card?");
@@ -1986,7 +1986,7 @@ static void openSdFormatConfirm(lv_event_t *) {
   });
   addBtn(page, "Cancel", [](lv_event_t *) { openSdCap(nullptr); });
   addBack(page, [](lv_event_t *) { openSdCap(nullptr); });
-  focusIdx(1);  // default to Cancel — Format is the deliberate choice
+  focusIdx(1);  // default to Cancel - Format is the deliberate choice
 }
 static void openSdCap(lv_event_t *) {
   s_setFocus = 3;  // "microSD" in the Settings submenu
@@ -2024,16 +2024,16 @@ static void openRelay(lv_event_t *) {
   infoRow(page, l);
   addBtn(page, relayActive() ? "Stop relaying" : "Start relaying", [](lv_event_t *) {
     relaySetActive(!relayActive());
-    relaySave();       // persists — the relay is a background service now
+    relaySave();       // persists - the relay is a background service now
     openRelay(nullptr);  // rebuild to reflect the new state
   });
   addBack(page, utilsBackCb);
   focusIdx(0);
 }
-// Utils — non-offensive tools. Attack utils — the offensive ones (gated by
+// Utils - non-offensive tools. Attack utils - the offensive ones (gated by
 // confirm modals on their own pages). Meshtastic settings lives in openMesh.
 static void openUtils(lv_event_t *) {
-  s_rootFocus = 0;  // "Utils" — first in the root menu
+  s_rootFocus = 0;  // "Utils" - first in the root menu
   page = newListPage("Utils");
   listItem(page, LV_SYMBOL_GPS, "Direction Find", openDF);
   listItem(page, LV_SYMBOL_BELL, "BINGO", openBingo);
@@ -2054,7 +2054,7 @@ static void openAttack(lv_event_t *) {
 // ---- per-node actions (tap a Node DB row) ------------------------------------
 // Node DB is searchable/paginated, so it's THE place to find a node; a 200-entry
 // unsorted dropdown on the attack pages is a nightmare. "Use for attacks" stashes
-// the node in s_atkNode (declared up top) and jumps to Attack utils —
+// the node in s_atkNode (declared up top) and jumps to Attack utils -
 // Impersonate / Traceroute Crash open prefilled with it.
 static int s_ndbSel = -1;       // row index the open action modal refers to
 static void ndbCloneCb(lv_event_t *) {  // adopt this node's identity as our OWN
@@ -2075,7 +2075,7 @@ static void ndbAtkCb(lv_event_t *) {  // stash as attack target -> open Attack u
   openAttack(nullptr);  // lands on the attack menu; pages open prefilled
 }
 // The row's user_data holds the node index; tapping opens the action chooser
-// (an overlay like the quick menu — the page underneath stays put).
+// (an overlay like the quick menu - the page underneath stays put).
 static void nodeRowCb(lv_event_t *e) {
   s_ndbSel = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
   char nm[48], cap[80];
@@ -2120,7 +2120,7 @@ static void nodeRowCb(lv_event_t *e) {
 }
 static void openNodeDb(lv_event_t *);
 static void openNdbClearConfirm(lv_event_t *);
-static int s_ndbOff = 0;  // Node DB page offset — each row is a heavy lv_btn, so
+static int s_ndbOff = 0;  // Node DB page offset - each row is a heavy lv_btn, so
                           // the ~1000-entry table is paginated (50/page) to keep
                           // the internal heap from overflowing and rebooting.
 static char s_ndbFilter[24] = "";   // search query (name / short / id substring)
@@ -2129,7 +2129,7 @@ static lv_obj_t *taNdbFilter = nullptr;
 // click event means newPage() builds the new page while the old one is still
 // pending an async delete -> ~100 lv_btns at once -> heap OOM -> reboot. So the
 // in-page controls just SET this flag; screenService() tears the old page down
-// synchronously (safe: not inside a widget event) and rebuilds — never 2x.
+// synchronously (safe: not inside a widget event) and rebuilds - never 2x.
 static bool s_ndbRebuild = false;
 
 // Case-insensitive: does the query occur in this node's long+short name or id?
@@ -2155,7 +2155,7 @@ static void openNodeDb(lv_event_t *) {
   addBtn(page, LV_SYMBOL_KEYBOARD " Search", [](lv_event_t *) {
     strlcpy(s_ndbFilter, lv_textarea_get_text(taNdbFilter), sizeof(s_ndbFilter));
     s_ndbOff = 0;
-    s_ndbRebuild = true;  // deferred rebuild (see s_ndbRebuild) — not from this event
+    s_ndbRebuild = true;  // deferred rebuild (see s_ndbRebuild) - not from this event
   });
   if (s_ndbFilter[0])
     addBtn(page, LV_SYMBOL_CLOSE " Clear filter", [](lv_event_t *) { s_ndbFilter[0] = 0; s_ndbOff = 0; s_ndbRebuild = true; });
@@ -2195,7 +2195,7 @@ static void openNodeDb(lv_event_t *) {
 }
 // Fresh entry from the Meshtastic menu starts unfiltered at page 0.
 static void openNodeDbMenu(lv_event_t *e) { s_ndbOff = 0; s_ndbFilter[0] = 0; openNodeDb(e); }
-// Clear the DEVICE NodeDB (RAM + SD) — destructive, so gate behind a confirm.
+// Clear the DEVICE NodeDB (RAM + SD) - destructive, so gate behind a confirm.
 static void openNdbClearConfirm(lv_event_t *) {
   page = newPage("Clear Node DB");
   char l[48];
@@ -2210,7 +2210,7 @@ static void openNdbClearConfirm(lv_event_t *) {
   addBack(page, openNodeDb);
   focusIdx(2);  // default focus on Cancel, not the destructive button
 }
-// Hop limit — a global for every packet WE craft (blast/impersonate/chat/
+// Hop limit - a global for every packet WE craft (blast/impersonate/chat/
 // nodeinfo). DF keeps its own hop for probes. Persisted via CMD_SET_CONFIG.
 static void applyHopCb(lv_event_t *) {
   cmdConfig(config.region, config.modem, config.radio, (uint8_t)lv_dropdown_get_selected(ddHop));
@@ -2220,7 +2220,7 @@ static void openHop(lv_event_t *) {
   s_meshFocus = 5;  // "Hop limit" in the Meshtastic settings menu
   page = newPage("Hop limit");
   fieldLabel(page, "hop limit for crafted packets");
-  fieldLabel(page, "(blast / impersonate / chat / nodeinfo — DF has its own)");
+  fieldLabel(page, "(blast / impersonate / chat / nodeinfo - DF has its own)");
   ddHop = lv_dropdown_create(page);
   lv_dropdown_set_options(ddHop, "0\n1\n2\n3\n4\n5\n6\n7");
   lv_dropdown_set_selected(ddHop, config.hop <= 7 ? config.hop : 3);
@@ -2284,7 +2284,7 @@ static void doTouchCalibrate(lv_event_t *) {
 }
 #endif
 // Return to a multi-app launcher (bmorcelli/Launcher etc.): set the boot
-// partition to another bootable app slot — the launcher — and restart. Prefer a
+// partition to another bootable app slot - the launcher - and restart. Prefer a
 // factory partition, else any OTA app slot that isn't the one we're running from.
 // If there's no such slot (our own single-app flash), it degrades to a plain
 // reboot, so the button is harmless when no launcher is installed.
@@ -2324,29 +2324,29 @@ static void meterRow(lv_obj_t *parent, const char *caption, int pct, lv_color_t 
 static void openSystem(lv_event_t *);
 static void sysBackCb(lv_event_t *) { openSystem(nullptr); }
 static int s_sysFocus = 0;
-// System > Resources — live usage meters + charger ground truth.
+// System > Resources - live usage meters + charger ground truth.
 static void openSysRes(lv_event_t *) {
   s_sysFocus = 0;
   page = newPage("Resources");
   char l[96];
   { uint32_t freeKb = ESP.getFreeHeap() / 1024, totKb = ESP.getHeapSize() / 1024;
     uint32_t usedKb = totKb - freeKb;
-    snprintf(l, sizeof(l), "heap — %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / (totKb ? totKb : 1)),
+    snprintf(l, sizeof(l), "heap - %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / (totKb ? totKb : 1)),
              (unsigned)usedKb, (unsigned)totKb);
     meterRow(page, l, (int)(usedKb * 100 / (totKb ? totKb : 1)), lv_color_hex(0xff79c6)); }
   if (ESP.getPsramSize()) {
     uint32_t freeKb = ESP.getFreePsram() / 1024, totKb = ESP.getPsramSize() / 1024;
     uint32_t usedKb = totKb - freeKb;
-    snprintf(l, sizeof(l), "psram — %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / totKb),
+    snprintf(l, sizeof(l), "psram - %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / totKb),
              (unsigned)usedKb, (unsigned)totKb);
     meterRow(page, l, (int)(usedKb * 100 / totKb), lv_color_hex(0xbd93f9));
   }
   Power pw = powerRead();
   if (pw.present) {
-    snprintf(l, sizeof(l), "battery — %u%% (%u mV, %s %d mA, %d C)", pw.soc, pw.mv,
+    snprintf(l, sizeof(l), "battery - %u%% (%u mV, %s %d mA, %d C)", pw.soc, pw.mv,
              pw.charging ? "+" : "", pw.currentMa, pw.tempC);
     meterRow(page, l, pw.soc, lv_color_hex(0x50fa7b));
-    // Raw BQ25896 charger state — ground truth for "is it actually charging?".
+    // Raw BQ25896 charger state - ground truth for "is it actually charging?".
     ChargerStatus cs = powerChargerStatus();
     if (cs.present) {
       static const char *VB[] = {"none", "USB-SDP", "USB-CDP", "USB-DCP", "?", "adapter", "nonstd", "OTG"};
@@ -2363,7 +2363,7 @@ static void openSysRes(lv_event_t *) {
   }
   addBack(page, sysBackCb);
 }
-// System > Controls — keyboard/audio/screen.
+// System > Controls - keyboard/audio/screen.
 static void openSysCtl(lv_event_t *) {
   s_sysFocus = 1;
   page = newPage("Controls");
@@ -2374,7 +2374,7 @@ static void openSysCtl(lv_event_t *) {
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
   });
-  // Screen brightness 5..255 backlight — applies live.
+  // Screen brightness 5..255 backlight - applies live.
   s_brightLbl = fieldLabel(page, "");
   lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", s_brightness);
   lv_obj_t *bri = lv_slider_create(page);
@@ -2383,7 +2383,7 @@ static void openSysCtl(lv_event_t *) {
   lv_obj_set_width(bri, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(bri);
-  // Volume 1..100 — beeps a test tone at the new level on every change.
+  // Volume 1..100 - beeps a test tone at the new level on every change.
   s_volLbl = fieldLabel(page, "");
   lv_label_set_text_fmt(s_volLbl, "Volume: %d", audioVolume());
   lv_obj_t *vol = lv_slider_create(page);
@@ -2394,7 +2394,7 @@ static void openSysCtl(lv_event_t *) {
   focusable(vol);
   addBack(page, sysBackCb);
 }
-// System > Maintenance — destructive / device-lifecycle actions.
+// System > Maintenance - destructive / device-lifecycle actions.
 static void openSysMnt(lv_event_t *) {
   s_sysFocus = 2;
   page = newPage("Maintenance");
@@ -2418,7 +2418,7 @@ static void openSystem(lv_event_t *) {
   focusIdx(s_sysFocus);
 }
 
-// Settings submenu — device-level config: networking, GPS/time, system.
+// Settings submenu - device-level config: networking, GPS/time, system.
 static void openSettings(lv_event_t *) {
   s_rootFocus = 5;  // "Settings" in the root menu
   page = newListPage("Settings");
@@ -2447,7 +2447,7 @@ static void showSplash() {
   lv_obj_t *img = lv_img_create(s);
   lv_img_set_src(img, &hm_splash);
   // The emblem (200x160) + title (33) + sub (19) + board (19) = 231 px of splash
-  // content — the T-Pager's rotated 222 px height clips the last line at the
+  // content - the T-Pager's rotated 222 px height clips the last line at the
   // bottom. Shrink the emblem on short displays so everything fits.
   { int H = gfx.height();
     if (231 > H - 8) {
@@ -2461,7 +2461,7 @@ static void showSplash() {
   lv_obj_set_style_text_font(title, &hm_font_big, 0);
   lv_obj_set_style_text_color(title, lv_color_hex(0x50fa7b), 0);
 
-  lv_obj_t *sub = lv_label_create(s);  // ASCII only — the font has no U+00B7 dot
+  lv_obj_t *sub = lv_label_create(s);  // ASCII only - the font has no U+00B7 dot
   lv_label_set_text(sub, "Meshtastic multitool");
   lv_obj_set_style_text_color(sub, lv_color_hex(0xbd93f9), 0);
   lv_obj_t *board = lv_label_create(s);
@@ -2513,7 +2513,7 @@ void screenBegin() {
 #endif
 #if defined(KB_BL_PIN)
   // Keyboard LED PWM (KB_BL_PIN). On the T-Deck GPIO46 is a
-  // strapping pin and the keyboard has its own MCU-driven backlight — don't
+  // strapping pin and the keyboard has its own MCU-driven backlight - don't
   // attach LEDC to it.
   ledcAttach(KB_BL_PIN, 1000, 8);  // keyboard LED backlight (PWM), restore persisted level
   { Preferences kp; if (kp.begin("hm-scr", true)) { s_kbBright = kp.getUChar("kbbl", 0); kp.end(); } }
@@ -2541,7 +2541,7 @@ void screenBegin() {
   lv_disp_set_theme(disp, th);
 
   // Force hm_font everywhere via the inheritable text_font style. Apply it to the
-  // active screen AND the top/sys layers — dropdown lists & other popups render
+  // active screen AND the top/sys layers - dropdown lists & other popups render
   // on the top layer, not under the screen, so they'd otherwise miss the font
   // (ASCII/symbols come from Montserrat, but emoji would show as tofu).
   static lv_style_t fontStyle;
@@ -2553,7 +2553,7 @@ void screenBegin() {
 
   // One flat "row" look shared by sub-page buttons (addBtn) AND the root menu
   // items, so menus and submenus match instead of raised-vs-list. Dracula card
-  // color, left-aligned text, no shadow/border — clean list rows.
+  // color, left-aligned text, no shadow/border - clean list rows.
   lv_style_init(&s_rowStyle);
   lv_style_set_bg_color(&s_rowStyle, lv_color_hex(0x343746));
   lv_style_set_bg_opa(&s_rowStyle, LV_OPA_COVER);
@@ -2574,7 +2574,7 @@ void screenBegin() {
 
   group = lv_group_create();
   // Bright-green focus highlight applied per-widget by focusable(). Use a BORDER
-  // (drawn inside the widget's own bounds) plus a green bg tint — NOT outline or
+  // (drawn inside the widget's own bounds) plus a green bg tint - NOT outline or
   // shadow, which draw outside the widget and bleed onto tightly-stacked neighbors.
   lv_style_init(&s_focusStyle);
   lv_style_set_border_color(&s_focusStyle, lv_color_hex(0x50fa7b));
@@ -2584,14 +2584,14 @@ void screenBegin() {
   lv_style_set_bg_opa(&s_focusStyle, LV_OPA_COVER);
   lv_style_set_outline_width(&s_focusStyle, 0);  // kill the theme's default focus outline
   // Quick-menu switches: the border+fill focus cue is invisible on a switch's
-  // small track — give them a green drop shadow instead. (Shadows draw OUTSIDE
+  // small track - give them a green drop shadow instead. (Shadows draw OUTSIDE
   // the widget, so this is only for spaced-out rows like the quick menu, not
   // the tightly stacked list rows.)
   lv_style_init(&s_focusShadowStyle);
   lv_style_set_shadow_width(&s_focusShadowStyle, 16);
   lv_style_set_shadow_color(&s_focusShadowStyle, lv_color_hex(0x50fa7b));
   lv_style_set_shadow_opa(&s_focusShadowStyle, LV_OPA_60);
-  // Read-only rows: a subtle green-text cursor (no border/fill — not a button).
+  // Read-only rows: a subtle green-text cursor (no border/fill - not a button).
   lv_style_init(&s_focusTextStyle);
   lv_style_set_text_color(&s_focusTextStyle, lv_color_hex(0x50fa7b));
   lv_style_set_outline_width(&s_focusTextStyle, 0);
@@ -2640,7 +2640,7 @@ void screenBegin() {
   modLbl = lv_label_create(scr);  // keyboard modifier latch indicator, left of battery
   lv_obj_set_style_text_color(modLbl, lv_color_hex(0xffb86c), 0);  // orange, like the SYM key
   lv_label_set_text(modLbl, "");
-  // Fixed right-anchored slots (NOT chained align_to — the labels are usually
+  // Fixed right-anchored slots (NOT chained align_to - the labels are usually
   // empty, so relative alignment collapsed them onto the battery). Battery is ~56px.
   lv_obj_align(modLbl, LV_ALIGN_TOP_RIGHT, -62, 2);
   gpsLbl = lv_label_create(scr);  // GPS status, left of the modifier indicator
@@ -2650,13 +2650,13 @@ void screenBegin() {
   lv_label_set_text(rfLbl, "");
   lv_obj_align(rfLbl, LV_ALIGN_TOP_RIGHT, -114, 2);
 
-  // root menu — mirrors the web tabs; each item opens a sub-page that posts the
+  // root menu - mirrors the web tabs; each item opens a sub-page that posts the
   // same CmdType the web/serial front-ends use.
   menuList = lv_list_create(scr);
   lv_obj_set_size(menuList, W - 8, H - 24);
   lv_obj_align(menuList, LV_ALIGN_BOTTOM_MID, 0, -2);
   lv_obj_set_scroll_dir(menuList, LV_DIR_VER);  // vertical only
-  // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
+  // Emoji icons - all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
       {"\U0001F9F0", "Utils", openUtils},          {"\U0001F4A5", "Attack utils", openAttack},
       {"\U0001F4E6", "Packets", openPkts},         {"\U0001F4CB", "Log", openLog},
@@ -2706,7 +2706,7 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
 }
 // ---- packet detail: web-analyzer-style breakdown, read-only + id shuffle / ----
 // ---- 1-byte bruteforce / TX replay -------------------------------------------
-// The packet ring is LIVE — a busy mesh overwrites slots any second, so the
+// The packet ring is LIVE - a busy mesh overwrites slots any second, so the
 // detail view works on a SNAPSHOT taken at open; every action acts on the
 // snapshot and the breakdown refreshes IN PLACE (no page teardown).
 static PktEntry s_pktWork;         // snapshot of the packet under inspection
@@ -2718,7 +2718,7 @@ static void pktBackCb(lv_event_t *) { s_pktBrute = 0; openPkts(nullptr); }  // d
 
 static void pktTxCb(lv_event_t *) {  // replay the snapshot verbatim on-air
   if (!s_pktWork.pi.len) return;
-  // CMD_TX_FRAME's body IS the raw frame (same convention as /api/tx) — NOT an
+  // CMD_TX_FRAME's body IS the raw frame (same convention as /api/tx) - NOT an
   // encoded Frame protobuf (that put the wrapper bytes on-air: wrong header).
   controlPostBody(CMD_TX_FRAME, s_pktWork.pi.bytes, s_pktWork.pi.len);
   screenNotify("packet queued for TX", false);
@@ -2726,7 +2726,7 @@ static void pktTxCb(lv_event_t *) {  // replay the snapshot verbatim on-air
 static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
   PktInfo *pi = &s_pktWork.pi;
   if (pi->len < 16) return;
-  if (s_pktKey == -2) { screenNotify("no key for this packet — try 1B or add the PSK in Keys", true); return; }
+  if (s_pktKey == -2) { screenNotify("no key for this packet - try 1B or add the PSK in Keys", true); return; }
   uint8_t key[32];
   size_t klen;
   if (s_pktKey == -3) { uint8_t raw[1] = {(uint8_t)s_pktBrute}; klen = meshExpandKey(raw, 1, key); }  // bruteforced 1-byte PSK
@@ -2744,7 +2744,7 @@ static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
 }
 // Sweep all 255 one-byte PSKs (Meshtastic key index expanded into the default
 // 16-byte key) against the snapshot; a hit = payload parses as Data with a
-// known portnum. ~255 small AES-CTR decrypts — sub-second on the UI task.
+// known portnum. ~255 small AES-CTR decrypts - sub-second on the UI task.
 static void pktBruteCb(lv_event_t *) {
   PktInfo *pi = &s_pktWork.pi;
   if (pi->len < 16) return;
@@ -2801,7 +2801,7 @@ static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
   uint32_t from = rd32le(b + 4), id = rd32le(b + 8);
   size_t elen = n - 16;
   uint8_t dec[256];
-  // A key only MATCHES when the plaintext parses as Data with a real portnum —
+  // A key only MATCHES when the plaintext parses as Data with a real portnum -
   // wrong-key garbage often "decodes" with every field unknown (portnum 0).
   if (s_pktBrute) {  // armed by the bruteforce button
     uint8_t raw[1] = {(uint8_t)s_pktBrute};
@@ -2840,7 +2840,7 @@ static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
 }
 
 
-// Rebuild the breakdown inside s_pktBody (in place — page, action bar and Back
+// Rebuild the breakdown inside s_pktBody (in place - page, action bar and Back
 // stay put, so no whole-screen teardown flicker after a shuffle/bruteforce).
 static void pktRefresh() {
   if (!s_pktBody) return;
@@ -2892,7 +2892,7 @@ static void pktRefresh() {
   fieldLabel(page_, "data");
   if (s_pktKey == -2) {
     t = kvTable(page_, 1);
-    kvRow(t, 0, "payload", n > 16 ? "encrypted — no matching key (add it under Meshtastic settings > Keys, or try 1B)" : "(none)");
+    kvRow(t, 0, "payload", n > 16 ? "encrypted - no matching key (add it under Meshtastic settings > Keys, or try 1B)" : "(none)");
     lv_table_set_row_cnt(t, 1);
   } else {
     t = kvTable(page_, 10);
@@ -2978,7 +2978,7 @@ static void pktRefresh() {
 }
 static void openPacket(PktEntry *e) {
   if (!e) return;
-  s_pktWork = *e;  // SNAPSHOT — the ring slot is live and can be overwritten
+  s_pktWork = *e;  // SNAPSHOT - the ring slot is live and can be overwritten
   s_pktKey = -2;
   page = newPage("Packet");
   channelsGet(&g_chans);  // for channel-name lookup + keyring
@@ -2995,7 +2995,7 @@ static void openPacket(PktEntry *e) {
   lv_obj_set_style_pad_row(s_pktBody, 4, 0);
   lv_obj_clear_flag(s_pktBody, LV_OBJ_FLAG_SCROLLABLE);
   pktRefresh();
-  // Actions — id shuffle (re-encrypts under the matched key), bruteforce 1-byte
+  // Actions - id shuffle (re-encrypts under the matched key), bruteforce 1-byte
   // PSKs, replay verbatim. Read-only otherwise.
   s_pktBar = hBar(page);
   lv_obj_t *sh = addBtn(s_pktBar, "\U0001F3B2 id", pktShuffleCb);
@@ -3008,7 +3008,7 @@ static void openPacket(PktEntry *e) {
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top; wheel scrolls down
 }
 // Packets page: the packet ring, newest first; tap a row -> openPacket detail.
-// Rebuilds are coalesced (s_pktsDirtyAt + 500 ms in screenService) — a busy mesh
+// Rebuilds are coalesced (s_pktsDirtyAt + 500 ms in screenService) - a busy mesh
 // mustn't rebuild the page per frame.
 static void pktInspectCb(lv_event_t *e) {
   int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
@@ -3031,7 +3031,7 @@ static void openPkts(lv_event_t *) {
   focusIdx(0);
 }
 
-// Fullscreen proximity alert — a very strong DIRECT packet means the sender is
+// Fullscreen proximity alert - a very strong DIRECT packet means the sender is
 // right here. Names come from the node DB; buzz the motor.
 static void showBingo(uint32_t from, int rssi) {
   if (bingoOverlay) lv_obj_del(bingoOverlay);
@@ -3043,7 +3043,7 @@ static void showBingo(uint32_t from, int rssi) {
   char name[48];
   if (!nodeDbName(from, name, sizeof(name))) snprintf(name, sizeof(name), "!%08x", (unsigned)from);
   // Whole splash in the big font (size 30, keeps Serbian glyphs in node names) so
-  // it's legible across the room — not just the title.
+  // it's legible across the room - not just the title.
   lv_obj_t *title = lv_label_create(bingoOverlay);
   lv_label_set_text(title, "BINGO!");
   lv_obj_set_style_text_font(title, &hm_font_big, 0);
@@ -3067,7 +3067,7 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
                 unsigned rawLen, int rssi, float snr, unsigned char dir) {
   if (!logList) return;
   // BINGO: strong + DIRECT (hop_limit == hop_start, not relayed) RF frame we RECEIVED.
-  // Our own TX (dir==2) must never trigger it — the blast crafts hop 3/3 (looks direct).
+  // Our own TX (dir==2) must never trigger it - the blast crafts hop 3/3 (looks direct).
   if (kind == 0 && dir != 2 && s_bingoOn && raw && rawLen > 12 && rssi >= s_bingoThresh) {
     uint8_t flags = raw[12];
     static uint32_t lastBingo = 0;
@@ -3141,7 +3141,7 @@ void screenNotify(const char *text, bool warn) {
   lv_obj_set_height(s_toast, LV_SIZE_CONTENT);
   lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -8);
   lv_obj_set_style_bg_color(s_toast, lv_color_hex(0x282a36), 0);
-  lv_obj_set_style_bg_opa(s_toast, LV_OPA_COVER, 0);  // opaque — no bleed-through
+  lv_obj_set_style_bg_opa(s_toast, LV_OPA_COVER, 0);  // opaque - no bleed-through
   lv_obj_set_style_border_width(s_toast, 2, 0);
   lv_obj_set_style_border_color(s_toast, lv_color_hex(warn ? 0xff5555 : 0x50fa7b), 0);
   lv_obj_set_style_radius(s_toast, 8, 0);
@@ -3212,7 +3212,7 @@ void screenService() {
     else if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
     else if (chatLog && taChatText) {
       // Chat page: if focus is IN the message history (scrolling bubbles),
-      // Backspace first pops focus back to the input field — only a second
+      // Backspace first pops focus back to the input field - only a second
       // Backspace (from the top controls) leaves the chat.
       lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
       if (foc && lv_obj_get_parent(foc) == chatLog) lv_group_focus_obj(taChatText);
@@ -3272,7 +3272,7 @@ void screenService() {
       audioBegin();  // lazy init on first reading
       int rr = r > -30 ? -30 : (r < -100 ? -100 : r);
       // Pleasant fixed tone, rate-coded: the gap between beeps shrinks as the
-      // signal strengthens (parking-sensor feel) — far less grating than a
+      // signal strengthens (parking-sensor feel) - far less grating than a
       // continuous pitch-swept whine. -100 dBm ~1 beep/s -> -30 dBm ~8 beeps/s.
       int off = 900 - (rr + 100) * 830 / 70;  // -100 -> 900ms gap, -30 -> ~70ms
       audioPulse(784, 55, (uint16_t)off);     // 784 Hz (G5), 55ms blips
@@ -3319,7 +3319,7 @@ void screenService() {
     }
   }
   // Node DB paging: tear the old page down SYNCHRONOUSLY here (we're in the UI
-  // loop, not a widget event) then rebuild — so we never hold the old + new
+  // loop, not a widget event) then rebuild - so we never hold the old + new
   // 50-button pages at once (that OOM'd and rebooted).
   if (s_ndbRebuild) {
     s_ndbRebuild = false;
@@ -3390,12 +3390,12 @@ void screenService() {
       WiFi.scanDelete();
       scanPending = false;
     } else if (n == WIFI_SCAN_FAILED || millis() - s_scanStart > 15000) {
-      // Scan failed outright or starved in WIFI_SCAN_RUNNING — both happen while
+      // Scan failed outright or starved in WIFI_SCAN_RUNNING - both happen while
       // STA is (re)connecting. Re-kick a few times, then admit defeat.
       WiFi.scanDelete();
       if (++s_scanRetries <= 4) scanKick();
       else {
-        lv_dropdown_set_options(ddScan, "(scan failed — STA busy, retry)");
+        lv_dropdown_set_options(ddScan, "(scan failed - STA busy, retry)");
         scanPending = false;
       }
     }

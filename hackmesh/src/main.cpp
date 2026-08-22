@@ -1,7 +1,7 @@
-// hackmesh — a Swiss-army multitool for Meshtastic debugging/hacking.
+// hackmesh - a Swiss-army multitool for Meshtastic debugging/hacking.
 //
 //   * A typed event bus carries RF frames, logs, config-changes and control
-//     signals — one fabric to every consumer. RF payloads stay opaque; `kind`
+//     signals - one fabric to every consumer. RF payloads stay opaque; `kind`
 //     is a transport tag, not a semantic layer. Bus publish is mutex-guarded
 //     (logs come from many tasks); handlers stay quick.
 //   * Bus legs: WebSocket, serial (USB CDC), the on-screen UI (via an IN ring),
@@ -46,7 +46,7 @@
 using namespace hm;
 
 // WiFi is configured at runtime (WifiConfig in NVS), set from any front-end via
-// CMD_SET_WIFI — no compile-time secrets. Defaults to the 'hackmesh' SoftAP;
+// CMD_SET_WIFI - no compile-time secrets. Defaults to the 'hackmesh' SoftAP;
 // point it at your LAN (AP+STA) over serial/web to reach the dashboard on the
 // network. See wifiApply().
 
@@ -112,7 +112,7 @@ struct RfEntry {
   uint32_t freq, ts, epoch;
   float lat, lon;
 };
-static constexpr int RF_RING = 2048;  // ~600 KB in PSRAM (RfEntry ~292 B) — deep history
+static constexpr int RF_RING = 2048;  // ~600 KB in PSRAM (RfEntry ~292 B) - deep history
 static RfEntry *s_rfRing = nullptr;
 static int s_rfHead = 0, s_rfCount = 0;
 
@@ -190,11 +190,11 @@ static size_t encodeWifiEnvelope(uint8_t *buf, size_t cap) {
 
 static hackmesh_WifiState g_wifiState = hackmesh_WifiState_WIFI_STATE_AP_ONLY;
 
-// Cached link status — written ONLY on the loop task and the WiFi-event task,
+// Cached link status - written ONLY on the loop task and the WiFi-event task,
 // read by the HTTP/WS handlers (async task) via fillWifiStatus. This keeps live
 // esp_wifi calls off the async task, so a dashboard client connecting while
 // wifiApply() reconfigures the radio can't race the esp_wifi API.
-// The cache IS a WifiStatus (same fields as the proto) — fillWifiStatus just
+// The cache IS a WifiStatus (same fields as the proto) - fillWifiStatus just
 // copies it and stamps mode/state, so it can't drift from the schema.
 static hackmesh_WifiStatus g_st = hackmesh_WifiStatus_init_zero;
 static bool g_wifiEvtHooked = false;
@@ -219,7 +219,7 @@ static void wifiApply() {
   const char *apPass = w.ap_pass[0] ? w.ap_pass : nullptr;  // null => open AP
   bool wantSta = (w.mode != hackmesh_WifiMode_WIFI_MODE_AP) && w.sta_ssid[0];
 
-  if (!g_wifiEvtHooked) {  // register once — updates state/cache without blocking
+  if (!g_wifiEvtHooked) {  // register once - updates state/cache without blocking
     g_wifiEvtHooked = true;
     WiFi.onEvent([](WiFiEvent_t e) {
       if (e == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
@@ -231,13 +231,13 @@ static void wifiApply() {
         wifiClearSta();
         if (g_wifiState != hackmesh_WifiState_WIFI_STATE_AP_ONLY) {
           g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTING;  // core auto-reconnects
-          // The core's reconnect loop fires this per attempt — 100 lines/toasts
+          // The core's reconnect loop fires this per attempt - 100 lines/toasts
           // per outage. Log the real drop, then at most one flap line per 10 s.
           static uint32_t lastDisc = 0;
           uint32_t now = millis();
           if (wasUp || now - lastDisc > 10000) {
             lastDisc = now;
-            logfW(wasUp ? "wifi: STA disconnected — AP still up" : "wifi: STA still reconnecting…");
+            logfW(wasUp ? "wifi: STA disconnected - AP still up" : "wifi: STA still reconnecting...");
           }
         }
       }
@@ -249,15 +249,15 @@ static void wifiApply() {
   if (wantSta) {
     WiFi.mode(WIFI_AP_STA);       // keep the AP up as a safety net while joining
     WiFi.softAP(apSsid, apPass);
-    WiFi.begin(w.sta_ssid, w.sta_pass);  // async — GOT_IP event finishes it
+    WiFi.begin(w.sta_ssid, w.sta_pass);  // async - GOT_IP event finishes it
     g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTING;
-    logf("wifi: joining '%s'… (AP '%s' stays up)", w.sta_ssid, apSsid);
+    logf("wifi: joining '%s'... (AP '%s' stays up)", w.sta_ssid, apSsid);
   } else {
     WiFi.mode(WIFI_AP);
     WiFi.softAP(apSsid, apPass);
     g_wifiState = hackmesh_WifiState_WIFI_STATE_AP_ONLY;
   }
-  WiFi.setSleep(false);  // disable WiFi modem power-save — otherwise HTTP/WS lag
+  WiFi.setSleep(false);  // disable WiFi modem power-save - otherwise HTTP/WS lag
   strlcpy(g_st.ap_ip, WiFi.softAPIP().toString().c_str(), sizeof(g_st.ap_ip));
   logf("wifi: AP '%s' ip=%s", apSsid, g_st.ap_ip);
 }
@@ -330,7 +330,7 @@ static EnvEncoder const kStateEncoders[] = {
 };
 
 // NodeDb streams its nodes (callback), so a full 1000-node envelope can reach
-// ~57 KB — too big for the stack. Encode into a scratch PSRAM buffer (freed
+// ~57 KB - too big for the stack. Encode into a scratch PSRAM buffer (freed
 // immediately); other envelopes are tiny but share the path harmlessly.
 static void broadcast(EnvEncoder enc) {
   const size_t cap = 80 * 1024;
@@ -354,7 +354,7 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client,
       }
       free(buf);
     }
-    // RF history is pulled by the client over HTTP (/api/history) — reliable and
+    // RF history is pulled by the client over HTTP (/api/history) - reliable and
     // immune to the reconnect churn during page load. WS carries only live state.
     s_wsConn++;
   } else if (type == WS_EVT_DISCONNECT) {
@@ -430,7 +430,7 @@ static void drainCommands() {
       case CMD_SHUTDOWN:
         logf("shutdown requested (PMU power-off)");
 #ifdef HAS_SCREEN
-        powerRequestShutdown();  // UI task opens BATFET (ship mode) — real power-off
+        powerRequestShutdown();  // UI task opens BATFET (ship mode) - real power-off
 #else
         delay(100);
         esp_deep_sleep_start();  // Heltec: no BQ25896/menu, just halt the CPU
@@ -486,7 +486,7 @@ static void drainCommands() {
 
 // --- HTTP ---------------------------------------------------------------------
 static void handleRoot(AsyncWebServerRequest *req) {
-  req->client()->setNoDelay(true);  // disable Nagle — else the 55 KB gz page
+  req->client()->setNoDelay(true);  // disable Nagle - else the 55 KB gz page
                                     // trickles out one ack-clocked segment at a time
   auto *resp = req->beginResponse(200, "text/html", dashboard_html_gz, dashboard_html_gz_len);
   resp->addHeader("Content-Encoding", "gzip");
@@ -502,7 +502,7 @@ void setup() {
   storeBegin();      // key + channel store (NVS; survives app reflash)
   powerBegin();      // RTC -> system time (real log timestamps) + battery + tz
   gpsBegin();        // GPS for wardriving geotags
-  logf("hackmesh booting — meshtastic multitool");
+  logf("hackmesh booting - meshtastic multitool");
 
   wifiApply();  // AP / STA / AP+STA from the stored (NVS) WiFi config
 
@@ -529,7 +529,7 @@ void setup() {
   // Dashboard.
   server.on("/", HTTP_GET, handleRoot);
 
-  // Control plane — protobuf bodies, executed on the loop task.
+  // Control plane - protobuf bodies, executed on the loop task.
   api.get("/api/config", [](Req &, Res &res) {
     hackmesh_Config c = hackmesh_Config_init_zero;
     configFill(&c);
@@ -591,8 +591,8 @@ void setup() {
     res.proto(buf, os.bytes_written);
   });
   // Live status for the web dashboard (radio TX/RX activity, GPS, battery, SD).
-  // JSON (polled by the UI). Battery comes from powerLast() — the UI task's last
-  // cached BQ27220 read — so this handler never touches I2C off-task.
+  // JSON (polled by the UI). Battery comes from powerLast() - the UI task's last
+  // cached BQ27220 read - so this handler never touches I2C off-task.
   api.get("/api/status", [](Req &, Res &res) {
     Power p = powerLast();
     GpsFix g = gpsFix();
@@ -616,7 +616,7 @@ void setup() {
              (unsigned)ws.count(), s_wsConn, s_wsDisc);
     res.json(b);
   });
-  // RF history (the backfill ring) over reliable HTTP, paged — the web pulls this
+  // RF history (the backfill ring) over reliable HTTP, paged - the web pulls this
   // on load instead of relying on the timing-fragile WS backfill. Each page is a
   // concatenation of [uint16 LE len][Envelope bytes] records. Deterministic while
   // the ring isn't wrapped (count < RF_RING). off = frame offset from oldest.
