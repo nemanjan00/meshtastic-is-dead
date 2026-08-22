@@ -284,36 +284,29 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
 - I2C peripheral reads (PCF8563/BQ27220), GPS NMEA.
 
 **Open / TODO**:
-- **On-screen UI must mirror the web UI, simplified for the small screen**
-  (analyzer summary, node-blast, settings, reboot/shutdown, log) — driven by
-  encoder/keyboard, posting the same commands. Big; T-Pager LVGL, untestable
-  until hardware. Heltec has only the e-ink dual-core log (no menu UI).
-- Web Settings tab (keys/channels + region/modem + reboot/shutdown buttons) —
-  schema + client.js ready, tab UI unbuilt. Consider refactoring app.js onto
-  client.js so UI and lib share one path.
-Packet list (web) — final model: **decode-at-ingest**, full decode kept in
-**tracked state** (`dec` keyed by id — NOT plain fields; qrp doesn't track
-Map/Set or post-assign mutation, so reads must go through the proxy). No
-cache/eviction (~120 MB worst case, fine on target). **keyGen token**: on key
-change every packet re-decodes; stale-key async decodes bail before writing, so
-the sweep workflow can't stripe the distinct sets with mixed-key results.
-Filters are **SELECT DISTINCT** (`seen` presence sets → dropdowns, no counts).
-`nodes` (tracked) is the NodeInfo→name registry. Sidebar is **scroll-virtualized**
-(fixed row height, one derived pass → tracked `view.list`, windowed by scrollTop;
-top spacer + window share `winFirst()` so rows align with the scrollbar). Batched
-ingest. Reactivity is by construction: producers are effects, the render reads
-tracked state — no version-counter hacks, no side-channel between effects.
-WS auto-reconnects with exponential backoff (1 s → 10 s cap, reset on open) — no
-1 Hz storm at a rebooting ESP32-S3. Key-change re-decode snapshots byId first
-(correct by design, not rAF timing). See qrp docs/SHARP-EDGES.md.
+- Web packet-list model (kept as the design contract — see qrp SHARP-EDGES):
+  decode-at-ingest into tracked `dec` (keyed by id; qrp doesn't track Map/Set),
+  keyGen token so stale async decodes bail, keyring = manual key + stored PSKs
+  (any key change re-decodes everything), filters = SELECT DISTINCT presence
+  sets, virtualized sidebar, WS reconnect backoff 1 s→10 s, 1-byte PSK
+  bruteforce is a button (on demand only).
+- ~~On-screen UI mirrors the web UI~~ DONE: root menu = Utils (DF, BINGO,
+  Relay, Chat) / Attack utils (Node Blast, Impersonate, Traceroute Crash) /
+  Packets (real history: 24-frame ring, dupe-marked, upstream-schema decode,
+  TX replay + id-shuffle re-encrypt + 1-byte bruteforce) / Log (logs-only) /
+  Meshtastic settings (Radio, Channels, Keys, Node DB w/ per-node actions incl.
+  "Use for attacks" prefill, Identity, Hop limit) / Settings (Networking w/ AP
+  in all modes, GPS/Time, System submenu, microSD). Toasts for wifi:/WARN
+  events; quick menu (USR1 / long-press) = BINGO/Relay/WiFi toggles.
+- ~~Web Settings tab~~ DONE. ~~On-device decrypt with the key store~~ DONE
+  (packet detail keyring loop + meshpkt). ~~Packet craft/replay~~ DONE (web:
+  full editor; device: replay + id shuffle).
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.
-- ~~SD append-only capture + replay (bus leg #4)~~ DONE (`sdcap.cpp`, Apps > SD
-  Capture) — untested on-bench (real card needed; shared-SPI SD write latency
+- ~~SD append-only capture + replay (bus leg #4)~~ DONE (`sdcap.cpp`, Settings >
+  microSD) — untested on-bench (real card needed; shared-SPI SD write latency
   under heavy RX is the risk). ~~RF backfill ring~~ DONE (`main.cpp`) — new web
   clients get the last 128 RF frames from a PSRAM ring.
 - Point Node Blast at a stored channel/key by id instead of raw fields.
-- On-device (C) decrypt path using the key store (currently browser-side only).
-- Packet editing (per-bit / hex / protobuf editors) + craft/replay.
 - Heltec bench: verify GxEPD2 panel class (`src/eink_log.cpp`); add ADC battery
   path (BATTERY_PIN 20 / ADC_CTRL 19) — BQ27220/PCF8563 are T-Pager-only.
 - Meshtastic PHY match on SX1262/LR1121 if RX hears nothing (sync word 0x2b,
