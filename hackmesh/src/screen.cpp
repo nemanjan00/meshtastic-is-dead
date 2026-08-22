@@ -131,6 +131,15 @@ static void focusStop(lv_obj_t *o) {
 // parent opener via focusIdx().
 static int s_rootFocus = 0, s_utilsFocus = 0, s_attackFocus = 0, s_meshFocus = 0, s_netFocus = 0, s_setFocus = 0;
 static lv_event_cb_t s_backCb = nullptr;  // current page's Back action (for Backspace)
+// Packet history store — RF frames live here (raw bytes verbatim + meta), shown
+// on the Packets page. Declared up top: killPage/screenService reference it.
+struct PktInfo { int rssi; float snr; uint16_t len; uint8_t bytes[256]; };
+struct PktEntry { PktInfo pi; uint32_t ms; uint8_t dir; char label[84]; };
+#define PKT_RING 24
+static PktEntry s_pkts[PKT_RING];
+static int s_pktHead = 0, s_pktCount = 0;
+static bool s_pktsActive = false;    // viewing the Packets page -> defer rebuilds
+static bool s_pktsRebuild = false;   // set by screenPush, serviced in screenService
 static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
   int n = (int)lv_obj_get_child_cnt(page);
   if (i < 0 || i >= n) i = 0;
@@ -494,6 +503,7 @@ static void killPage() {
   ddScan = nullptr;
   scanPending = false;
   logActive = false;
+  s_pktsActive = false;  // Packets page torn down -> stop the deferred rebuilds
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   trkillStatus = trkillStartBtn = trkillStopBtn = nullptr;
   timeLbl = nullptr;
@@ -789,6 +799,7 @@ static void openChannels(lv_event_t *);
 static void editKey(int idx);
 static void editChannel(int idx);
 static void openNetworking(lv_event_t *);
+static void openPkts(lv_event_t *);
 static void openSettings(lv_event_t *);
 static void settingsBackCb(lv_event_t *) { openSettings(nullptr); }
 static void openUtils(lv_event_t *);
@@ -800,7 +811,7 @@ static void meshBackCb(lv_event_t *) { openMesh(nullptr); }
 static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt);  // defined near screenPush
 
 static void openLog(lv_event_t *) {
-  s_rootFocus = 2;  // "Log" in the root menu
+  s_rootFocus = 3;  // "Log" in the root menu
   s_backCb = onBack;  // log's Back (logBack) goes to the menu; Backspace matches
   killPage();
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
@@ -2173,7 +2184,7 @@ static void openHop(lv_event_t *) {
   lv_group_focus_obj(ddHop);
 }
 static void openMesh(lv_event_t *) {
-  s_rootFocus = 3;  // "Meshtastic settings" in the root menu
+  s_rootFocus = 4;  // "Meshtastic settings" in the root menu
   page = newListPage();
   listItem(page, LV_SYMBOL_WIFI, "Radio", openRadio);
   listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
@@ -2357,7 +2368,7 @@ static void openSystem(lv_event_t *) {
 
 // Settings submenu — device-level config: networking, GPS/time, system.
 static void openSettings(lv_event_t *) {
-  s_rootFocus = 4;  // "Settings" in the root menu
+  s_rootFocus = 5;  // "Settings" in the root menu
   page = newListPage();
   listItem(page, LV_SYMBOL_WIFI, "Networking", openNetworking);
   listItem(page, LV_SYMBOL_GPS, "GPS/Time", openTime);
@@ -2596,7 +2607,7 @@ void screenBegin() {
   // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
       {"\U0001F9F0", "Utils", openUtils},          {"\U0001F4A5", "Attack utils", openAttack},
-      {"\U0001F4CB", "Log", openLog},
+      {"\U0001F4E6", "Packets", openPkts},         {"\U0001F4CB", "Log", openLog},
       {"\U0001F310", "Meshtastic settings", openMesh},
       {"\U0001F6E0", "Settings", openSettings},
   };
@@ -2627,10 +2638,8 @@ void screenBegin() {
   showSplash();  // dissolve-in boot splash on top of the freshly built menu
 }
 
-// ---- packet preview: click an RF log row to inspect it ----------------------
-// Raw bytes are copied onto the row button (freed on delete); clicking opens a
-// detail page (header, decrypted portnum/text with the default key, hex dump).
-struct PktInfo { int rssi; float snr; uint16_t len; uint8_t bytes[256]; };
+// ---- packet history: RF frames live in their own ring + page, NOT the log ----
+// (the store itself is declared up top, next to the other global UI state).
 static uint32_t rd32le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
@@ -2643,7 +2652,7 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   focusStop(l);  // focus stop so the wheel can scroll a read-only page; not clickable
   return l;
 }
-static void pktBackCb(lv_event_t *) { openLog(nullptr); }
+static void pktBackCb(lv_event_t *) { openPkts(nullptr); }  // detail -> packet list
 static void openPacket(PktInfo *pi) {
   if (!pi) return;
   page = newPage();
@@ -2745,9 +2754,26 @@ static void openPacket(PktInfo *pi) {
   addBack(page, pktBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top; wheel scrolls down
 }
-static void pktFreeCb(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_target(e))); }
-static void pktRowCb(lv_event_t *e) {
-  openPacket((PktInfo *)lv_obj_get_user_data(lv_event_get_current_target(e)));
+// Packets page: the packet ring, newest first; tap a row -> openPacket detail.
+// Rebuilds are deferred (s_pktsRebuild) like the Node DB — screenPush runs in
+// the UI task loop, never in a widget event, but a new packet mid-render still
+// mustn't rebuild under us.
+static void pktInspectCb(lv_event_t *e) {
+  int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  if (idx >= 0 && idx < PKT_RING) openPacket(&s_pkts[idx].pi);
+}
+static void openPkts(lv_event_t *) {
+  s_rootFocus = 2;  // "Packets" in the root menu
+  page = newPage();
+  s_pktsActive = true;  // set AFTER newPage (killPage clears it)
+  if (!s_pktCount) infoRow(page, "(no packets heard yet)");
+  for (int i = 0; i < s_pktCount; i++) {  // newest first
+    int idx = (s_pktHead - 1 - i + 2 * PKT_RING) % PKT_RING;
+    lv_obj_t *b = addBtn(page, s_pkts[idx].label, pktInspectCb);
+    lv_obj_set_user_data(b, (void *)(intptr_t)idx);
+  }
+  addBack(page, onBack);
+  focusIdx(0);
 }
 
 // Fullscreen proximity alert — a very strong DIRECT packet means the sender is
@@ -2795,20 +2821,25 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
       showBingo(rd32le(raw + 4), rssi);
     }
   }
-  String s = (kind == 1 ? "L " : "R ");
+  if (kind == 0) {
+    // RF frame -> the packet ring (raw bytes verbatim), shown on the Packets
+    // page. The log page is logs-only.
+    PktEntry &e = s_pkts[s_pktHead];
+    e.pi.rssi = rssi;
+    e.pi.snr = snr;
+    e.pi.len = rawLen < sizeof(e.pi.bytes) ? rawLen : sizeof(e.pi.bytes);
+    if (raw && e.pi.len) memcpy(e.pi.bytes, raw, e.pi.len);
+    e.dir = dir;
+    e.ms = millis();
+    snprintf(e.label, sizeof(e.label), "%s %s", dir == 2 ? "TX" : "RX", text);
+    s_pktHead = (s_pktHead + 1) % PKT_RING;
+    if (s_pktCount < PKT_RING) s_pktCount++;
+    if (s_pktsActive) s_pktsRebuild = true;  // deferred rebuild (screenService)
+    return;
+  }
+  String s = "L ";
   s += text;
   lv_obj_t *btn = lv_list_add_btn(logList, NULL, s.c_str());
-  if (kind == 0 && raw && rawLen) {  // RF row -> attach raw bytes + open-detail
-    PktInfo *pi = (PktInfo *)malloc(sizeof(PktInfo));
-    if (pi) {
-      pi->rssi = rssi; pi->snr = snr;
-      pi->len = rawLen < sizeof(pi->bytes) ? rawLen : sizeof(pi->bytes);
-      memcpy(pi->bytes, raw, pi->len);
-      lv_obj_set_user_data(btn, pi);
-      lv_obj_add_event_cb(btn, pktFreeCb, LV_EVENT_DELETE, NULL);
-      lv_obj_add_event_cb(btn, pktRowCb, LV_EVENT_CLICKED, NULL);
-    }
-  }
   if (logActive) focusable(btn);  // scrollable via the wheel while viewing
   while (lv_obj_get_child_cnt(logList) > 60) lv_obj_del(lv_obj_get_child(logList, 0));
   lv_obj_scroll_to_view(lv_obj_get_child(logList, lv_obj_get_child_cnt(logList) - 1), LV_ANIM_OFF);
@@ -3020,6 +3051,14 @@ void screenService() {
     lv_group_remove_all_objs(group);
     if (page) { lv_obj_del(page); page = nullptr; }  // sync free BEFORE rebuilding
     openNodeDb(nullptr);
+  }
+  // Packets page live-reload: a new packet arrived while viewing. Same deferred
+  // rebuild discipline as the Node DB (we're in the UI loop, not a widget event).
+  if (s_pktsRebuild) {
+    s_pktsRebuild = false;
+    lv_group_remove_all_objs(group);
+    if (page) { lv_obj_del(page); page = nullptr; }
+    openPkts(nullptr);
   }
   // Chat log: rebuild when a new message arrives (RX or our own echo). Skip while
   // the user is focused inside the log itself (scrolling) so we don't yank focus.
