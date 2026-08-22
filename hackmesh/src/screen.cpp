@@ -3115,9 +3115,16 @@ void screenSetStatus(const char *text, bool warn) {
 // as a bottom toast that auto-dismisses in screenService(). Newest event wins.
 static lv_obj_t *s_toast = nullptr;
 static uint32_t s_toastUntil = 0;
+static void toastDismiss() {
+  if (!s_toast) return;
+  lv_obj_del_async(s_toast);  // may run inside the toast's own click event
+  s_toast = nullptr;
+  lv_obj_invalidate(lv_scr_act());
+}
+static void toastClickCb(lv_event_t *) { toastDismiss(); }  // tap = dismiss
 void screenNotify(const char *text, bool warn) {
   if (!titleLbl) return;  // screen not up yet (boot logs precede screenBegin)
-  if (s_toast) { lv_obj_del(s_toast); s_toast = nullptr; }
+  if (s_toast) { lv_obj_del_async(s_toast); s_toast = nullptr; }
   s_toast = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_toast);
   lv_obj_set_width(s_toast, lv_pct(92));
@@ -3130,6 +3137,8 @@ void screenNotify(const char *text, bool warn) {
   lv_obj_set_style_radius(s_toast, 8, 0);
   lv_obj_set_style_pad_all(s_toast, 8, 0);
   lv_obj_clear_flag(s_toast, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(s_toast, LV_OBJ_FLAG_CLICKABLE);  // tap dismisses (touch boards)
+  lv_obj_add_event_cb(s_toast, toastClickCb, LV_EVENT_CLICKED, NULL);
   lv_obj_t *l = lv_label_create(s_toast);
   lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(l, lv_pct(100));
@@ -3167,11 +3176,7 @@ void screenService() {
   last = now;
   lv_timer_handler();
 
-  if (s_toast && (int32_t)(now - s_toastUntil) >= 0) {  // toast expired -> dismiss
-    lv_obj_del(s_toast);
-    s_toast = nullptr;
-    lv_obj_invalidate(lv_scr_act());  // layer_top delete: force a full repaint (as modalClose)
-  }
+  if (s_toast && (int32_t)(now - s_toastUntil) >= 0) toastDismiss();  // expired
 
   // Top-bar TX/RX + GPS indicators (global, all pages). Change-detected so the
   // bar isn't redrawn every tick (would hammer the shared SPI bus).
@@ -3193,7 +3198,8 @@ void screenService() {
 
   if (backReq) {  // Backspace (deferred): mirror the current page's Back button
     backReq = false;
-    if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
+    if (s_toast) toastDismiss();  // a toast is up -> Backspace dismisses it first
+    else if (s_modal) modalClose();  // a confirm modal is up -> Backspace just cancels it
     else if (chatLog && taChatText) {
       // Chat page: if focus is IN the message history (scrolling bubbles),
       // Backspace first pops focus back to the input field — only a second
