@@ -39,7 +39,8 @@ static void remember(uint32_t id) {
   if (s_fifoCount < FIFO_N) s_fifoCount++;
 }
 
-// RX'd frame -> dedup by packet id -> stash for a delayed, verbatim re-TX.
+// RX'd frame -> dedup by packet id -> decrement hop_limit (like a real relay;
+// a packet arriving at hop_limit 0 goes no further) -> stash for a delayed re-TX.
 static void onFrame(const Frame &f) {
   if (!s_active || f.kind != Frame::RF || f.dir != Frame::RX || !f.payload || f.len < 16) return;
   uint32_t id = rd32(f.payload + 8);  // packet id (header bytes 8..11)
@@ -49,6 +50,9 @@ static void onFrame(const Frame &f) {
     if (s_pend[i].used) continue;
     size_t n = f.len < sizeof(s_pend[i].buf) ? f.len : sizeof(s_pend[i].buf);
     memcpy(s_pend[i].buf, f.payload, n);
+    uint8_t hop = s_pend[i].buf[12] & 0x07;  // flags byte @12: hop_limit = low 3 bits
+    if (hop == 0) return;                    // hops exhausted -> legit relays drop it
+    s_pend[i].buf[12] = (s_pend[i].buf[12] & ~0x07) | (hop - 1);
     s_pend[i].len = n;
     s_pend[i].due = millis() + BACKOFF_MIN + (esp_random() % BACKOFF_SPAN);
     s_pend[i].used = true;
@@ -72,7 +76,7 @@ void relayTick() {
     if (!s_pend[i].used || (int32_t)(now - s_pend[i].due) < 0) continue;
     Frame f;
     f.kind = Frame::RF;
-    f.dir = Frame::TX;  // re-transmit verbatim (our own TX won't re-enter onFrame)
+    f.dir = Frame::TX;  // re-transmit with hop_limit already decremented (own TX won't re-enter onFrame)
     f.timestampMs = now;
     f.payload = s_pend[i].buf;
     f.len = s_pend[i].len;
