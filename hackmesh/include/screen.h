@@ -11,5 +11,6 @@ void screenPush(unsigned char kind, const char *text,  // 0 = RF, 1 = LOG
                 int rssi = 0, float snr = 0,
                 unsigned char dir = 1);  // 1 = RX, 2 = TX (TX never triggers BINGO)
 void screenSetStatus(const char *text, bool warn = false);  // top status line (warn=red)
+void screenNotify(const char *text, bool warn = false);     // transient toast (auto-dismiss)
 void screenService();                                    // pump LVGL + inputs
 }  // namespace hm

@@ -2710,6 +2710,34 @@ void screenSetStatus(const char *text, bool warn) {
   lv_obj_set_style_text_color(statusLbl, lv_color_hex(warn ? 0xff5555 : 0xbd93f9), 0);
 }
 
+// ---- toast: transient notification card on the top layer ----------------------
+// Events like WiFi up/down used to be visible only in the log page; surface them
+// as a bottom toast that auto-dismisses in screenService(). Newest event wins.
+static lv_obj_t *s_toast = nullptr;
+static uint32_t s_toastUntil = 0;
+void screenNotify(const char *text, bool warn) {
+  if (!titleLbl) return;  // screen not up yet (boot logs precede screenBegin)
+  if (s_toast) { lv_obj_del(s_toast); s_toast = nullptr; }
+  s_toast = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(s_toast);
+  lv_obj_set_width(s_toast, lv_pct(92));
+  lv_obj_set_height(s_toast, LV_SIZE_CONTENT);
+  lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -8);
+  lv_obj_set_style_bg_color(s_toast, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_bg_opa(s_toast, LV_OPA_COVER, 0);  // opaque — no bleed-through
+  lv_obj_set_style_border_width(s_toast, 2, 0);
+  lv_obj_set_style_border_color(s_toast, lv_color_hex(warn ? 0xff5555 : 0x50fa7b), 0);
+  lv_obj_set_style_radius(s_toast, 8, 0);
+  lv_obj_set_style_pad_all(s_toast, 8, 0);
+  lv_obj_clear_flag(s_toast, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *l = lv_label_create(s_toast);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(l, lv_pct(100));
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_color(l, lv_color_hex(0xf8f8f2), 0);
+  s_toastUntil = millis() + 3500;
+}
+
 // ---- battery: icon by SoC + charge bolt + percentage ------------------------
 static const char *battIcon(uint8_t soc) {
   if (soc >= 90) return LV_SYMBOL_BATTERY_FULL;
@@ -2738,6 +2766,12 @@ void screenService() {
   lv_tick_inc(last ? now - last : 0);  // LV_TICK_CUSTOM=0 -> feed ticks manually
   last = now;
   lv_timer_handler();
+
+  if (s_toast && (int32_t)(now - s_toastUntil) >= 0) {  // toast expired -> dismiss
+    lv_obj_del(s_toast);
+    s_toast = nullptr;
+    lv_obj_invalidate(lv_scr_act());  // layer_top delete: force a full repaint (as modalClose)
+  }
 
   // Top-bar TX/RX + GPS indicators (global, all pages). Change-detected so the
   // bar isn't redrawn every tick (would hammer the shared SPI bus).

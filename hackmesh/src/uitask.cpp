@@ -142,6 +142,10 @@ static void uiTask(void *) {
 #ifdef HAS_SCREEN
         screenPush(isLog ? 1 : 0, line, isLog ? nullptr : payload, isLog ? 0 : h->len,
                    (int)h->rssi, h->snr, h->dir);  // RF rows carry raw bytes; dir gates BINGO (TX excluded)
+        // Toast noteworthy LOG events (warnings + WiFi link events) — these used
+        // to be visible only by opening the log page.
+        if (isLog && (h->level >= 1 /*LOG_WARN*/ || strncmp(line, "wifi:", 5) == 0))
+          screenNotify(line, h->level >= 1);
 #endif
 #ifdef HAS_EINK
         einkPush(line);

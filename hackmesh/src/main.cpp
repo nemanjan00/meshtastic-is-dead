@@ -228,8 +228,10 @@ static void wifiApply() {
         logf("wifi: STA up ip=%s (reach the dashboard here)", g_st.sta_ip);
       } else if (e == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
         wifiClearSta();
-        if (g_wifiState != hackmesh_WifiState_WIFI_STATE_AP_ONLY)
+        if (g_wifiState != hackmesh_WifiState_WIFI_STATE_AP_ONLY) {
           g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTING;  // core auto-reconnects
+          logfW("wifi: STA disconnected — AP still up");
+        }
       }
     });
   }
