@@ -151,7 +151,7 @@ static void focusStop(lv_obj_t *o) {
 // Focus memory: each menu remembers which item was last opened, so pressing Back
 // re-selects it instead of snapping to the top. Set by child openers, read by the
 // parent opener via focusIdx().
-static int s_rootFocus = 0, s_utilsFocus = 0, s_attackFocus = 0, s_meshFocus = 0, s_netFocus = 0;
+static int s_rootFocus = 0, s_utilsFocus = 0, s_attackFocus = 0, s_meshFocus = 0, s_netFocus = 0, s_setFocus = 0;
 static lv_event_cb_t s_backCb = nullptr;  // current page's Back action (for Backspace)
 static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
   int n = (int)lv_obj_get_child_cnt(page);
@@ -780,6 +780,8 @@ static void openChannels(lv_event_t *);
 static void editKey(int idx);
 static void editChannel(int idx);
 static void openNetworking(lv_event_t *);
+static void openSettings(lv_event_t *);
+static void settingsBackCb(lv_event_t *) { openSettings(nullptr); }
 static void openUtils(lv_event_t *);
 static void utilsBackCb(lv_event_t *) { openUtils(nullptr); }
 static void openAttack(lv_event_t *);
@@ -919,12 +921,12 @@ static bool s_wifiOn = true;  // UI intent for the WiFi radio (default on, match
 static void wifiPost(bool on) { uint8_t b = on ? 1 : 0; controlPostBody(CMD_WIFI_ENABLE, &b, 1); }
 static void netWifiToggleCb(lv_event_t *) { s_wifiOn = !s_wifiOn; wifiPost(s_wifiOn); openNetworking(nullptr); }
 static void openNetworking(lv_event_t *) {
-  s_rootFocus = 3;  // "Networking" in the root menu
+  s_setFocus = 0;  // "Networking" in the Settings menu
   page = newListPage();
   listItem(page, s_wifiOn ? LV_SYMBOL_WIFI : LV_SYMBOL_CLOSE, s_wifiOn ? "WiFi: ON" : "WiFi: OFF", netWifiToggleCb);
   listItem(page, LV_SYMBOL_WIFI, "Network status", openNetStatus);
   listItem(page, LV_SYMBOL_SETTINGS, "WiFi config", openWifi);
-  listBack(page, onBack);
+  listBack(page, settingsBackCb);
   focusIdx(s_netFocus);
 }
 // Quick toggles — opened by the USR1 button (GPIO0 on the T-Pager). Fast access
@@ -1696,7 +1698,7 @@ static void fmtLocalTime(char *out, size_t cap) {
   strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
 }
 static void openTime(lv_event_t *) {
-  s_rootFocus = 5;  // "GPS/Time" in the root menu
+  s_setFocus = 1;  // "GPS/Time" in the Settings menu
   page = newPage();
   char l[64];
   fieldLabel(page, "local time");
@@ -1726,7 +1728,7 @@ static void openTime(lv_event_t *) {
   // shares the GPIO10 peripheral rail), so a toggle here would just lie — omit it.
   switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
 #endif
-  addBack(page, onBack);
+  addBack(page, settingsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 static void openBingo(lv_event_t *);
@@ -2054,7 +2056,7 @@ static void openHop(lv_event_t *) {
   lv_group_focus_obj(ddHop);
 }
 static void openMesh(lv_event_t *) {
-  s_rootFocus = 4;  // "Meshtastic settings" in the root menu
+  s_rootFocus = 3;  // "Meshtastic settings" in the root menu
   page = newListPage();
   listItem(page, LV_SYMBOL_WIFI, "Radio", openRadio);
   listItem(page, LV_SYMBOL_LIST, "Channels", openChannels);
@@ -2132,7 +2134,7 @@ static void returnToLauncherCb(lv_event_t *) {
   esp_restart();
 }
 static void openSystem(lv_event_t *) {
-  s_rootFocus = 6;  // "System" in the root menu
+  s_setFocus = 2;  // "System" in the Settings menu
   page = newPage();
   char l[64];
   snprintf(l, sizeof(l), "heap: %u / %u KB free", (unsigned)(ESP.getFreeHeap() / 1024),
@@ -2191,7 +2193,18 @@ static void openSystem(lv_event_t *) {
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Return to Launcher", returnToLauncherCb);
   addBtn(page, "Shutdown", shutdownCb);
-  addBack(page, onBack);
+  addBack(page, settingsBackCb);
+}
+
+// Settings submenu — device-level config: networking, GPS/time, system.
+static void openSettings(lv_event_t *) {
+  s_rootFocus = 4;  // "Settings" in the root menu
+  page = newListPage();
+  listItem(page, LV_SYMBOL_WIFI, "Networking", openNetworking);
+  listItem(page, LV_SYMBOL_GPS, "GPS/Time", openTime);
+  listItem(page, LV_SYMBOL_SETTINGS, "System", openSystem);
+  listBack(page, onBack);
+  focusIdx(s_setFocus);
 }
 
 // Boot splash: the mesh emblem + wordmark on the top layer, auto-fades into the
@@ -2402,9 +2415,9 @@ void screenBegin() {
   // Emoji icons — all within the font's built-in ranges (0x1F300-0x1F5FF etc.).
   struct { const char *ic; const char *t; lv_event_cb_t cb; } items[] = {
       {"\U0001F9F0", "Utils", openUtils},          {"\U0001F4A5", "Attack utils", openAttack},
-      {"\U0001F4CB", "Log", openLog},              {"\U0001F4F6", "Networking", openNetworking},
+      {"\U0001F4CB", "Log", openLog},
       {"\U0001F310", "Meshtastic settings", openMesh},
-      {"\U0001F4CD", "GPS/Time", openTime},        {"\U0001F527", "System", openSystem},
+      {"\U0001F6E0", "Settings", openSettings},
   };
   for (auto &it : items) {
     lv_obj_t *mi = lv_list_add_btn(menuList, it.ic, it.t);
