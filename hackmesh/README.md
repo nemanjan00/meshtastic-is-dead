@@ -33,7 +33,8 @@ identity‑wipe research.
   dBm‑vs‑time chart, RSSI→pitch audio, and optional external LoRa module on a
   GPIO header for a directional (Yagi) antenna.
 - **BINGO** — full‑screen proximity alert when a strong, direct frame arrives.
-- **SD Capture / Relay** — append‑only capture + replay; rogue verbatim relay.
+- **microSD capture / Relay** — append‑only capture + replay; rogue repeater
+  (deduped, random backoff, hop_limit decremented).
 - **NVS backup/restore to SD** — portable settings that survive a reflash.
 - **Web dashboard** — the same tools over WiFi (qrp UI, Dracula theme, protobuf
   `Envelope` over WebSocket).

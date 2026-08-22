@@ -1919,7 +1919,7 @@ static void openSdFormatConfirm(lv_event_t *) {
   focusIdx(1);  // default to Cancel — Format is the deliberate choice
 }
 static void openSdCap(lv_event_t *) {
-  s_setFocus = 3;  // "SD Capture" in the Settings submenu
+  s_setFocus = 3;  // "microSD" in the Settings submenu
   page = newPage();
   char l[48];
   if (!sdcapPresent()) {
@@ -2350,7 +2350,7 @@ static void openSettings(lv_event_t *) {
   listItem(page, LV_SYMBOL_WIFI, "Networking", openNetworking);
   listItem(page, LV_SYMBOL_GPS, "GPS/Time", openTime);
   listItem(page, LV_SYMBOL_SETTINGS, "System", openSystem);
-  listItem(page, LV_SYMBOL_SD_CARD, "SD Capture", openSdCap);
+  listItem(page, LV_SYMBOL_SD_CARD, "microSD", openSdCap);
   listBack(page, onBack);
   focusIdx(s_setFocus);
 }
