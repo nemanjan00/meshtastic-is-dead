@@ -731,10 +731,11 @@ static lv_obj_t *fieldLabel(lv_obj_t *parent, const char *txt) {
 
 // A two-column field/value table - the lib's structured display (lv_table) for
 // "label: value" data (packet breakdown, status pages). Compact cell padding.
-static lv_obj_t *kvTable(lv_obj_t *parent, int rows) {
+static lv_obj_t *kvTable(lv_obj_t *parent) {
+  // Rows AUTO-EXPAND on kvRow writes. Never pre-set + shrink (set_row_cnt's
+  // free loop derefs never-written NULL cells -> LoadProhibited crash).
   lv_obj_t *t = lv_table_create(parent);
   lv_table_set_col_cnt(t, 2);
-  lv_table_set_row_cnt(t, rows);
   lv_table_set_col_width(t, 0, 104);
   lv_table_set_col_width(t, 1, 200);
   lv_obj_set_width(t, LV_PCT(100));
@@ -944,7 +945,7 @@ static void openNetStatus(lv_event_t *) {
   page = newPage("Network status");
   char l[64];
   bool sta = WiFi.status() == WL_CONNECTED;
-  lv_obj_t *t = kvTable(page, 6);
+  lv_obj_t *t = kvTable(page);
   int r = 0;
   kvRow(t, r++, "state", sta ? "connected" : "AP only");
   if (sta) {
@@ -955,7 +956,6 @@ static void openNetStatus(lv_event_t *) {
     kvRow(t, r++, "DNS", WiFi.dnsIP().toString().c_str());
   }
   kvRow(t, r++, "AP IP", WiFi.softAPIP().toString().c_str());
-  lv_table_set_row_cnt(t, r);
   addBack(page, netBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -1836,7 +1836,7 @@ static void openTime(lv_event_t *) {
                      : rx == 0            ? "NO DATA (silent)"
                      : age < 3000         ? "LIVE (NMEA streaming)"
                                           : "stale (no recent data)";
-  lv_obj_t *t = kvTable(page, 4);
+  lv_obj_t *t = kvTable(page);
   int r = 0;
   kvRow(t, r++, "link", link);
   snprintf(l, sizeof(l), "%s   sats %u", fx.valid ? "fix" : "no fix", (unsigned)fx.sats);
@@ -1847,7 +1847,6 @@ static void openTime(lv_event_t *) {
   }
   snprintf(l, sizeof(l), "%s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   kvRow(t, r++, "RTC", l);
-  lv_table_set_row_cnt(t, r);
 #if defined(BOARD_HAS_GPS_GATE)
   // The GPS rail is gated via the XL9555 (BOARD_HAS_GPS_GATE). Boards without a
   // gate (T-Deck: GPS shares the peripheral rail) omit the toggle - it'd lie.
@@ -2356,15 +2355,14 @@ static void openSysRes(lv_event_t *) {
     if (cs.present) {
       static const char *VB[] = {"none", "USB-SDP", "USB-CDP", "USB-DCP", "?", "adapter", "nonstd", "OTG"};
       static const char *CH[] = {"idle", "pre-chg", "fast-chg", "done"};
-      lv_obj_t *t = kvTable(page, 3);
+      lv_obj_t *t = kvTable(page);
       int r = 0;
       kvRow(t, r++, "vbus", VB[cs.vbusStat & 7]);
       snprintf(l, sizeof(l), "%s  pgood:%d", CH[cs.chrgStat & 3], cs.powerGood);
       kvRow(t, r++, "charge", l);
       snprintf(l, sizeof(l), "0x%02X", cs.fault);
       kvRow(t, r++, "fault", l);
-      lv_table_set_row_cnt(t, r);
-    }
+        }
   }
   addBack(page, sysBackCb);
 }
@@ -2859,7 +2857,7 @@ static void pktRefresh() {
 
   // --- RF header (upstream MeshPacket header layout) ---
   fieldLabel(page_, "rf header");
-  lv_obj_t *t = kvTable(page_, 8);
+  lv_obj_t *t = kvTable(page_);
   int r = 0;
   char nm[40];
   if (n >= 16) {
@@ -2888,7 +2886,6 @@ static void pktRefresh() {
   }
   snprintf(v, sizeof(v), "%u B   %d dBm   %.1f dB", n, pi->rssi, (double)pi->snr);
   kvRow(t, r++, "len/rssi/snr", v);
-  lv_table_set_row_cnt(t, r);
 
   // --- decrypted Data (upstream schema) ---
   meshtastic_Data d;
@@ -2896,11 +2893,10 @@ static void pktRefresh() {
   s_pktKey = pktDecode(&d, keyName, sizeof(keyName));
   fieldLabel(page_, "data");
   if (s_pktKey == -2) {
-    t = kvTable(page_, 1);
+    t = kvTable(page_);
     kvRow(t, 0, "payload", n > 16 ? "encrypted - no matching key (add it under Meshtastic settings > Keys, or try 1B)" : "(none)");
-    lv_table_set_row_cnt(t, 1);
   } else {
-    t = kvTable(page_, 10);
+    t = kvTable(page_);
     r = 0;
     kvRow(t, r++, "key", keyName);
     snprintf(v, sizeof(v), "%s (%u)", portName(d.portnum), (unsigned)d.portnum);
@@ -2914,8 +2910,7 @@ static void pktRefresh() {
     if (d.reply_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.reply_id); kvRow(t, r++, "reply_id", v); }
     if (d.emoji) { snprintf(v, sizeof(v), "%u", (unsigned)d.emoji); kvRow(t, r++, "emoji", v); }
     if (d.has_bitfield) { snprintf(v, sizeof(v), "%u", d.bitfield); kvRow(t, r++, "bitfield", v); }
-    lv_table_set_row_cnt(t, r);
-
+  
     // --- payload, decoded by portnum with upstream types ---
     const uint8_t *pl = d.payload.bytes;
     size_t plLen = d.payload.size;
@@ -2925,14 +2920,13 @@ static void pktRefresh() {
       if (d.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP) {
         char txt[160]; size_t m = plLen < sizeof(txt) - 1 ? plLen : sizeof(txt) - 1;
         memcpy(txt, pl, m); txt[m] = 0;
-        t = kvTable(page_, 1);
+        t = kvTable(page_);
         kvRow(t, 0, "text", txt);
-        lv_table_set_row_cnt(t, 1);
       } else if (d.portnum == meshtastic_PortNum_NODEINFO_APP) {
         meshtastic_User u = meshtastic_User_init_zero;
         pb_istream_t us = pb_istream_from_buffer(pl, plLen);
         if (pb_decode(&us, meshtastic_User_fields, &u)) {
-          t = kvTable(page_, 6);
+          t = kvTable(page_);
           r = 0;
           kvRow(t, r++, "id", u.id);
           kvRow(t, r++, "long_name", u.long_name);
@@ -2945,13 +2939,12 @@ static void pktRefresh() {
             kvRow(t, r++, "macaddr", v);
           }
           kvRow(t, r++, "public_key", u.public_key.size ? "set" : "none");
-          lv_table_set_row_cnt(t, r);
-        }
+                }
       } else if (d.portnum == meshtastic_PortNum_POSITION_APP) {
         meshtastic_Position ps = meshtastic_Position_init_zero;
         pb_istream_t pis = pb_istream_from_buffer(pl, plLen);
         if (pb_decode(&pis, meshtastic_Position_fields, &ps)) {
-          t = kvTable(page_, 5);
+          t = kvTable(page_);
           r = 0;
           if (ps.has_latitude_i && ps.has_longitude_i) {
             snprintf(v, sizeof(v), "%.5f, %.5f", ps.latitude_i / 1e7, ps.longitude_i / 1e7);
@@ -2961,15 +2954,13 @@ static void pktRefresh() {
           if (ps.sats_in_view) { snprintf(v, sizeof(v), "%u", (unsigned)ps.sats_in_view); kvRow(t, r++, "sats", v); }
           if (ps.ground_speed) { snprintf(v, sizeof(v), "%u km/h", (unsigned)ps.ground_speed); kvRow(t, r++, "speed", v); }
           if (ps.time) { snprintf(v, sizeof(v), "%u", (unsigned)ps.time); kvRow(t, r++, "time", v); }
-          lv_table_set_row_cnt(t, r);
-        }
+                }
       } else {  // other apps: payload bytes
         String ph;
         for (size_t i = 0; i < plLen && i < 48; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", pl[i]); ph += x; }
         if (plLen > 48) ph += "...";
-        t = kvTable(page_, 1);
+        t = kvTable(page_);
         kvRow(t, 0, "bytes", ph.c_str());
-        lv_table_set_row_cnt(t, 1);
       }
     }
   }
