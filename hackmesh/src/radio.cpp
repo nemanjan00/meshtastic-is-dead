@@ -5,6 +5,7 @@
 #include <SPI.h>
 #include <time.h>
 
+#include "board.h"  // board pins (radio chip select + LORA_*/EXT_LORA_* pins)
 #include "config.h"
 #include "frame.h"
 #include "gps.h"
@@ -14,8 +15,9 @@
 
 namespace hm {
 
-// --- board pins: placeholders, override per board via build flags ------------
-// (Real values arrive with the concrete board, e.g. LilyGo T-Pager.)
+// --- devkit fallback pins: the generic ESP32-S3 env has no board.h section, so
+// these stand in (it boots radio-less anyway). Real boards define theirs in
+// board.h — never here. -------------------------------------------------------
 #ifndef LORA_CS
 #define LORA_CS 18
 #endif
@@ -58,7 +60,8 @@ static SPIClass radioSPI(HSPI);
 // the SAME LoRa SPI bus (SCK/MISO/MOSI). From LilyGoLib LilyGo_LoRa_Pager.cpp:
 // nRF24(CS=44, IRQ=9, CE=43). For a LoRa chip that maps to CS/DIO1(IRQ)/BUSY;
 // RST is not broken out (NC). Lets you hang an external module + directional
-// (Yagi) antenna for direction finding. Override if your wiring differs.
+// (Yagi) antenna for direction finding. T-Pager values live in board.h; these
+// fallbacks exist only for the pin-less devkit env.
 #ifndef EXT_LORA_CS
 #define EXT_LORA_CS 44
 #endif

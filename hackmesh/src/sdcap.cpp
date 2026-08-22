@@ -5,22 +5,17 @@
 #include <SD.h>
 #include <SPI.h>
 
+#include "board.h"  // SD_CS (absent on boards without a microSD slot)
 #include "hm_log.h"
 #include "hwlock.h"
 #include "power.h"
 
 namespace hm {
 
-// microSD chip-select on the shared FSPI bus. T-Pager = GPIO21; the T-Deck wires
-// SD-CS to GPIO39 (variant SDCARD_CS = SPI_CS = 39) — using 21 there talks to the
-// wrong CS so the card never mounts even when it's a valid FAT32.
-#ifndef SD_CS
-#if defined(HACKMESH_BOARD_TDECK)
-#define SD_CS 39
-#else
-#define SD_CS 21
-#endif
-#endif
+// microSD chip-select on the shared FSPI bus — per-board in board.h. A board
+// without SD_CS (Heltec Paper) gets inert stubs: capture/replay/format are
+// no-ops and sdcapPresent() stays false.
+#ifdef SD_CS
 #define REPLAY_GAP_MS 500     // pacing between replayed frames
 
 static PacketBus *s_bus = nullptr;
@@ -221,5 +216,19 @@ void sdcapTick() {
     s_bus->publish(f);
   }
 }
+
+#else  // !SD_CS — board without a microSD slot: inert stubs
+void sdcapBegin(PacketBus &) {}
+bool sdcapPresent() { return false; }
+bool sdcapCapturing() { return false; }
+bool sdcapReplaying() { return false; }
+uint32_t sdcapCount() { return 0; }
+const char *sdcapLastFile() { return ""; }
+const char *sdcapStartCapture() { return nullptr; }
+void sdcapStopCapture() {}
+bool sdcapReplayLast() { return false; }
+bool sdcapFormat() { return false; }
+void sdcapTick() {}
+#endif  // SD_CS
 
 }  // namespace hm

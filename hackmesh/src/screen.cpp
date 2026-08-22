@@ -17,15 +17,12 @@
 #include "config.h"
 #include "control.h"
 #include "gps.h"
+#include "board.h"  // all pins + BOARD_* capabilities (see include/board.h)
 #include "hm_log.h"
 #include "hackmesh.pb.h"
 #include "hwlock.h"
 #include "meshparse.h"
-#if defined(HACKMESH_BOARD_TDECK)
-#include "lgfx_tdeck.h"  // ST7789 + GT911 touch
-#else
-#include "lgfx_pager.h"   // ST7796
-#endif
+#include BOARD_LGFX_HEADER  // display driver config, per board.h
 #include "meshcrypto.h"
 #include "power.h"
 #include "presets.h"
@@ -49,32 +46,12 @@ LV_FONT_DECLARE(hm_font_big);  // size-30 Montserrat+Serbian, for the BINGO spla
 LV_IMG_DECLARE(hm_splash);     // boot-splash emblem (tools/splash/gen.sh)
 }
 
-#if defined(HACKMESH_BOARD_TDECK)
-#define HM_BOARD_NAME "T-Deck Plus"
-#else
-#define HM_BOARD_NAME "T-Pager"
-#endif
-
 namespace hm {
 
-#ifndef ROTARY_A
-#define ROTARY_A 40
-#endif
-#ifndef ROTARY_B
-#define ROTARY_B 41
-#endif
-#ifndef ROTARY_PRESS
-#define ROTARY_PRESS 7
-#endif
-#define TCA8418_ADDR 0x34
-// USR1 quick-menu button — T-Pager's dedicated GPIO0 button (variant BUTTON_PIN
-// 0), distinct from the encoder press on 7. The T-Deck's GPIO0 is the trackball
-// press (= select), so there's no separate USR button there.
-#if !defined(HACKMESH_BOARD_TDECK)
-#define USR_BTN 0
-#endif
-
-#if defined(HACKMESH_BOARD_TDECK)
+// Input pins + board identity come from board.h. The T-Pager's USR1 quick-menu
+// button (USR_BTN, GPIO0) is distinct from the encoder press on ROTARY_PRESS;
+// boards without USR_BTN compile the quick-menu button polling out.
+#if defined(BOARD_HAS_GT911)
 static LGFX_TDeck gfx;
 #else
 static LGFX_Pager gfx;
@@ -179,14 +156,11 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
 // full-step state table instead: exactly one step per detent, bounce/illegal
 // transitions rejected, and the read callback just drains the accumulator.
 static volatile int32_t encAccum = 0;  // nav steps drained by encReadCb (both boards)
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_TRACKBALL)
 // T-Deck: no rotary wheel — the trackball's 4 direction lines pulse like an
 // encoder, but MANY pulses per nudge. Accumulate and emit one nav step only
 // every TB_STEP pulses (signed: prev-/next+, so a direction change cancels) —
 // otherwise the focus flies across the UI. Tune TB_STEP on the bench.
-#ifndef TB_STEP
-#define TB_STEP 4
-#endif
 static volatile int32_t tbAcc = 0;
 static void IRAM_ATTR tbPrevISR() { if (--tbAcc <= -TB_STEP) { tbAcc = 0; encAccum--; } }
 static void IRAM_ATTR tbNextISR() { if (++tbAcc >=  TB_STEP) { tbAcc = 0; encAccum++; } }
@@ -249,9 +223,9 @@ static uint8_t i2cRead(uint8_t addr, uint8_t reg) {
   return Wire.available() ? Wire.read() : 0;
 }
 static void kbBegin() {
-#if defined(HACKMESH_BOARD_TDECK)
-  // T-Deck: the keyboard is a self-contained I2C MCU (addr 0x55) that already
-  // returns ASCII — no matrix/config here. It's powered by KB_POWERON (GPIO10),
+#if defined(TDECK_KB_ADDR)
+  // T-Deck: the keyboard is a self-contained I2C MCU (addr TDECK_KB_ADDR) that
+  // already returns ASCII — no matrix/config here. It's powered by KB_POWERON,
   // driven HIGH in powerBegin(). Nothing to init.
 #else
   // T-Pager matrix = 4 rows x 10 cols. Rows on KP_GPIO1 (0x0F), cols 0-7 on
@@ -306,11 +280,10 @@ static void toggleBacklight() {
   gfx.setBrightness(s_brightness);
   brightnessSave();
 }
-// Keyboard LED backlight — GPIO 46 (KB_BL_PIN), LEDC PWM like the factory.
-// T-Pager only: the T-Deck's keyboard backlight is MCU-driven and GPIO46 is a
-// strapping pin there, so the whole feature is compiled out on the T-Deck.
-#if !defined(HACKMESH_BOARD_TDECK)
-#define KB_BL_PIN 46
+// Keyboard LED backlight — KB_BL_PIN, LEDC PWM like the factory. Only boards
+// with KB_BL_PIN in board.h (T-Pager: GPIO46) get this; on the T-Deck GPIO46 is
+// a strapping pin and the keyboard has its own MCU-driven backlight.
+#if defined(KB_BL_PIN)
 static uint8_t s_kbBright = 0;
 static void kbBacklightSave() {
   Preferences p;
@@ -354,9 +327,10 @@ static void updateModLbl() {  // reflect the latched keyboard modifier in the to
   if (!modLbl) return;
   lv_label_set_text(modLbl, kbMod == MOD_SYM ? "sym" : kbMod == MOD_SHIFT ? "CAP" : "");
 }
-#if defined(HACKMESH_BOARD_TDECK)
-// T-Deck: the keyboard MCU (I2C 0x55) returns one ASCII byte per keypress (0 =
-// none); shift/sym are resolved on the MCU, so no matrix/modifier logic here.
+#if defined(TDECK_KB_ADDR)
+// T-Deck: the keyboard MCU (I2C TDECK_KB_ADDR) returns one ASCII byte per
+// keypress (0 = none); shift/sym are resolved on the MCU, so no matrix/modifier
+// logic here.
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   Wire.requestFrom((int)TDECK_KB_ADDR, 1);
   unsigned char c = Wire.available() ? Wire.read() : 0;
@@ -447,9 +421,9 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   data->key = kbKey;
   data->state = kbPressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
-#endif  // HACKMESH_BOARD_TDECK
+#endif  // TDECK_KB_ADDR
 
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_GT911)
 // GT911 capacitive touch -> LVGL pointer indev (tap the UI directly). Touch is
 // I2C (not the shared SPI), so no spiLock needed; LovyanGFX reads the panel's
 // GT911 via getTouch(). Registered as a POINTER indev alongside the trackball.
@@ -1714,7 +1688,7 @@ static void openChannels(lv_event_t *) {
 }
 
 static void openTime(lv_event_t *);
-#if !defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_GPS_GATE)
 static void gpsPowerToggleCb(lv_event_t *e) {
   powerGpsEnable(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));  // UI task -> I2C safe
   openTime(nullptr);  // rebuild so the link/status rows reflect the new power state
@@ -1752,8 +1726,9 @@ static void openTime(lv_event_t *) {
   }
   snprintf(l, sizeof(l), "RTC %s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   infoRow(page, l);
-#if !defined(HACKMESH_BOARD_TDECK)
-  // T-Pager gates the GPS rail via the XL9555. The T-Deck has no such gate (GPS
+#if defined(BOARD_HAS_GPS_GATE)
+  // The GPS rail is gated via the XL9555 (BOARD_HAS_GPS_GATE). Boards without a
+  // gate (T-Deck: GPS shares the peripheral rail) omit the toggle — it'd lie. The T-Deck has no such gate (GPS
   // shares the GPIO10 peripheral rail), so a toggle here would just lie — omit it.
   switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
 #endif
@@ -2116,7 +2091,7 @@ static void brightSliderCb(lv_event_t *e) {
   brightnessSave();
   if (s_brightLbl) lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", v);
 }
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_GT911)
 // GT911 touch calibration: draw a target in each corner, the user taps them, and
 // LovyanGFX derives the raw->screen mapping. The result is persisted so a tap on
 // the far edge (e.g. the chat Send button) lands where you expect. Blocks the UI
@@ -2215,7 +2190,7 @@ static void openSysRes(lv_event_t *) {
 static void openSysCtl(lv_event_t *) {
   s_sysFocus = 1;
   page = newPage();
-#if !defined(HACKMESH_BOARD_TDECK)
+#if defined(KB_BL_PIN)
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
 #endif
   // Mute the DF tone / speaker (T-Deck plays to its speaker; T-Pager to headphones).
@@ -2246,7 +2221,7 @@ static void openSysCtl(lv_event_t *) {
 static void openSysMnt(lv_event_t *) {
   s_sysFocus = 2;
   page = newPage();
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_GT911)
   addBtn(page, "Calibrate touch", doTouchCalibrate);
 #endif
   addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
@@ -2313,7 +2288,7 @@ static void showSplash() {
   lv_label_set_text(sub, "Meshtastic multitool");
   lv_obj_set_style_text_color(sub, lv_color_hex(0xbd93f9), 0);
   lv_obj_t *board = lv_label_create(s);
-  lv_label_set_text(board, HM_BOARD_NAME);
+  lv_label_set_text(board, BOARD_NAME);
   lv_obj_set_style_text_color(board, lv_color_hex(0x6272a4), 0);
 
   lv_obj_fade_out(s, 450, 1400);  // hold ~1.4s, then dissolve over 0.45s
@@ -2322,7 +2297,7 @@ static void showSplash() {
 }
 
 void screenBegin() {
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_TRACKBALL)
   // Trackball: 4 direction lines + centre press, all active-low with pulls. Each
   // FALLING edge is one nav step (up/left = prev, down/right = next).
   pinMode(TB_UP, INPUT_PULLUP);
@@ -2352,15 +2327,15 @@ void screenBegin() {
   brightnessLoad();
   gfx.setBrightness(s_brightness);
   { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); p.end(); } }
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_GT911)
   // Restore a saved GT911 touch calibration (if the user ran "Calibrate touch").
   { Preferences p; if (p.begin("hm-scr", true)) {
       uint16_t cal[8];
       if (p.getBytes("touchcal", cal, sizeof(cal)) == sizeof(cal)) gfx.setTouchCalibrate(cal);
       p.end(); } }
 #endif
-#if !defined(HACKMESH_BOARD_TDECK)
-  // Keyboard LED PWM is a T-Pager thing (GPIO46). On the T-Deck GPIO46 is a
+#if defined(KB_BL_PIN)
+  // Keyboard LED PWM (KB_BL_PIN). On the T-Deck GPIO46 is a
   // strapping pin and the keyboard has its own MCU-driven backlight — don't
   // attach LEDC to it.
   ledcAttach(KB_BL_PIN, 1000, 8);  // keyboard LED backlight (PWM), restore persisted level
@@ -2443,7 +2418,7 @@ void screenBegin() {
   kbDrv.read_cb = kbReadCb;
   s_kbIndev = lv_indev_drv_register(&kbDrv);
   lv_indev_set_group(s_kbIndev, group);
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_GT911)
   static lv_indev_drv_t touchDrv;  // GT911 pointer: tap the UI directly
   lv_indev_drv_init(&touchDrv);
   touchDrv.type = LV_INDEV_TYPE_POINTER;
@@ -2818,7 +2793,7 @@ void screenService() {
     s_volTestUntil = 0;
     audioTone(0);
   }
-#if !defined(HACKMESH_BOARD_TDECK)
+#if defined(USR_BTN)
   {  // USR1 button (GPIO0, active-low): a press opens the quick-toggle menu
     static bool usrPrev = true;
     bool usr = digitalRead(USR_BTN);

@@ -5,33 +5,15 @@
 #include <Arduino.h>
 #include <SPI.h>
 
+#include "board.h"  // PIN_EINK_* + VEXT_ENABLE (Heltec Paper section)
+
 #define ENABLE_GxEPD2_GFX 0
 #include <GxEPD2_BW.h>
 
 namespace hm {
 
-// Heltec Wireless Paper V2 e-ink pins (own soft-SPI; not shared with LoRa).
-#ifndef PIN_EINK_CS
-#define PIN_EINK_CS 4
-#endif
-#ifndef PIN_EINK_DC
-#define PIN_EINK_DC 5
-#endif
-#ifndef PIN_EINK_RES
-#define PIN_EINK_RES 6
-#endif
-#ifndef PIN_EINK_BUSY
-#define PIN_EINK_BUSY 7
-#endif
-#ifndef PIN_EINK_SCLK
-#define PIN_EINK_SCLK 3
-#endif
-#ifndef PIN_EINK_MOSI
-#define PIN_EINK_MOSI 2
-#endif
-#ifndef VEXT_ENABLE
-#define VEXT_ENABLE 45  // active-low; powers the panel
-#endif
+// Heltec Wireless Paper V2 e-ink pins (own soft-SPI; not shared with LoRa) —
+// defined in board.h.
 
 // NOTE: panel class is a best guess (SSD1680 2.13"); swap on the bench if the
 // display is blank/garbled — that's the one thing that needs the board.

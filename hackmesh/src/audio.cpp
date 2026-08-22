@@ -6,28 +6,20 @@
 #include <math.h>
 #include <string.h>
 
+#include "board.h"  // audio pins + BOARD_HAS_I2S_AMP / BOARD_HAS_ES8311
 #include "hm_log.h"
 #include "power.h"
 
 namespace hm {
 
 #define SAMPLE_RATE 16000
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_I2S_AMP)
 // T-Deck audio: MAX98357A I2S amp straight to the on-board speaker — no I2C
-// codec, no MCLK. Mute is software (the tone task writes silence). Pins from the
-// meshtastic t-deck variant (DAC_I2S_*).
-#define I2S_BCK TDECK_I2S_BCK
-#define I2S_WS TDECK_I2S_WS
-#define I2S_DOUT TDECK_I2S_DOUT
-#else
-// T-Pager audio: ES8311 codec @ I2C 0x18, amp on XL9555 bit1 (powerAmpEnable).
-// I2S pins from the Meshtastic tlora-pager variant.
-#define ES8311_ADDR 0x18
-#define I2S_BCK 11
-#define I2S_WS 18
-#define I2S_DOUT 45
-#define I2S_DIN 17
-#define I2S_MCLK 10
+// codec, no MCLK. Mute is software (the tone task writes silence). Pins (I2S_*)
+// from the board's board.h section.
+#elif defined(BOARD_HAS_ES8311)
+// T-Pager audio: ES8311 codec @ I2C ES8311_ADDR, amp on XL9555 bit1
+// (powerAmpEnable). I2S pins from board.h (I2S_* incl. DIN + MCLK).
 #endif
 
 static I2SClass s_i2s;
@@ -37,7 +29,7 @@ static volatile uint8_t s_vol = 60;   // 1..100 -> sine amplitude (70..7000)
 static volatile bool s_muted = false;  // software mute (speaker)
 static bool s_begun = false;
 
-#if !defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_ES8311)
 static void es8311W(uint8_t reg, uint8_t val) {
   Wire.beginTransmission(ES8311_ADDR);
   Wire.write(reg);
@@ -104,7 +96,7 @@ static bool es8311Init() {
   es8311W(0x31, 0x00);                            // unmute
   return true;
 }
-#endif  // !HACKMESH_BOARD_TDECK
+#endif  // BOARD_HAS_ES8311
 
 static void toneTask(void *) {
   const int N = 256;  // stereo frames per write
@@ -137,7 +129,7 @@ static void toneTask(void *) {
 
 void audioBegin() {
   if (s_begun) return;
-#if defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_I2S_AMP)
   // MAX98357A: I2S in only (no MCLK, no I2C codec). Amp has no wired enable pin,
   // so it's always powered — mute is software.
   s_i2s.setPins(I2S_BCK, I2S_WS, I2S_DOUT, -1 /*DIN*/, -1 /*MCLK*/);
@@ -178,7 +170,7 @@ void audioStop() {
   s_toneHz = 0;
   s_onMs = 0;
   s_offMs = 0;
-#if !defined(HACKMESH_BOARD_TDECK)
+#if defined(BOARD_HAS_ES8311)
   powerAmpEnable(false);
 #endif
 }

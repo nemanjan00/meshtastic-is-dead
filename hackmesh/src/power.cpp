@@ -6,6 +6,7 @@
 #include <sys/time.h>
 #include <time.h>
 
+#include "board.h"  // I2C_SDA_PIN/I2C_SCL_PIN, KB_POWERON, BOARD_HAS_ADC_BATT
 #include "hm_log.h"
 
 namespace hm {
@@ -148,14 +149,16 @@ static void powerInitCharger() {
 }
 
 void powerBegin() {
-#if defined(HACKMESH_BOARD_TDECK)
-  // T-Deck: GPIO10 (KB_POWERON) gates the whole peripheral rail — keyboard, GPS,
-  // trackball, radio, display all need it HIGH. Drive it first, before any I2C.
+#ifdef KB_POWERON
+  // Boards with a peripheral power gate (T-Deck: GPIO10 — keyboard, GPS,
+  // trackball, radio, display) need it HIGH first, before any I2C.
   pinMode(KB_POWERON, OUTPUT);
   digitalWrite(KB_POWERON, HIGH);
-  Wire.begin(18, 8);  // SDA 18, SCL 8 (T-Deck; idempotent if screen begun it)
+#endif
+#if defined(I2C_SDA_PIN)
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);  // board.h pins (idempotent if begun already)
 #else
-  Wire.begin(3, 2);  // SDA 3, SCL 2 (idempotent if already begun by screen)
+  Wire.begin();  // board has no I2C peripherals pinned out — core defaults
 #endif
   powerInitCharger();
   setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
@@ -219,9 +222,9 @@ static void doPowerOff() {
     v = (uint8_t)((v | 0x20) & ~0x08);  // BATFET_DIS=1, BATFET_DLY=0
     i2cWrite(BQ25896_ADDR, 0x09, &v, 1);
   }
-#if defined(HACKMESH_BOARD_TDECK)
-  // T-Deck has no BQ25896 ship-mode — cut the whole peripheral rail (KB_POWERON /
-  // GPIO10 powers display, radio, GPS, keyboard, speaker) so deep sleep is a real
+#ifdef KB_POWERON
+  // Boards with a peripheral rail gate have no BQ25896 ship-mode — cut the whole
+  // rail (powers display, radio, GPS, keyboard, speaker) so deep sleep is a real
   // low-power off, not a lit screen draining the pack.
   digitalWrite(KB_POWERON, LOW);
 #endif
@@ -261,8 +264,8 @@ static Power s_lastPower;  // last reading, so other tasks can read battery w/o 
 
 Power powerRead() {
   Power p;
-#if defined(HACKMESH_BOARD_TDECK)
-  // No fuel gauge on the T-Deck — read the battery via the ADC divider (pin 4,
+#if defined(BOARD_HAS_ADC_BATT)
+  // No fuel gauge — read the battery via the ADC divider (TDECK_BAT_ADC,
   // ratio 2.11 per the variant). SoC is a rough linear 3.3-4.2V map (no gauge).
   uint32_t raw = analogReadMilliVolts(TDECK_BAT_ADC);
   uint16_t mv = (uint16_t)(raw * 2.11f);

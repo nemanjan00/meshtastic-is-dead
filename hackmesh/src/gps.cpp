@@ -17,15 +17,7 @@ uint32_t gpsLastRxMs() { return 0; }
 #include <string.h>
 #include <time.h>
 
-#ifndef GPS_RX_PIN
-#define GPS_RX_PIN 4
-#endif
-#ifndef GPS_TX_PIN
-#define GPS_TX_PIN 12
-#endif
-#ifndef GPS_BAUDRATE
-#define GPS_BAUDRATE 38400
-#endif
+#include "board.h"  // GPS_RX_PIN / GPS_TX_PIN / GPS_BAUDRATE (per-board section)
 
 static HardwareSerial gpsSerial(1);
 static GpsFix fix;
