@@ -10,9 +10,11 @@
 //     (SELECT DISTINCT, not counts).
 //   * Sidebar is scroll-virtualized: window `view.list` by scrollTop over
 //     fixed-height rows (top/bottom spacers share the same offset as the window).
-//   * Key change bumps a keyGen token and re-derives every packet; stale-key
-//     async decodes bail before writing, so the sweep workflow can't stripe the
-//     sets with mixed-key results.
+//   * Key change (manual key OR keyring push/edit) bumps a keyGen token and
+//     re-derives every packet; stale-key async decodes bail before writing, so
+//     the sweep workflow can't stripe the sets with mixed-key results. Decode
+//     tries EVERY key against EVERY message (keyring); a key matches when the
+//     plaintext parses as Data with a known portnum.
 
 import { state, el, mount, when, list, effect, scoped } from "@nemanjan00/qrp";
 import { portal, dismissable, trapFocus } from "@nemanjan00/qrp/behaviors";
@@ -24,6 +26,7 @@ import { decodeData, encodeData, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
 import { http } from "./src/client.js";
 import nodeBlastTool from "../tools/node_blast/ui.js";
+import trkillTool from "../tools/trkill/ui.js";
 
 const DIR = { 1: "RX", 2: "TX" };
 // Row height is rem-based in the CSS (.packet: 2.1rem) so it scales with the
@@ -134,14 +137,15 @@ async function writeNonceField(off, len, val) {
   const b = editorBytes();
   if (b.length < 16) { writeField(off, len, val); return; }
   const d = dissect(b);
+  const key = (editDec.r && editDec.r.key) || ui.key; // re-encrypt under the key the packet matched
   let plain;
-  try { plain = await decrypt(d.encrypted, { id: hv(d, "id"), from: hv(d, "from") }, ui.key); }
+  try { plain = await decrypt(d.encrypted, { id: hv(d, "id"), from: hv(d, "from") }, key); }
   catch { writeField(off, len, val); return; } // no key: can't preserve, just set bytes
   const nb = b.slice();
   let v = val >>> 0;
   for (let i = 0; i < 4; i++) { nb[off + i] = v & 0xff; v = Math.floor(v / 256); }
   const nd = dissect(nb);
-  const ct = await encrypt(plain, { id: hv(nd, "id"), from: hv(nd, "from") }, ui.key);
+  const ct = await encrypt(plain, { id: hv(nd, "id"), from: hv(nd, "from") }, key);
   const out = new Uint8Array(16 + ct.length);
   out.set(nb.slice(0, 16));
   out.set(ct, 16);
@@ -151,7 +155,7 @@ const numFromHex = (s) => { const v = parseInt(String(s).replace(/^0x/i, ""), 16
 const numDec = (s) => { const v = parseInt(String(s), 10); return Number.isNaN(v) ? 0 : v; };
 
 // Tracked decode results — reads subscribe, writes notify. No decodeVersion.
-const dec = state({}); // id -> { mode, data?, plain? }  (full decode; stored, not cached)
+const dec = state({}); // id -> { mode, data?, plain?, key? }  (full decode; stored, not cached)
 // Node registry — MIRRORS the device's NodeDB (fed by the WS node_db envelope),
 // session-only. No localStorage, no browser-side merge: the node is the single
 // source of truth, so the list can't drift or keep stale/evicted entries.
@@ -180,27 +184,59 @@ const nodeName = (nid) => {
   return n ? `${n.short || n.long} ${nid}` : nid;
 };
 
-// Decode a packet under `key`; write the full result into tracked `dec`, plus the
-// distinct sets + name registry. `gen` guards against stale-key writes when the
-// key is swept faster than decrypts resolve.
-async function decodePacket(p, d, key, gen) {
-  let result;
-  try {
-    const plain = await decrypt(d.encrypted, { id: hv(d, "id"), from: hv(d, "from") }, key);
-    if (gen !== keyGen) return; // a newer key won — drop this result entirely
-    try {
-      result = { mode: "schema", data: decodeData(plain) };
-    } catch {
-      try {
-        result = { mode: "raw", data: decodeRaw(plain) };
-      } catch {
-        result = { mode: "bytes", plain };
-      }
-    }
-  } catch {
-    if (gen !== keyGen) return;
-    result = { mode: "enc" }; // no matching key
+// Ordered key candidates: the manual key first, then every stored keyring PSK
+// (dedup'd). Decrypt tries EVERY key against EVERY message (wildcard/keyring,
+// same rule as the device) — a packet "matches" the key whose plaintext parses
+// as Data with a KNOWN portnum name (garbage CTR output won't survive that).
+const keyring = () => {
+  const out = [ui.key];
+  for (const k of store.keys) {
+    const b64 = b64enc(k.psk);
+    if (!out.includes(b64)) out.push(b64);
   }
+  return out;
+};
+const keyName = (b64) => {
+  if (b64 === ui.key) return null; // the manual key — no registry name
+  const k = store.keys.find((x) => b64enc(x.psk) === b64);
+  return k ? k.name || "#" + k.id : null;
+};
+// Classify a decrypted payload: schema (named Data) | raw (schema-less
+// protobuf) | bare bytes.
+function classify(plain) {
+  try {
+    return { mode: "schema", data: decodeData(plain) };
+  } catch {
+    try {
+      return { mode: "raw", data: decodeRaw(plain) };
+    } catch {
+      return { mode: "bytes", plain };
+    }
+  }
+}
+const isMatch = (r) => r.mode === "schema" && typeof r.data.portnum === "string" && r.data.portnum !== "UNKNOWN_APP";
+
+// Decode a packet against the keyring; write the full result into tracked
+// `dec`, plus the distinct sets + name registry. First successful decrypt is
+// kept as the fallback verdict when no key matches strictly (preserves the old
+// single-key behavior for UNKNOWN_APP / schema-less traffic). `gen` guards
+// against stale-key writes when the key set is swept faster than decrypts
+// resolve.
+async function decodePacket(p, d, keys, gen) {
+  let result = null, fallback = null;
+  for (const key of keys) {
+    let plain;
+    try {
+      plain = await decrypt(d.encrypted, { id: hv(d, "id"), from: hv(d, "from") }, key);
+    } catch {
+      continue; // malformed key entry — skip it
+    }
+    if (gen !== keyGen) return;
+    const r = classify(plain);
+    if (!fallback) fallback = r;
+    if (isMatch(r)) { result = { ...r, key }; break; }
+  }
+  if (!result) result = fallback || { mode: "enc" }; // "enc" = no key decrypted at all
   dec[p.id] = result;
   const pn = result.data && typeof result.data.portnum === "string" ? result.data.portnum : null;
   if (pn) {
@@ -248,7 +284,7 @@ export function addFrame(frame, meta) {
   inbox.push(p);
   if (ui.selectedId === null) ui.selectedId = p.id;
   scheduleFlush();
-  if (d.ok) decodePacket(p, d, ui.key, keyGen);
+  if (d.ok) decodePacket(p, d, keyring(), keyGen);
   return p;
 }
 
@@ -288,11 +324,14 @@ effect(() => {
 });
 
 // --- key change: bump keyGen, clear derived state, re-derive every packet ------
-let curKey = ui.key;
+// Trigger = the keyring signature (manual key + stored PSKs), so a WS keyring
+// push or a Settings key edit re-decodes everything just like a manual key edit.
+let curSig = "";
 effect(() => {
-  const k = ui.key;
-  if (k === curKey) return;
-  curKey = k;
+  const keys = keyring();
+  const sig = keys.join(",");
+  if (sig === curSig) return;
+  curSig = sig;
   keyGen++;
   seen.portnums = {};
   seen.nodes = {};
@@ -303,7 +342,7 @@ effect(() => {
   // arriving mid-loop (its own valid keyGen) won't perturb this iteration.
   for (const p of Array.from(byId.values())) {
     const d = dissect(p.payload);
-    if (d.ok) decodePacket(p, d, k, keyGen);
+    if (d.ok) decodePacket(p, d, keys, keyGen);
   }
 });
 
@@ -563,31 +602,42 @@ function sidebar() {
 // selected packet; editing id/from re-runs the live decrypt below.
 effect(() => { const p = selected(); if (p) editor.hex = bytesToHex(p.payload); });
 
-// Live decode of the working buffer. Editing id/from changes the AES nonce, so
-// the decode re-runs. Token-guarded so a stale async decrypt can't clobber a
-// newer edit (the keyGen pattern from the packet list).
+// Live decode of the working buffer against the keyring. Editing id/from
+// changes the AES nonce, so the decode re-runs. Token-guarded so a stale async
+// decrypt can't clobber a newer edit (the keyGen pattern from the packet list).
+// The matched key is kept in editDec.r.key so the re-encrypt paths (nonce-field
+// writes, JSON payload edit) round-trip under the SAME key the packet came in on.
 const editDec = state({ r: null, json: "" });
 let editGen = 0;
 effect(() => {
   const b = editorBytes();
-  const key = ui.key;
+  const keys = keyring();
   const d = dissect(b);
   if (!d.ok) { editDec.r = { mode: "runt" }; editDec.json = ""; return; }
   const id = hv(d, "id"), from = hv(d, "from");
   const gen = ++editGen;
-  decrypt(d.encrypted, { id, from }, key)
-    .then((plain) => {
+  (async () => {
+    let fallback = null;
+    for (const key of keys) {
+      let plain;
+      try { plain = await decrypt(d.encrypted, { id, from }, key); }
+      catch { continue; } // malformed key entry — skip it
       if (gen !== editGen) return;
+      let r;
       try {
-        const d = decodeData(plain, true); // decode once; base64 bytes round-trip through JSON
-        editDec.r = { mode: "schema", data: d };
-        editDec.json = JSON.stringify(d, null, 2);
+        const data = decodeData(plain, true); // decode once; base64 bytes round-trip through JSON
+        r = { mode: "schema", data, json: JSON.stringify(data, null, 2) };
       } catch {
-        try { editDec.r = { mode: "raw", data: decodeRaw(plain) }; editDec.json = ""; }
-        catch { editDec.r = { mode: "bytes", plain }; editDec.json = ""; }
+        try { r = { mode: "raw", data: decodeRaw(plain), json: "" }; }
+        catch { r = { mode: "bytes", plain, json: "" }; }
       }
-    })
-    .catch(() => { if (gen === editGen) { editDec.r = { mode: "enc" }; editDec.json = ""; } });
+      if (!fallback) fallback = r;
+      if (isMatch(r)) { editDec.r = { ...r, key }; editDec.json = r.json; return; }
+    }
+    const r = fallback || { mode: "enc", json: "" }; // "enc" = no key decrypted at all
+    editDec.r = r;
+    editDec.json = r.json;
+  })();
 });
 
 // Edit the decoded payload as JSON -> re-encode protobuf -> re-encrypt with the
@@ -601,7 +651,7 @@ async function applyPayloadJson(str) {
   let plain;
   try { plain = encodeData(obj); } catch (e) { editor.status = "encode: " + e.message; return; }
   try {
-    const ct = await encrypt(plain, { id: hv(d, "id"), from: hv(d, "from") }, ui.key);
+    const ct = await encrypt(plain, { id: hv(d, "id"), from: hv(d, "from") }, (editDec.r && editDec.r.key) || ui.key);
     const nb = new Uint8Array(16 + ct.length);
     nb.set(b.slice(0, 16));
     nb.set(ct, 16);
@@ -609,6 +659,35 @@ async function applyPayloadJson(str) {
     editor.status = "re-encrypted ✓";
   } catch (e) { editor.status = "encrypt: " + (e.message || e); }
   setTimeout(() => (editor.status = ""), 2500);
+}
+
+// --- 1-byte PSK bruteforce -----------------------------------------------------
+// Meshtastic's shorthand PSK is a single byte (the "key index": "AQ==" = 0x01)
+// expanded into the default 16-byte key — so an unknown channel key is only
+// 255 candidates. Sweep them all; a hit is a decrypt whose plaintext parses as
+// a Data message with a KNOWN portnum (garbage CTR output won't survive that).
+const bf = state({ running: false, msg: "" });
+async function bruteforceKey() {
+  if (bf.running) return;
+  const d = dissect(editorBytes());
+  if (!d.ok) { editor.status = "no header"; return; }
+  const id = hv(d, "id"), from = hv(d, "from");
+  bf.running = true;
+  bf.msg = "scanning…";
+  const hits = [];
+  for (let k = 1; k <= 255; k++) { // 0 is invalid (channelKey throws)
+    try {
+      const plain = await decrypt(d.encrypted, { id, from }, btoa(String.fromCharCode(k)));
+      const data = decodeData(plain);
+      // enums:String gives a NAME for known portnums, a bare number otherwise —
+      // accept only real names (UNKNOWN_APP = absent/garbage portnum field).
+      if (typeof data.portnum === "string" && data.portnum !== "UNKNOWN_APP") hits.push(k);
+    } catch { /* wrong key — garbage protobuf */ }
+  }
+  bf.running = false;
+  if (!hits.length) { bf.msg = "no 1-byte key found"; return; }
+  ui.key = btoa(String.fromCharCode(hits[0])); // adopt it: everything re-decodes
+  bf.msg = `key byte 0x${hx(hits[0], 2)} ✓` + (hits.length > 1 ? ` (${hits.length} candidates: ${hits.map((k) => "0x" + hx(k, 2)).join(" ")})` : "");
 }
 
 function analyzerTab() {
@@ -636,8 +715,12 @@ function analyzerTab() {
         : el("p", { class: "warn" }, d.reason + " — need ≥16 B"),
       el("div", { class: "section-title" }, "MESHTASTIC DATA"),
       el("div", { class: "keyrow" }, [
-        el("span", { class: "keylbl" }, "channel key"),
+        el("span", { class: "keylbl", title: "tried first; every keyring key follows" }, "default key"),
         el("input", { class: "keyin", spellcheck: "false", bind: [ui, "key"] }),
+      ]),
+      el("div", { class: "keyrow" }, [
+        el("button", { class: "btn", title: "try all 255 one-byte PSKs (key index 0x01-0xFF) against this packet", onclick: bruteforceKey }, "bruteforce 1-byte key"),
+        el("span", { class: "dim" }, () => bf.msg),
       ]),
       el("div", {}, () => editDecView()),
     ]);
@@ -705,7 +788,7 @@ function editDecView() {
   if (r.mode === "bytes")
     return el("div", {}, [el("p", { class: "dim" }, "raw plaintext:"), jsonTree(r.plain)]);
   return el("div", {}, [
-    el("div", { class: "badge badge-" + r.mode }, r.mode === "schema" ? "schema" : "schema-less"),
+    el("div", { class: "badge badge-" + r.mode }, (r.mode === "schema" ? "schema" : "schema-less") + (r.key && keyName(r.key) ? " · key: " + keyName(r.key) : "")),
     jsonTree(r.data),
     // schema frames are re-encodable: edit the JSON -> re-encode + re-encrypt.
     r.mode === "schema"
@@ -1283,7 +1366,7 @@ function impersonateTab() {
   ]);
 }
 
-const TOOLS = [nodeBlastTool];
+const TOOLS = [nodeBlastTool, trkillTool];
 
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },

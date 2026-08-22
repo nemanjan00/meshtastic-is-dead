@@ -7,7 +7,7 @@
 //   await http("http://192.168.4.1").setConfig({ region: 1, modem: 0 });
 //   port.write(serial.command(CMD.REBOOT));            // over USB serial
 
-import { Config, NodeBlast, Keys, Channels, Frame, Envelope, WifiConfig, WifiStatus, SetTime } from "./meshschema.js";
+import { Config, NodeBlast, TraceCrash, Keys, Channels, Frame, Envelope, WifiConfig, WifiStatus, SetTime } from "./meshschema.js";
 
 // Must match the C CmdType enum order (control.h).
 export const CMD = {
@@ -19,6 +19,7 @@ export const CMD = {
 export const build = {
   config: (o) => Config.encode(Config.create(o)).finish(),
   nodeBlast: (o) => NodeBlast.encode(NodeBlast.create(o)).finish(),
+  traceCrash: (o) => TraceCrash.encode(TraceCrash.create(o)).finish(),
   keys: (o) => Keys.encode(Keys.create(o)).finish(),
   channels: (o) => Channels.encode(Channels.create(o)).finish(),
   wifi: (o) => WifiConfig.encode(WifiConfig.create(o)).finish(),
@@ -69,6 +70,7 @@ export function http(base = "") {
     setWifi: (o) => send("PUT", "/api/wifi", build.wifi(o)),
     setTime: (o) => send("PUT", "/api/time", build.setTime(o)),
     nodeBlast: (o) => send("POST", "/api/tools/node-blast", build.nodeBlast(o)),
+    traceCrash: (o) => send("POST", "/api/tools/trkill", build.traceCrash(o)),
     tx: (payload) => send("POST", "/api/tx", build.txFrame(payload)),
     reboot: () => send("POST", "/api/reboot"),
     shutdown: () => send("POST", "/api/shutdown"),

@@ -20,6 +20,7 @@ const PortNum = root.lookupEnum("meshtastic.PortNum");
 // hackmesh transport + control messages (our own simple protos).
 export const Envelope = root.lookupType("hackmesh.Envelope");
 export const NodeBlast = root.lookupType("hackmesh.NodeBlast");
+export const TraceCrash = root.lookupType("hackmesh.TraceCrash");
 export const Config = root.lookupType("hackmesh.Config");
 export const Channels = root.lookupType("hackmesh.Channels");
 export const Keys = root.lookupType("hackmesh.Keys");

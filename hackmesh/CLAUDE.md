@@ -245,7 +245,8 @@ Built and **compiling clean** (`pio run -e tlora-pager`, Flash ~1.44 MB / RAM ~3
 - Node Blast tool (NodeInfo spoofing w/ foreign macaddr — the poisoning lever;
   names list, channel/key), keys+channels store in NVS.
 - Web dashboard (qrp, Dracula): live stream, packet analyzer (RF-wrapper dissect +
-  decrypt + schema decode with keyring), Node Blast tab. Protobuf `Envelope` wire.
+  decrypt + schema decode with keyring, 1-byte PSK bruteforce), Node Blast +
+  trkill (traceroute crash) tabs. Protobuf `Envelope` wire.
 
 Both front-ends (web/AsyncTCP + on-screen UI task) are **commands-only**: they
 POST to the control queue and read state non-blocking (writes unified through
