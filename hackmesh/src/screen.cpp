@@ -482,9 +482,11 @@ static void cmdConfig(uint8_t region, uint8_t modem, uint8_t radio, uint8_t hop)
   c.hop = hop;
   postCmd(CMD_SET_CONFIG, hackmesh_Config_fields, c);
 }
-static void cmdWifi(uint8_t mode, const char *ssid, const char *pass) {
+static void cmdWifi(uint8_t mode, const char *apSsid, const char *apPass, const char *ssid, const char *pass) {
   hackmesh_WifiConfig w = hackmesh_WifiConfig_init_zero;
   w.mode = (hackmesh_WifiMode)mode;
+  if (apSsid) strlcpy(w.ap_ssid, apSsid, sizeof(w.ap_ssid));
+  if (apPass) strlcpy(w.ap_pass, apPass, sizeof(w.ap_pass));  // empty => device keeps stored
   if (ssid) strlcpy(w.sta_ssid, ssid, sizeof(w.sta_ssid));
   if (pass) strlcpy(w.sta_pass, pass, sizeof(w.sta_pass));  // empty => device keeps stored
   postCmd(CMD_SET_WIFI, hackmesh_WifiConfig_fields, w);
@@ -716,7 +718,7 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
 }
 
 // ---- pages (mirror the web tabs) --------------------------------------------
-static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *ddRadio, *ddHop;
+static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *taApSsid, *taApPass, *ddRadio, *ddHop;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
 static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
@@ -839,7 +841,8 @@ static void openRadio(lv_event_t *) {
   lv_group_focus_obj(ddRegion);
 }
 static void applyWifiCb(lv_event_t *) {
-  cmdWifi(lv_dropdown_get_selected(ddMode), lv_textarea_get_text(taSsid), lv_textarea_get_text(taPass));
+  cmdWifi(lv_dropdown_get_selected(ddMode), lv_textarea_get_text(taApSsid), lv_textarea_get_text(taApPass),
+          lv_textarea_get_text(taSsid), lv_textarea_get_text(taPass));
   showMenu();
 }
 // Kick off a non-blocking scan; screenService() populates ddScan when it lands.
@@ -891,6 +894,22 @@ static void openWifi(lv_event_t *) {
   lv_dropdown_set_selected(ddMode, w.mode);
   fullWidth(ddMode);
   focusable(ddMode);
+  // AP settings apply in EVERY mode: STA falls back to the AP when the join
+  // fails, AP+STA has it actually active — so they're always editable.
+  fieldLabel(page, "AP SSID (fallback/active in all modes)");
+  taApSsid = lv_textarea_create(page);
+  lv_textarea_set_one_line(taApSsid, true);
+  lv_textarea_set_placeholder_text(taApSsid, "AP SSID");
+  lv_textarea_set_text(taApSsid, w.ap_ssid);
+  fullWidth(taApSsid);
+  focusable(taApSsid);
+  fieldLabel(page, "AP password (blank = keep)");
+  taApPass = lv_textarea_create(page);
+  lv_textarea_set_one_line(taApPass, true);
+  lv_textarea_set_password_mode(taApPass, true);
+  lv_textarea_set_placeholder_text(taApPass, "AP pass (blank = keep)");
+  fullWidth(taApPass);
+  focusable(taApPass);
   addBtn(page, LV_SYMBOL_WIFI " Scan", scanCb);
   fieldLabel(page, "scan results");
   ddScan = lv_dropdown_create(page);
