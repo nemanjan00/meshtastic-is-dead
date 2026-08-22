@@ -112,6 +112,7 @@ static lv_style_t s_focusShadowStyle;  // quick-menu switches: green drop shadow
 static lv_style_t s_focusTextStyle;  // read-only rows: just green text (a scroll cursor)
 static void focusable(lv_obj_t *o) {
   lv_group_add_obj( group, o);  // spacing keeps the bulk sed off this one line
+  lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // switches/sliders lack it by default
   lv_obj_remove_style(o, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
   lv_obj_add_style(o, &s_focusStyle, LV_STATE_FOCUSED);  // remove-then-add = idempotent
 }
@@ -145,10 +146,13 @@ static lv_obj_t *s_pktBody = nullptr;  // detail breakdown container (in-place r
 static lv_obj_t *s_pktBar = nullptr;   // detail action bar
 static uint32_t s_pktsDirtyAt = 0;   // last change; screenService rebuilds 500 ms
                                      // after the LAST frame (not per-frame)
-static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
-  int n = (int)lv_obj_get_child_cnt(page);
-  if (i < 0 || i >= n) i = 0;
-  if (n) lv_group_focus_obj(lv_obj_get_child(page, i));
+static void focusIdx(int i) {  // focus the i-th GROUP member (headers/dividers are
+  int idx = 0;                 // NOT group members, so child indices would drift)
+  for (lv_obj_t *obj = (lv_obj_t *)_lv_ll_get_head(&group->obj_ll); obj;
+       obj = (lv_obj_t *)_lv_ll_get_next(&group->obj_ll, obj)) {
+    if (idx++ == i) { lv_group_focus_obj(obj); return; }
+  }
+  if (idx) lv_group_focus_obj((lv_obj_t *)_lv_ll_get_head(&group->obj_ll));  // clamp to first
 }
 
 // ---- display flush (shared SPI bus - must hold spiLock) ----------------------
