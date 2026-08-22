@@ -837,6 +837,10 @@ static int g_editIdx = -1;
 static lv_obj_t *taKeyName, *taKeyPsk, *taChName, *taChHash, *ddChKey;
 static void openKeys(lv_event_t *);
 static void openChannels(lv_event_t *);
+// The save/delete callbacks mutate g_keys/g_chans AND post the store update
+// (applied on the loop task, async). A reload right after would read the
+// not-yet-applied store and hide the edit — skip exactly one reload.
+static bool s_keysJustSaved = false, s_chansJustSaved = false;
 static void editKey(int idx);
 static void editChannel(int idx);
 static void openNetworking(lv_event_t *);
@@ -1669,6 +1673,7 @@ static void keySaveCb(lv_event_t *) {
   g_keys.keys[idx].psk.size = b64decode(lv_textarea_get_text(taKeyPsk),
                                         g_keys.keys[idx].psk.bytes, sizeof(g_keys.keys[idx].psk.bytes));
   postCmdBig(CMD_SET_KEYS, hackmesh_Keys_fields, g_keys);
+  s_keysJustSaved = true;
   openKeys(nullptr);
 }
 static void keyDeleteCb(lv_event_t *) {
@@ -1677,6 +1682,7 @@ static void keyDeleteCb(lv_event_t *) {
     for (int i = idx; i + 1 < (int)g_keys.keys_count; i++) g_keys.keys[i] = g_keys.keys[i + 1];
     g_keys.keys_count--;
     postCmdBig(CMD_SET_KEYS, hackmesh_Keys_fields, g_keys);
+    s_keysJustSaved = true;
   }
   openKeys(nullptr);
 }
@@ -1699,7 +1705,8 @@ static void keyRowCb(lv_event_t *e) {
 static void addKeyCb(lv_event_t *) { editKey(-1); }
 static void openKeys(lv_event_t *) {
   s_meshFocus = 2;
-  keysGet(&g_keys);
+  if (!s_keysJustSaved) keysGet(&g_keys);  // local edit already holds the truth
+  s_keysJustSaved = false;
   page = newPage("Keys");
   for (int i = 0; i < (int)g_keys.keys_count; i++) {
     lv_obj_t *b = addBtn(page, g_keys.keys[i].name[0] ? g_keys.keys[i].name : "(unnamed)", keyRowCb);
@@ -1723,6 +1730,7 @@ static void chSaveCb(lv_event_t *) {
   g_chans.channels[idx].key_id =
       (sel > 0 && sel - 1 < (int)g_keys.keys_count) ? g_keys.keys[sel - 1].id : 0;
   postCmdBig(CMD_SET_CHANNELS, hackmesh_Channels_fields, g_chans);
+  s_chansJustSaved = true;
   openChannels(nullptr);
 }
 static void chDeleteCb(lv_event_t *) {
@@ -1731,6 +1739,7 @@ static void chDeleteCb(lv_event_t *) {
     for (int i = idx; i + 1 < (int)g_chans.channels_count; i++) g_chans.channels[i] = g_chans.channels[i + 1];
     g_chans.channels_count--;
     postCmdBig(CMD_SET_CHANNELS, hackmesh_Channels_fields, g_chans);
+    s_chansJustSaved = true;
   }
   openChannels(nullptr);
 }
@@ -1782,7 +1791,8 @@ static void chRowCb(lv_event_t *e) {
 static void addChCb(lv_event_t *) { editChannel(-1); }
 static void openChannels(lv_event_t *) {
   s_meshFocus = 1;
-  channelsGet(&g_chans);
+  if (!s_chansJustSaved) channelsGet(&g_chans);  // local edit already holds the truth
+  s_chansJustSaved = false;
   page = newPage("Channels");
   for (int i = 0; i < (int)g_chans.channels_count; i++) {
     lv_obj_t *b = addBtn(page, g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)", chRowCb);
