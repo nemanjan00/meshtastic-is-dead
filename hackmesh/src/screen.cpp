@@ -1142,6 +1142,16 @@ static void openQuick(lv_event_t *) {
     wifiPost(s_wifiOn);
   });
   modalBtn(card, "\U0001F512 Lock screen", lockCb);
+  modalBtn(card, LV_SYMBOL_REFRESH " Reboot", [](lv_event_t *) {
+    modalClose();
+    controlPostBody(CMD_REBOOT, nullptr, 0);
+  });
+  // Shutdown powers off - gate it like the System page's destructive actions.
+  modalBtn(card, LV_SYMBOL_POWER " Shutdown", [](lv_event_t *) {
+    modalClose();
+    confirmModal(LV_SYMBOL_WARNING " Shut down?\nPowers the device off.",
+                 [](lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); });
+  });
   modalBtn(card, LV_SYMBOL_CLOSE " Close", modalCancelCb);
   if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
