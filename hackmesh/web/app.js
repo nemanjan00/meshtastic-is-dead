@@ -292,6 +292,7 @@ const selected = () => byId.get(ui.selectedId) || null;
 const portnumOf = (p) => (dec[p.id] ? dec[p.id].data && dec[p.id].data.portnum : undefined);
 
 export { ui };
+export { nodes, nodesMeta }; // node registry for tool UIs (e.g. trkill target picker)
 export { Envelope, NodeBlast } from "./src/meshschema.js"; // re-export for headless tests
 
 // --- filtering: ONE derived pass -> tracked view.list (newest-first) ----------

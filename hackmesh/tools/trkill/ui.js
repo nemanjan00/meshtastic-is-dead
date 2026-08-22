@@ -6,6 +6,7 @@
 
 import { state, el } from "@nemanjan00/qrp";
 import { http } from "../../web/src/client.js";
+import { nodes, nodesMeta } from "../../web/app.js";  // shared node registry (deferred use — import cycle is safe)
 
 const api = http(""); // same-origin
 
@@ -60,6 +61,21 @@ function view() {
   return el("div", { class: "blast" }, [
     el("div", { class: "section-title" }, "TRACEROUTE CRASH"),
     el("p", { class: "dim" }, "DoS via the traceroute reply bug — watchdog-reboots the victim (esp. ESP32-C6) while running"),
+    el("div", {}, () => {  // node-db picker — searching a raw hex id is a nightmare
+      nodesMeta.rev; // subscribe (enumeration isn't per-key tracked in qrp)
+      const entries = Object.entries(nodes);
+      if (!entries.length) return el("span", {});
+      return el("div", { class: "blast-row" }, [
+        el("span", { class: "keylbl" }, "target from node db"),
+        el("select", { class: "blast-in", onchange: (e) => { if (e.target.value) tk.target = e.target.value; } }, [
+          el("option", { value: "" }, "(pick)"),
+          ...entries.map(([id, n]) => {
+            const hex = "!" + (id >>> 0).toString(16).padStart(8, "0");
+            return el("option", { value: hex }, `${n.short || n.long} ${hex}`);
+          }),
+        ]),
+      ]);
+    }),
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "target node hex"),
       el("input", { class: "blast-in", placeholder: "!1234abcd", spellcheck: "false", bind: [tk, "target"] }),
