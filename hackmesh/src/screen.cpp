@@ -146,11 +146,13 @@ static lv_obj_t *s_pktBody = nullptr;  // detail breakdown container (in-place r
 static lv_obj_t *s_pktBar = nullptr;   // detail action bar
 static uint32_t s_pktsDirtyAt = 0;   // last change; screenService rebuilds 500 ms
                                      // after the LAST frame (not per-frame)
-static void focusIdx(int i) {  // focus the i-th GROUP member (headers/dividers are
-  int idx = 0;                 // NOT group members, so child indices would drift)
+static bool s_hdrFocus = false;  // page header IS a focus stop (wheel can scroll
+                                 // to the very top) - focusIdx skips it
+static void focusIdx(int i) {  // focus the i-th focusable row AFTER the header
+  int idx = 0, target = i + (s_hdrFocus ? 1 : 0);
   for (lv_obj_t *obj = (lv_obj_t *)_lv_ll_get_head(&group->obj_ll); obj;
        obj = (lv_obj_t *)_lv_ll_get_next(&group->obj_ll, obj)) {
-    if (idx++ == i) { lv_group_focus_obj(obj); return; }
+    if (idx++ == target) { lv_group_focus_obj(obj); return; }
   }
   if (idx) lv_group_focus_obj((lv_obj_t *)_lv_ll_get_head(&group->obj_ll));  // clamp to first
 }
@@ -515,6 +517,7 @@ static void killPage() {
   logActive = false;
   s_pktsActive = false;  // Packets page torn down -> stop the deferred rebuilds
   s_pktBody = s_pktBar = nullptr;  // detail page torn down -> no in-place refresh into freed widgets
+  s_hdrFocus = false;
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   trkillStatus = trkillStartBtn = trkillStopBtn = nullptr;
   timeLbl = nullptr;
@@ -543,9 +546,11 @@ static void onBack(lv_event_t *) { showMenu(); }
 // wayfinding, and a stable visual rhythm across pages.)
 static void pageHeader(lv_obj_t *parent, const char *title) {
   if (!title) return;
+  s_hdrFocus = true;
   lv_obj_t *l = lv_label_create(parent);
   lv_label_set_text(l, title);
   lv_obj_set_style_text_color(l, lv_color_hex(0x50fa7b), 0);
+  focusStop(l);  // a scroll cursor so the wheel can reach the very top
   lv_obj_t *line = lv_obj_create(parent);  // hairline divider
   lv_obj_remove_style_all(line);
   lv_obj_set_size(line, LV_PCT(100), 1);
@@ -605,7 +610,10 @@ static lv_obj_t *newListPage(const char *title) {
   lv_obj_set_style_pad_all(p, 2, 0);
   lv_obj_set_scroll_dir(p, LV_DIR_VER);  // vertical only
   lv_group_remove_all_objs(group);
-  if (title) lv_list_add_text(p, title);  // the lib's own section-header row
+  if (title) {
+    s_hdrFocus = true;
+    focusStop(lv_list_add_text(p, title));  // the lib's section-header row, wheel-reachable
+  }
   return p;
 }
 static lv_obj_t *listItem(lv_obj_t *list, const char *icon, const char *text, lv_event_cb_t cb) {
@@ -628,16 +636,13 @@ static void listBack(lv_obj_t *list, lv_event_cb_t cb) {
 static lv_obj_t *s_modal = nullptr;
 static lv_group_t *s_modalGroup = nullptr;
 static lv_event_cb_t s_modalYes = nullptr;
-// The top-bar labels are bright on transparent bg and LIVE (status/batt/RF tick
-// every second) - under the modal's 70% scrim they bleed through and keep
-// repainting under the dialog. Hide them while a modal is up.
-static void topBarHidden(bool hide) {
-  lv_obj_t *tb[] = { titleLbl, statusLbl, battLbl, modLbl, gpsLbl, rfLbl };
-  for (lv_obj_t *o : tb) {
-    if (!o) continue;
-    if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
-  }
+// Modals cover the CONTENT area only - the title strip above stays visible
+// (it is the app bar, not page content). menuList is the content area's
+// geometry reference (aligned bottom, H-24).
+static void modalGeometry(lv_obj_t *m) {
+  lv_coord_t top = menuList ? lv_obj_get_y(menuList) : 22;
+  lv_obj_set_pos(m, 0, top);
+  lv_obj_set_size(m, LV_PCT(100), lv_disp_get_ver_res(lv_disp_get_default()) - top);
 }
 static void modalClose() {
   if (!s_modal) return;
@@ -648,7 +653,6 @@ static void modalClose() {
                               // the half-dead overlay keeps painting over the title bar
   s_modal = nullptr;
   if (s_modalGroup) { lv_group_del(s_modalGroup); s_modalGroup = nullptr; }
-  topBarHidden(false);
   // The overlay lived on lv_layer_top(); on the T-Pager (LVGL 8.4, partial draw
   // buffer, non-DMA flush) deleting it leaves stale pixels where it sat - force
   // a full repaint of the screen underneath (same trick as after raw drawing).
@@ -678,14 +682,13 @@ static void confirmModal(const char *msg, lv_event_cb_t onYes) {
   s_modalYes = onYes;
   s_modal = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_modal);
-  lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
+  modalGeometry(s_modal);
   lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(s_modal, LV_OPA_70, 0);
   lv_obj_add_flag(s_modal, LV_OBJ_FLAG_CLICKABLE);              // absorb touch (no pass-through)
   lv_obj_add_event_cb(s_modal, modalCancelCb, LV_EVENT_CLICKED, NULL);  // tap outside = cancel
   lv_obj_set_flex_flow(s_modal, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(s_modal, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  topBarHidden(true);  // keep the live title strip from bleeding through the scrim
 
   lv_obj_t *card = lv_obj_create(s_modal);
   lv_obj_set_width(card, lv_pct(88));
@@ -1059,7 +1062,7 @@ static void openQuick(lv_event_t *) {
   if (s_modal) { modalClose(); return; }  // toggle: a second long-press closes it
   s_modal = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_modal);
-  lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
+  modalGeometry(s_modal);
   lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(s_modal, LV_OPA_70, 0);
   lv_obj_add_flag(s_modal, LV_OBJ_FLAG_CLICKABLE);
@@ -2090,14 +2093,13 @@ static void nodeRowCb(lv_event_t *e) {
   if (s_modal) modalClose();
   s_modal = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_modal);
-  lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
+  modalGeometry(s_modal);
   lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(s_modal, LV_OPA_70, 0);
   lv_obj_add_flag(s_modal, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(s_modal, modalCancelCb, LV_EVENT_CLICKED, NULL);  // tap outside = close
   lv_obj_set_flex_flow(s_modal, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(s_modal, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  topBarHidden(true);  // keep the live title strip from bleeding through the scrim
 
   lv_obj_t *card = lv_obj_create(s_modal);
   lv_obj_set_width(card, lv_pct(90));
@@ -2686,6 +2688,7 @@ void screenBegin() {
   lv_obj_add_event_cb(logBack, onBack, LV_EVENT_CLICKED, NULL);
   logList = lv_list_create(logPage);
   lv_list_add_text(logList, "Log");  // the lib's section-header row (trim-protected)
+  focusStop(lv_obj_get_child(logList, 0));  // wheel-reachable like other page titles
   lv_obj_set_width(logList, LV_PCT(100));
   lv_obj_set_flex_grow(logList, 1);
   lv_obj_set_scroll_dir(logList, LV_DIR_VER);  // vertical only
