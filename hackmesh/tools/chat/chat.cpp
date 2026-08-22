@@ -123,6 +123,8 @@ void Chat::sendText(const char *text, uint32_t to) {
   f.payload = pkt;
   f.len = sizeof(h) + dos.bytes_written;
   bus_->publish(f);  // publish first (releases bus lock) ...
+  dupe(me.id, pid);  // ... remember our own packet id so a relayed copy of it
+                     // doesn't land in the log as an incoming message ...
   push(me.id, true, text);  // ... then echo into our own chat log
   logf("chat: sent \"%s\" port=%u", text, (unsigned)portnum_);
 }
@@ -183,10 +185,24 @@ void Chat::sendNodeInfo() {
   logf("chat: announced NodeInfo id=0x%08x \"%s\"", (unsigned)me.id, me.long_name);
 }
 
+// True if this (from,id) was seen recently; otherwise records it and returns
+// false. Lock-free on purpose: slot writes are atomic uint32s, and the worst
+// case under a race is a rare duplicate line — fine for a 16-entry heuristic.
+bool Chat::dupe(uint32_t from, uint32_t id) {
+  if (!from) return false;  // never dedupe a zero sender
+  for (int i = 0; i < SEEN; i++)
+    if (seenFrom_[i] == from && seenId_[i] == id) return true;
+  seenFrom_[seenNext_] = from;
+  seenId_[seenNext_] = id;
+  seenNext_ = (seenNext_ + 1) % SEEN;
+  return false;
+}
+
 void Chat::onFrame(const Frame &f) {
   if (!listening_ || f.kind != Frame::RF || f.dir != Frame::RX || !f.payload || f.len < 16) return;
   if (chan_ && f.payload[13] != chan_) return;  // different channel hash -> not ours
   uint32_t from = rd32(f.payload + 4), id = rd32(f.payload + 8);
+  if (dupe(from, id)) return;  // flooded copy (or a relay of our own TX) — seen already
   size_t elen = f.len - 16;
   if (elen == 0 || elen > 256) return;
   uint8_t k[32];

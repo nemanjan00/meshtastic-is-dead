@@ -40,6 +40,7 @@ class Chat : public Tool {
   void sendText(const char *text, uint32_t to);
   void sendNodeInfo();
   void push(uint32_t from, bool mine, const char *text);
+  bool dupe(uint32_t from, uint32_t id);     // recency cache check + record
 
   PacketBus *bus_ = nullptr;
   bool listening_ = false;    // a session is configured -> decode RX
@@ -47,6 +48,13 @@ class Chat : public Tool {
   uint8_t key_[32] = {0};     // channel PSK (raw)
   size_t keyLen_ = 0;
   uint32_t portnum_ = 1;      // Data portnum (1 = TEXT_MESSAGE_APP; any allowed)
+
+  // Recent (from,id) pairs — the mesh floods, so the same message arrives once
+  // per relay path; dedup like upstream PacketHistory does. Also holds our own
+  // TX ids so a relayed copy of our message isn't shown as an incoming one.
+  static const int SEEN = 16;
+  uint32_t seenFrom_[SEEN] = {0}, seenId_[SEEN] = {0};  // from==0 = empty slot
+  int seenNext_ = 0;
 
   Msg ring_[RING];
   int head_ = 0, n_ = 0;      // ring: head_ = index of oldest, n_ = count
