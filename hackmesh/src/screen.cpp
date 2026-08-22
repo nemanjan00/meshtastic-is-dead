@@ -704,6 +704,23 @@ static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKe
 static lv_obj_t *swBlWantResp;  // "want response" toggle — provoke NodeInfo replies
 static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
+static uint32_t s_atkNode = 0;  // attack target stashed via Node DB "Use for attacks"
+// If s_atkNode is set, arm the attack page with it: select it in this dropdown
+// when it's in the shown slice. Returns 0 = none, 1 = armed + selected,
+// 2 = armed but beyond the dropdown's 100-entry slice.
+static int atkPrefill(lv_obj_t *dd) {
+  if (!s_atkNode) return 0;
+  int n = nodeDbCount();
+  if (n > 100) n = 100;  // the dropdowns only list the first 100
+  for (int i = 0; i < n; i++) {
+    uint32_t num = 0;
+    if (nodeDbAt(i, &num, nullptr, 0, nullptr) && num == s_atkNode) {
+      lv_dropdown_set_selected(dd, i);
+      return 1;
+    }
+  }
+  return 2;
+}
 static lv_obj_t *ddTkNode, *ddTkChan, *taTkChan, *taTkKey, *taTkInt, *taTkCount;
 static uint32_t s_tkTarget = 0;  // victim node num picked in the TR-crash page
 static lv_obj_t *taIdId, *taIdLong, *taIdShort, *ddIdChan;  // Identity page fields
@@ -1175,6 +1192,14 @@ static void openImpersonate(lv_event_t *) {
   lv_obj_add_event_cb(ddImpNode, impNodePickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddImpNode);
   impNodePickCb(nullptr);  // seed s_impFrom with the first listed node
+  if (int pf = atkPrefill(ddImpNode)) {  // stashed via Node DB "Use for attacks"
+    s_impFrom = s_atkNode;
+    if (pf == 2) {  // beyond the shown slice — dropdown can't display it
+      char t[48];
+      snprintf(t, sizeof(t), "spoof as: !%08x (from Node DB)", (unsigned)s_atkNode);
+      fieldLabel(page, t);
+    }
+  }
   fieldLabel(page, "channel (prefills hash + key)");
   ddImpChan = lv_dropdown_create(page);
   { String o = "(custom)";
@@ -1254,6 +1279,14 @@ static void openTrkill(lv_event_t *) {
   lv_obj_add_event_cb(ddTkNode, tkNodePickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddTkNode);
   tkNodePickCb(nullptr);  // seed s_tkTarget with the first listed node
+  if (int pf = atkPrefill(ddTkNode)) {  // stashed via Node DB "Use for attacks"
+    s_tkTarget = s_atkNode;
+    if (pf == 2) {  // beyond the shown slice — dropdown can't display it
+      char t[48];
+      snprintf(t, sizeof(t), "target: !%08x (from Node DB)", (unsigned)s_atkNode);
+      fieldLabel(page, t);
+    }
+  }
   taTkInt = numField(page, "interval ms", "500");
   taTkCount = numField(page, "count (0=continuous)", "0");
   fieldLabel(page, "channel (prefills hash + key)");
@@ -1948,17 +1981,72 @@ static void openAttack(lv_event_t *) {
   listBack(page, onBack);
   focusIdx(s_attackFocus);
 }
-// Clone: adopt a heard node's identity (id + long/short name) as our OWN. The
-// row's user_data holds the node index; we look up both names and persist.
-static void nodeCloneCb(lv_event_t *e) {
-  int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+// ---- per-node actions (tap a Node DB row) ------------------------------------
+// Node DB is searchable/paginated, so it's THE place to find a node; a 200-entry
+// unsorted dropdown on the attack pages is a nightmare. "Use for attacks" stashes
+// the node in s_atkNode (declared up top) and jumps to Attack utils —
+// Impersonate / Traceroute Crash open prefilled with it.
+static int s_ndbSel = -1;       // row index the open action modal refers to
+static void ndbCloneCb(lv_event_t *) {  // adopt this node's identity as our OWN
+  modalClose();
   hackmesh_Identity id = hackmesh_Identity_init_zero;
   char lng[41], sht[9];
-  if (!nodeDbAtFull(i, &id.id, lng, sizeof(lng), sht, sizeof(sht))) return;
+  if (!nodeDbAtFull(s_ndbSel, &id.id, lng, sizeof(lng), sht, sizeof(sht))) return;
   strlcpy(id.long_name, lng, sizeof(id.long_name));
   strlcpy(id.short_name, sht, sizeof(id.short_name));
   postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
   showMenu();  // done; open Meshtastic settings > Identity to verify the adopted id/names
+}
+static void ndbAtkCb(lv_event_t *) {  // stash as attack target -> open Attack utils
+  uint32_t num = 0;
+  nodeDbAtFull(s_ndbSel, &num, nullptr, 0, nullptr, 0);
+  if (num) s_atkNode = num;
+  modalClose();
+  openAttack(nullptr);  // lands on the attack menu; pages open prefilled
+}
+// The row's user_data holds the node index; tapping opens the action chooser
+// (an overlay like the quick menu — the page underneath stays put).
+static void nodeRowCb(lv_event_t *e) {
+  s_ndbSel = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  char nm[48], cap[80];
+  uint32_t num = 0;
+  nodeDbAtFull(s_ndbSel, &num, nm, sizeof(nm), nullptr, 0);
+  snprintf(cap, sizeof(cap), "%s  !%08x", nm, (unsigned)num);
+
+  if (s_modal) modalClose();
+  s_modal = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(s_modal);
+  lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(s_modal, LV_OPA_70, 0);
+  lv_obj_add_flag(s_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(s_modal, modalCancelCb, LV_EVENT_CLICKED, NULL);  // tap outside = close
+  lv_obj_set_flex_flow(s_modal, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s_modal, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  topBarHidden(true);  // keep the live title strip from bleeding through the scrim
+
+  lv_obj_t *card = lv_obj_create(s_modal);
+  lv_obj_set_width(card, lv_pct(90));
+  lv_obj_set_height(card, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(card, lv_color_hex(0x282a36), 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(0xbd93f9), 0);
+  lv_obj_set_style_border_width(card, 2, 0);
+  lv_obj_set_style_radius(card, 10, 0);
+  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(card, 10, 0);
+  lv_obj_set_style_pad_row(card, 8, 0);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *ttl = lv_label_create(card);
+  lv_label_set_text(ttl, cap);
+  lv_obj_set_style_text_color(ttl, lv_color_hex(0xbd93f9), 0);
+
+  s_modalGroup = lv_group_create();
+  lv_obj_t *first = modalBtn(card, LV_SYMBOL_PLAY " Use for attacks", ndbAtkCb);
+  modalBtn(card, LV_SYMBOL_COPY " Clone identity", ndbCloneCb);
+  modalBtn(card, LV_SYMBOL_CLOSE " Cancel", modalCancelCb);
+  if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
+  if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
+  lv_group_focus_obj(first);
 }
 static void openNodeDb(lv_event_t *);
 static void openNdbClearConfirm(lv_event_t *);
@@ -2011,9 +2099,9 @@ static void openNodeDb(lv_event_t *) {
     nodeDbAtFull(i, nullptr, lng, sizeof(lng), sht, sizeof(sht));
     if (!ndbMatch(s_ndbFilter, lng, sht, num)) continue;
     if (matchIdx >= s_ndbOff && rendered < PAGE) {
-      snprintf(l, sizeof(l), LV_SYMBOL_COPY " %s  !%08x  ch:%02x", nm, (unsigned)num, ch);
-      lv_obj_t *b = addBtn(page, l, nodeCloneCb);  // whole row = clone button
-      lv_obj_set_user_data(b, (void *)(intptr_t)i);  // absolute index (for cloning)
+      snprintf(l, sizeof(l), LV_SYMBOL_RIGHT " %s  !%08x  ch:%02x", nm, (unsigned)num, ch);
+      lv_obj_t *b = addBtn(page, l, nodeRowCb);  // tap = action chooser (attack / clone)
+      lv_obj_set_user_data(b, (void *)(intptr_t)i);  // absolute index (for the action)
       rendered++;
     }
     matchIdx++;
@@ -2023,7 +2111,7 @@ static void openNodeDb(lv_event_t *) {
   char h[64];
   if (!n) snprintf(h, sizeof(h), "(no nodes heard yet)");
   else if (!total) snprintf(h, sizeof(h), "no match for \"%s\"", s_ndbFilter);
-  else snprintf(h, sizeof(h), "tap to CLONE  (%d-%d of %d%s)", s_ndbOff + 1,
+  else snprintf(h, sizeof(h), "tap: use for attacks / clone  (%d-%d of %d%s)", s_ndbOff + 1,
                 s_ndbOff + rendered, total, s_ndbFilter[0] ? " matches" : "");
   lv_label_set_text(hdr, h);
 
