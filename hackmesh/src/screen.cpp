@@ -140,6 +140,8 @@ struct PktEntry { PktInfo pi; uint32_t ms; uint8_t dir; uint8_t dups; char label
 static PktEntry s_pkts[PKT_RING];
 static int s_pktHead = 0, s_pktCount = 0;
 static bool s_pktsActive = false;    // viewing the Packets page -> defer rebuilds
+static lv_obj_t *s_pktBody = nullptr;  // detail breakdown container (in-place refresh)
+static lv_obj_t *s_pktBar = nullptr;   // detail action bar
 static uint32_t s_pktsDirtyAt = 0;   // last change; screenService rebuilds 500 ms
                                      // after the LAST frame (not per-frame)
 static void focusIdx(int i) {  // focus a child of the current `page` (declared above)
@@ -506,6 +508,7 @@ static void killPage() {
   scanPending = false;
   logActive = false;
   s_pktsActive = false;  // Packets page torn down -> stop the deferred rebuilds
+  s_pktBody = s_pktBar = nullptr;  // detail page torn down -> no in-place refresh into freed widgets
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   trkillStatus = trkillStartBtn = trkillStopBtn = nullptr;
   timeLbl = nullptr;
@@ -2653,22 +2656,52 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   focusStop(l);  // focus stop so the wheel can scroll a read-only page; not clickable
   return l;
 }
-static void openPacket(PktInfo *pi);  // defined below; pktShuffleCb rebuilds via it
-static void pktBackCb(lv_event_t *) { openPkts(nullptr); }  // detail -> packet list
-// The packet currently open in the detail view (a ring entry) + the keyring key
-// its payload matched (-2 = none, -1 = default, >=0 = g_keys index, -3 = the
-// 1-byte PSK in s_pktBrute, found by the bruteforce button). The 🎲 id shuffle
-// re-encrypts under this key — id feeds the AES nonce, so changing it without
-// re-encrypting would corrupt the payload.
-static PktInfo *s_pktDetail = nullptr;
-static int s_pktKey = -2;
-static int s_pktBrute = 0;  // armed 1-byte PSK index (1..255), 0 = none
+// ---- packet detail: web-analyzer-style breakdown, read-only + id shuffle / ----
+// ---- 1-byte bruteforce / TX replay -------------------------------------------
+// The packet ring is LIVE — a busy mesh overwrites slots any second, so the
+// detail view works on a SNAPSHOT taken at open; every action acts on the
+// snapshot and the breakdown refreshes IN PLACE (no page teardown).
+static PktEntry s_pktWork;         // snapshot of the packet under inspection
+static int s_pktKey = -2;          // -2 none / -1 default / >=0 g_keys idx / -3 = s_pktBrute
+static int s_pktBrute = 0;         // armed 1-byte PSK index (1..255), 0 = none
+static void pktRefresh();          // defined below openPacket
+
+static void pktBackCb(lv_event_t *) { s_pktBrute = 0; openPkts(nullptr); }  // detail -> packet list
+
+static void pktTxCb(lv_event_t *) {  // replay the snapshot verbatim on-air
+  if (!s_pktWork.pi.len) return;
+  hackmesh_Frame fr = hackmesh_Frame_init_zero;
+  fr.direction = hackmesh_Direction_DIRECTION_TX;
+  fr.payload.size = s_pktWork.pi.len;
+  memcpy(fr.payload.bytes, s_pktWork.pi.bytes, s_pktWork.pi.len);
+  postCmd(CMD_TX_FRAME, hackmesh_Frame_fields, fr);  // loop task publishes -> radio
+  screenNotify("packet queued for TX", false);
+}
+static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
+  PktInfo *pi = &s_pktWork.pi;
+  if (pi->len < 16) return;
+  if (s_pktKey == -2) { screenNotify("can't re-encrypt: no matching key", true); return; }
+  uint8_t key[32];
+  size_t klen;
+  if (s_pktKey == -3) { uint8_t raw[1] = {(uint8_t)s_pktBrute}; klen = meshExpandKey(raw, 1, key); }  // bruteforced 1-byte PSK
+  else if (s_pktKey < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
+  else klen = meshExpandKey(g_keys.keys[s_pktKey].psk.bytes, g_keys.keys[s_pktKey].psk.size, key);
+  uint32_t from = rd32le(pi->bytes + 4), oldId = rd32le(pi->bytes + 8);
+  size_t elen = pi->len - 16;
+  uint8_t plain[256];
+  meshCrypt(key, klen, oldId, from, pi->bytes + 16, plain, elen);  // CTR: decrypt
+  uint32_t newId = esp_random();
+  for (int i = 0; i < 4; i++) pi->bytes[8 + i] = (newId >> (8 * i)) & 0xff;  // new id, LE
+  meshCrypt(key, klen, newId, from, plain, pi->bytes + 16, elen);  // re-encrypt (new nonce)
+  screenNotify("id shuffled + re-encrypted", false);
+  pktRefresh();  // in-place: rebuild just the breakdown, not the page
+}
 // Sweep all 255 one-byte PSKs (Meshtastic key index expanded into the default
-// 16-byte key) against the open packet; a hit = payload parses as Data with a
+// 16-byte key) against the snapshot; a hit = payload parses as Data with a
 // known portnum. ~255 small AES-CTR decrypts — sub-second on the UI task.
 static void pktBruteCb(lv_event_t *) {
-  PktInfo *pi = s_pktDetail;
-  if (!pi || pi->len < 16) return;
+  PktInfo *pi = &s_pktWork.pi;
+  if (pi->len < 16) return;
   uint32_t from = rd32le(pi->bytes + 4), id = rd32le(pi->bytes + 8);
   size_t elen = pi->len - 16;
   for (int k = 1; k <= 255; k++) {
@@ -2684,181 +2717,238 @@ static void pktBruteCb(lv_event_t *) {
       char t[40];
       snprintf(t, sizeof(t), "1-byte key found: 0x%02X", k);
       screenNotify(t, false);
-      openPacket(pi);  // rebuild — now decodes with the found key
+      pktRefresh();  // in-place: now decodes with the found key
       return;
     }
   }
   screenNotify("no 1-byte key found", true);
 }
-static void pktTxCb(lv_event_t *) {  // replay the packet verbatim on-air
-  PktInfo *pi = s_pktDetail;
-  if (!pi || !pi->len) return;
-  hackmesh_Frame fr = hackmesh_Frame_init_zero;
-  fr.direction = hackmesh_Direction_DIRECTION_TX;
-  fr.payload.size = pi->len;
-  memcpy(fr.payload.bytes, pi->bytes, pi->len);
-  postCmd(CMD_TX_FRAME, hackmesh_Frame_fields, fr);  // loop task publishes -> radio
-  screenNotify("packet queued for TX", false);
-}
-static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
-  PktInfo *pi = s_pktDetail;
-  if (!pi || pi->len < 16) return;
-  if (s_pktKey == -2) { screenNotify("can't re-encrypt: no matching key", true); return; }
-  uint8_t key[32];
-  size_t klen;
-  if (s_pktKey == -3) { uint8_t raw[1] = {(uint8_t)s_pktBrute}; klen = meshExpandKey(raw, 1, key); }  // bruteforced 1-byte PSK
-  else if (s_pktKey < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
-  else klen = meshExpandKey(g_keys.keys[s_pktKey].psk.bytes, g_keys.keys[s_pktKey].psk.size, key);
-  uint32_t from = rd32le(pi->bytes + 4), oldId = rd32le(pi->bytes + 8);
-  size_t elen = pi->len - 16;
-  uint8_t plain[256];
-  meshCrypt(key, klen, oldId, from, pi->bytes + 16, plain, elen);  // CTR: decrypt
-  uint32_t newId = esp_random();
-  for (int i = 0; i < 4; i++) pi->bytes[8 + i] = (newId >> (8 * i)) & 0xff;  // new id, LE
-  meshCrypt(key, klen, newId, from, plain, pi->bytes + 16, elen);  // re-encrypt (new nonce)
-  screenNotify("id shuffled + re-encrypted", false);
-  openPacket(pi);  // rebuild the detail view in place
-}
-static void openPacket(PktInfo *pi) {
-  if (!pi) return;
-  s_pktDetail = pi;
-  s_pktKey = -2;
-  page = newPage();
-  channelsGet(&g_chans);  // for channel-name lookup + keyring
-  keysGet(&g_keys);
-  const uint8_t *b = pi->bytes;
-  uint16_t n = pi->len;
-  char line[128];
 
-  if (n >= 16) {
-    // Header: to/from with node names, id, channel (name if we know it), flags.
-    uint32_t to = rd32le(b), from = rd32le(b + 4), id = rd32le(b + 8);
-    char fromN[40], toN[40];
-    if (!nodeDbName(from, fromN, sizeof(fromN))) snprintf(fromN, sizeof(fromN), "!%08x", (unsigned)from);
-    if (to == 0xFFFFFFFFu) strlcpy(toN, "broadcast", sizeof(toN));
-    else if (!nodeDbName(to, toN, sizeof(toN))) snprintf(toN, sizeof(toN), "!%08x", (unsigned)to);
-    snprintf(line, sizeof(line), "%s  " LV_SYMBOL_RIGHT "  %s", fromN, toN);
-    infoRow(page, line);
-
-    const char *chName = "";
-    for (int i = 0; i < (int)g_chans.channels_count; i++)
-      if (g_chans.channels[i].hash == b[13] && g_chans.channels[i].name[0]) { chName = g_chans.channels[i].name; break; }
-    snprintf(line, sizeof(line), "id %08X   ch 0x%02X %s", (unsigned)id, b[13], chName);
-    infoRow(page, line);
-
-    uint8_t fl = b[12];
-    snprintf(line, sizeof(line), "hop %u/%u%s%s   nh:%02X rl:%02X",
-             fl & 0x07, (fl >> 5) & 0x07, (fl >> 3) & 1 ? "  ACK" : "", (fl >> 4) & 1 ? "  MQTT" : "",
-             b[14], b[15]);
-    infoRow(page, line);
+// Decrypt the snapshot: armed brute key first, then the keyring (channel's own
+// key by hash, default, every stored key). On a match, `d` holds the decoded
+// Data and the return code is the s_pktKey value (-1/-3/>=0); -2 = no key.
+static int pktDecode(meshtastic_Data *d, char *keyName, size_t knCap) {
+  const uint8_t *b = s_pktWork.pi.bytes;
+  uint16_t n = s_pktWork.pi.len;
+  if (n <= 16) return -2;
+  uint32_t from = rd32le(b + 4), id = rd32le(b + 8);
+  size_t elen = n - 16;
+  uint8_t dec[256];
+  if (s_pktBrute) {  // armed by the bruteforce button
+    uint8_t raw[1] = {(uint8_t)s_pktBrute};
+    uint8_t key[32];
+    size_t klen = meshExpandKey(raw, 1, key);
+    meshCrypt(key, klen, id, from, b + 16, dec, elen);
+    if (meshDataDecode(dec, elen, d)) {
+      snprintf(keyName, knCap, "1B 0x%02X", s_pktBrute);
+      return -3;
+    }
   }
-  snprintf(line, sizeof(line), "len %u   rssi %d dBm   snr %.1f", n, pi->rssi, pi->snr);
-  infoRow(page, line);
-
-  // Keyring decrypt: try the channel's own key first (hash match), then default,
-  // then every stored key. First one that yields a valid Data protobuf wins.
+  // Keyring order: the channel's own key first (hash match), then default, then
+  // every stored key. First one that yields a valid Data protobuf wins.
   int order[40]; int oc = 0;
   const int OMAX = (int)(sizeof(order) / sizeof(order[0]));
-  for (int i = 0; i < (int)g_chans.channels_count && n >= 16 && oc < OMAX; i++)
+  for (int i = 0; i < (int)g_chans.channels_count && oc < OMAX; i++)
     if (g_chans.channels[i].hash == b[13])
       for (int k = 0; k < (int)g_keys.keys_count && oc < OMAX; k++)
         if (g_keys.keys[k].id == g_chans.channels[i].key_id) order[oc++] = k;
   if (oc < OMAX) order[oc++] = -1;  // default key
   for (int k = 0; k < (int)g_keys.keys_count && oc < OMAX; k++) order[oc++] = k;
-
-  uint8_t dec[256];
-  size_t elen = n > 16 ? (size_t)n - 16 : 0;
-  uint32_t from = n >= 16 ? rd32le(b + 4) : 0, id = n >= 16 ? rd32le(b + 8) : 0;
-  meshtastic_Data d;  // decoded under the matched key (upstream schema)
-  static char keyNameBuf[16];
-  int matched = -2; const char *keyName = "";
-  if (s_pktBrute && elen) {  // the bruteforce button armed a 1-byte PSK
-    uint8_t raw[1] = {(uint8_t)s_pktBrute};
-    uint8_t key[32];
-    size_t klen = meshExpandKey(raw, 1, key);
-    meshCrypt(key, klen, id, from, b + 16, dec, elen);
-    if (meshDataDecode(dec, elen, &d)) {
-      matched = -3;
-      snprintf(keyNameBuf, sizeof(keyNameBuf), "1B 0x%02X", s_pktBrute);
-      keyName = keyNameBuf;
-    }
-  }
-  for (int oi = 0; oi < oc && elen && matched == -2; oi++) {
+  for (int oi = 0; oi < oc; oi++) {
     int k = order[oi];
     uint8_t key[32]; size_t klen;
     if (k < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
     else { klen = meshExpandKey(g_keys.keys[k].psk.bytes, g_keys.keys[k].psk.size, key); if (!klen) continue; }
     meshCrypt(key, klen, id, from, b + 16, dec, elen);
-    if (meshDataDecode(dec, elen, &d)) {
-      matched = k; keyName = (k < 0) ? "default" : g_keys.keys[k].name;
-      break;
+    if (meshDataDecode(dec, elen, d)) {
+      strlcpy(keyName, k < 0 ? "default" : g_keys.keys[k].name, knCap);
+      return k;
     }
   }
-  s_pktKey = matched;  // remembered for the 🎲 id shuffle's re-encrypt
+  return -2;
+}
 
-  if (matched != -2) {
-    uint32_t port = d.portnum;
+// A two-column field/value table — the lib's structured display (lv_table).
+// Compact cell padding; the value column wraps long text.
+static lv_obj_t *pktTable(lv_obj_t *parent, int rows) {
+  lv_obj_t *t = lv_table_create(parent);
+  lv_table_set_col_cnt(t, 2);
+  lv_table_set_col_width(t, 0, 104);
+  lv_table_set_col_width(t, 1, 200);
+  lv_obj_set_width(t, LV_PCT(100));
+  lv_obj_set_style_pad_ver(t, 1, LV_PART_ITEMS);
+  lv_obj_set_style_pad_hor(t, 2, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(t, lv_color_hex(0x9aa0b0), LV_PART_ITEMS);  // dim field col...
+  return t;
+}
+static void trow(lv_obj_t *t, int r, const char *f, const char *v) {
+  lv_table_set_cell_value(t, r, 0, f);
+  lv_table_set_cell_value(t, r, 1, v);
+}
+
+// Rebuild the breakdown inside s_pktBody (in place — page, action bar and Back
+// stay put, so no whole-screen teardown flicker after a shuffle/bruteforce).
+static void pktRefresh() {
+  if (!s_pktBody) return;
+  if (s_pktBar) lv_group_focus_obj(s_pktBar);  // focused rows die in the clean
+  lv_obj_clean(s_pktBody);
+  lv_obj_t *page_ = s_pktBody;
+  const PktInfo *pi = &s_pktWork.pi;
+  const uint8_t *b = pi->bytes;
+  uint16_t n = pi->len;
+  char v[160];
+
+  // --- RF header (upstream MeshPacket header layout) ---
+  fieldLabel(page_, "rf header");
+  lv_obj_t *t = pktTable(page_, 8);
+  int r = 0;
+  char nm[40];
+  if (n >= 16) {
+    uint32_t to = rd32le(b), from = rd32le(b + 4), id = rd32le(b + 8);
+    if (to == 0xFFFFFFFFu) strlcpy(v, "broadcast (!ffffffff)", sizeof(v));
+    else if (nodeDbName(to, nm, sizeof(nm))) snprintf(v, sizeof(v), "%s  !%08x", nm, (unsigned)to);
+    else snprintf(v, sizeof(v), "!%08x", (unsigned)to);
+    trow(t, r++, "to", v);
+    if (nodeDbName(from, nm, sizeof(nm))) snprintf(v, sizeof(v), "%s  !%08x", nm, (unsigned)from);
+    else snprintf(v, sizeof(v), "!%08x", (unsigned)from);
+    trow(t, r++, "from", v);
+    snprintf(v, sizeof(v), "0x%08x", (unsigned)id);
+    trow(t, r++, "id", v);
+    const char *chName = "";
+    for (int i = 0; i < (int)g_chans.channels_count; i++)
+      if (g_chans.channels[i].hash == b[13] && g_chans.channels[i].name[0]) { chName = g_chans.channels[i].name; break; }
+    snprintf(v, sizeof(v), "0x%02x %s", b[13], chName);
+    trow(t, r++, "channel", v);
+    uint8_t fl = b[12];
+    snprintf(v, sizeof(v), "%u / %u (used %u)", fl & 0x07, (fl >> 5) & 0x07, ((fl >> 5) & 0x07) - (fl & 0x07));
+    trow(t, r++, "hop l/s", v);
+    snprintf(v, sizeof(v), "%s %s", (fl >> 3) & 1 ? "yes" : "no", (fl >> 4) & 1 ? " mqtt" : "");
+    trow(t, r++, "want_ack", v);
+    snprintf(v, sizeof(v), "0x%02x / 0x%02x", b[14], b[15]);
+    trow(t, r++, "nhop/relay", v);
+  }
+  snprintf(v, sizeof(v), "%u B   %d dBm   %.1f dB", n, pi->rssi, (double)pi->snr);
+  trow(t, r++, "len/rssi/snr", v);
+  lv_table_set_row_cnt(t, r);
+
+  // --- decrypted Data (upstream schema) ---
+  meshtastic_Data d;
+  char keyName[24] = "";
+  s_pktKey = pktDecode(&d, keyName, sizeof(keyName));
+  fieldLabel(page_, "data");
+  if (s_pktKey == -2) {
+    t = pktTable(page_, 1);
+    trow(t, 0, "payload", n > 16 ? "encrypted (no matching key)" : "(none)");
+    lv_table_set_row_cnt(t, 1);
+  } else {
+    t = pktTable(page_, 10);
+    r = 0;
+    trow(t, r++, "key", keyName);
+    snprintf(v, sizeof(v), "%s (%u)", portName(d.portnum), (unsigned)d.portnum);
+    trow(t, r++, "portnum", v);
+    snprintf(v, sizeof(v), "%u B", (unsigned)d.payload.size);
+    trow(t, r++, "payload", v);
+    if (d.want_response) trow(t, r++, "want_resp", "true");
+    if (d.dest) { snprintf(v, sizeof(v), "!%08x", (unsigned)d.dest); trow(t, r++, "dest", v); }
+    if (d.source) { snprintf(v, sizeof(v), "!%08x", (unsigned)d.source); trow(t, r++, "source", v); }
+    if (d.request_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.request_id); trow(t, r++, "request_id", v); }
+    if (d.reply_id) { snprintf(v, sizeof(v), "0x%08x", (unsigned)d.reply_id); trow(t, r++, "reply_id", v); }
+    if (d.emoji) { snprintf(v, sizeof(v), "%u", (unsigned)d.emoji); trow(t, r++, "emoji", v); }
+    if (d.has_bitfield) { snprintf(v, sizeof(v), "%u", d.bitfield); trow(t, r++, "bitfield", v); }
+    lv_table_set_row_cnt(t, r);
+
+    // --- payload, decoded by portnum with upstream types ---
     const uint8_t *pl = d.payload.bytes;
     size_t plLen = d.payload.size;
-    snprintf(line, sizeof(line), "%s (port %u)   key:%s%s", portName(port), (unsigned)port,
-             keyName, d.want_response ? "   want-resp" : "");
-    infoRow(page, line);
-    // Upstream-only fields our old subset never saw (newer nodes set these).
-    if (d.request_id || d.reply_id || d.emoji || d.has_bitfield) {
-      snprintf(line, sizeof(line), "req:%08X rep:%08X emoji:%u bf:%u",
-               (unsigned)d.request_id, (unsigned)d.reply_id, (unsigned)d.emoji,
-               d.has_bitfield ? d.bitfield : 0);
-      infoRow(page, line);
-    }
-    // Structured payload for the ports worth reading on-device (upstream types,
-    // so fields added by new firmware still land).
-    if (port == meshtastic_PortNum_TEXT_MESSAGE_APP && plLen) {
-      char t[160]; size_t m = plLen < sizeof(t) - 1 ? plLen : sizeof(t) - 1;
-      memcpy(t, pl, m); t[m] = 0;
-      snprintf(line, sizeof(line), "text: %s", t);
-      infoRow(page, line);
-    } else if (port == meshtastic_PortNum_NODEINFO_APP && plLen) {
-      meshtastic_User u = meshtastic_User_init_zero;
-      pb_istream_t us = pb_istream_from_buffer(pl, plLen);
-      if (pb_decode(&us, meshtastic_User_fields, &u)) {
-        snprintf(line, sizeof(line), "user: %s (%s)  hw:%u%s pk:%s", u.long_name[0] ? u.long_name : "?",
-                 u.short_name[0] ? u.short_name : "?", (unsigned)u.hw_model,
-                 u.is_licensed ? "  HAM" : "", u.public_key.size ? "yes" : "no");
-        infoRow(page, line);
+    if (plLen) {
+      snprintf(v, sizeof(v), "payload (%s)", portName(d.portnum));
+      fieldLabel(page_, v);
+      if (d.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP) {
+        char txt[160]; size_t m = plLen < sizeof(txt) - 1 ? plLen : sizeof(txt) - 1;
+        memcpy(txt, pl, m); txt[m] = 0;
+        t = pktTable(page_, 1);
+        trow(t, 0, "text", txt);
+        lv_table_set_row_cnt(t, 1);
+      } else if (d.portnum == meshtastic_PortNum_NODEINFO_APP) {
+        meshtastic_User u = meshtastic_User_init_zero;
+        pb_istream_t us = pb_istream_from_buffer(pl, plLen);
+        if (pb_decode(&us, meshtastic_User_fields, &u)) {
+          t = pktTable(page_, 6);
+          r = 0;
+          trow(t, r++, "id", u.id);
+          trow(t, r++, "long_name", u.long_name);
+          trow(t, r++, "short_name", u.short_name);
+          snprintf(v, sizeof(v), "%u%s", (unsigned)u.hw_model, u.is_licensed ? "  (licensed/HAM)" : "");
+          trow(t, r++, "hw_model", v);
+          if (u.macaddr[0] || u.macaddr[1]) {
+            snprintf(v, sizeof(v), "%02x:%02x:%02x:%02x:%02x:%02x", u.macaddr[0], u.macaddr[1],
+                     u.macaddr[2], u.macaddr[3], u.macaddr[4], u.macaddr[5]);
+            trow(t, r++, "macaddr", v);
+          }
+          trow(t, r++, "public_key", u.public_key.size ? "set" : "none");
+          lv_table_set_row_cnt(t, r);
+        }
+      } else if (d.portnum == meshtastic_PortNum_POSITION_APP) {
+        meshtastic_Position ps = meshtastic_Position_init_zero;
+        pb_istream_t pis = pb_istream_from_buffer(pl, plLen);
+        if (pb_decode(&pis, meshtastic_Position_fields, &ps)) {
+          t = pktTable(page_, 5);
+          r = 0;
+          if (ps.has_latitude_i && ps.has_longitude_i) {
+            snprintf(v, sizeof(v), "%.5f, %.5f", ps.latitude_i / 1e7, ps.longitude_i / 1e7);
+            trow(t, r++, "lat, lon", v);
+          }
+          if (ps.has_altitude) { snprintf(v, sizeof(v), "%d m", (int)ps.altitude); trow(t, r++, "altitude", v); }
+          if (ps.sats_in_view) { snprintf(v, sizeof(v), "%u", (unsigned)ps.sats_in_view); trow(t, r++, "sats", v); }
+          if (ps.ground_speed) { snprintf(v, sizeof(v), "%u km/h", (unsigned)ps.ground_speed); trow(t, r++, "speed", v); }
+          if (ps.time) { snprintf(v, sizeof(v), "%u", (unsigned)ps.time); trow(t, r++, "time", v); }
+          lv_table_set_row_cnt(t, r);
+        }
+      } else {  // other apps: payload bytes
+        String ph;
+        for (size_t i = 0; i < plLen && i < 48; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", pl[i]); ph += x; }
+        if (plLen > 48) ph += "...";
+        t = pktTable(page_, 1);
+        trow(t, 0, "bytes", ph.c_str());
+        lv_table_set_row_cnt(t, 1);
       }
-    } else if (port == meshtastic_PortNum_POSITION_APP && plLen) {
-      meshtastic_Position p = meshtastic_Position_init_zero;
-      pb_istream_t ps = pb_istream_from_buffer(pl, plLen);
-      if (pb_decode(&ps, meshtastic_Position_fields, &p) && p.has_latitude_i && p.has_longitude_i) {
-        snprintf(line, sizeof(line), "pos: %.5f, %.5f  %dm  sats:%u",
-                 p.latitude_i / 1e7, p.longitude_i / 1e7, p.has_altitude ? (int)p.altitude : 0,
-                 (unsigned)p.sats_in_view);
-        infoRow(page, line);
-      }
-    } else if (plLen) {  // other apps: show the payload bytes
-      String ph;
-      for (size_t i = 0; i < plLen && i < 32; i++) { char x[4]; snprintf(x, sizeof(x), "%02x", pl[i]); ph += x; }
-      if (plLen > 32) ph += "..";
-      snprintf(line, sizeof(line), "payload[%u]: %s", (unsigned)plLen, ph.c_str());
-      infoRow(page, line);
     }
-  } else {
-    infoRow(page, elen ? "payload: encrypted (no matching key)" : "payload: (none)");
   }
 
-  String hex;  // raw frame dump
+  // --- raw frame ---
+  fieldLabel(page_, "raw");
+  String hex;
   for (int i = 0; i < n && i < 64; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", b[i]); hex += x; }
   if (n > 64) hex += "...";
-  infoRow(page, hex.c_str());
-  // Actions — the web analyzer's non-editable counterparts: shuffle the packet
-  // id (re-encrypts under the matched key), bruteforce 1-byte PSKs, or replay
-  // the frame verbatim.
-  lv_obj_t *bar = hBar(page);
-  lv_obj_t *sh = addBtn(bar, "\U0001F3B2 id", pktShuffleCb);
+  infoRow(page_, hex.c_str());
+}
+static void openPacket(PktEntry *e) {
+  if (!e) return;
+  s_pktWork = *e;  // SNAPSHOT — the ring slot is live and can be overwritten
+  s_pktKey = -2;
+  page = newPage();
+  channelsGet(&g_chans);  // for channel-name lookup + keyring
+  keysGet(&g_keys);
+  char l[96];
+  snprintf(l, sizeof(l), "%s  %u B  %d dBm", s_pktWork.dir == 2 ? "TX" : "RX",
+           (unsigned)s_pktWork.pi.len, s_pktWork.pi.rssi);
+  infoRow(page, l);
+  s_pktBody = lv_obj_create(page);  // the breakdown (pktRefresh rebuilds in place)
+  lv_obj_remove_style_all(s_pktBody);
+  lv_obj_set_width(s_pktBody, LV_PCT(100));
+  lv_obj_set_height(s_pktBody, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(s_pktBody, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(s_pktBody, 4, 0);
+  lv_obj_clear_flag(s_pktBody, LV_OBJ_FLAG_SCROLLABLE);
+  pktRefresh();
+  // Actions — id shuffle (re-encrypts under the matched key), bruteforce 1-byte
+  // PSKs, replay verbatim. Read-only otherwise.
+  s_pktBar = hBar(page);
+  lv_obj_t *sh = addBtn(s_pktBar, "\U0001F3B2 id", pktShuffleCb);
   lv_obj_set_width(sh, LV_SIZE_CONTENT);
-  lv_obj_t *br = addBtn(bar, "\U0001F513 1B", pktBruteCb);
+  lv_obj_t *br = addBtn(s_pktBar, "\U0001F513 1B", pktBruteCb);
   lv_obj_set_width(br, LV_SIZE_CONTENT);
-  lv_obj_t *tx = addBtn(bar, LV_SYMBOL_PLAY " TX", pktTxCb);
+  lv_obj_t *tx = addBtn(s_pktBar, LV_SYMBOL_PLAY " TX", pktTxCb);
   lv_obj_set_width(tx, LV_SIZE_CONTENT);
   addBack(page, pktBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top; wheel scrolls down
@@ -2868,7 +2958,7 @@ static void openPacket(PktInfo *pi) {
 // mustn't rebuild the page per frame.
 static void pktInspectCb(lv_event_t *e) {
   int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
-  if (idx >= 0 && idx < PKT_RING) { s_pktBrute = 0; openPacket(&s_pkts[idx].pi); }  // fresh packet: clear any armed brute key
+  if (idx >= 0 && idx < PKT_RING) { s_pktBrute = 0; openPacket(&s_pkts[idx]); }  // fresh packet: clear any armed brute key
 }
 static void openPkts(lv_event_t *) {
   s_rootFocus = 2;  // "Packets" in the root menu
