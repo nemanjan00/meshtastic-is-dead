@@ -82,6 +82,7 @@ static lv_obj_t *trkillStatus = nullptr;  // live TR-crash running/idle label
 static lv_obj_t *trkillStartBtn = nullptr, *trkillStopBtn = nullptr;
 static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
 static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
+static uint32_t s_chatSeqToasted = 0;    // last seq toasted (off-page notifications)
 static lv_obj_t *s_volLbl = nullptr, *s_brightLbl = nullptr;  // System sliders' readouts
 static uint32_t s_volTestUntil = 0;      // volume-test blip auto-silence deadline
 static lv_obj_t *timeLbl = nullptr;      // live local-time label on the GPS/Time page
@@ -1648,6 +1649,7 @@ static void openChat(lv_event_t *) {
   lv_obj_set_width(send, lv_pct(24));
 
   s_chatSeqSeen = 0;             // force a fresh render of history on entry
+  s_chatSeqToasted = chatSeq();  // on-page messages render as bubbles, not toasts
   postChatAction(0, nullptr);    // (re)start listening on the session channel
   lv_group_focus_obj(taChatText);
 }
@@ -3335,6 +3337,24 @@ void screenService() {
         last = lv_obj_get_child(chatLog, lv_obj_get_child_cnt(chatLog) - 1);
       }
       if (last) lv_obj_scroll_to_view(last, LV_ANIM_OFF);  // auto-scroll to newest
+    }
+  }
+  // Chat toast: a NEW incoming message while NOT on the chat page -> notify.
+  // (On-page messages render as bubbles via the block above; our own echoes
+  // never toast.)
+  if (!chatLog && chatSeq() != s_chatSeqToasted) {
+    s_chatSeqToasted = chatSeq();
+    int n = chatCount();
+    if (n) {
+      uint32_t from = 0;
+      bool mine = true;
+      char txt[200];
+      if (chatMsg(n - 1, &from, &mine, txt, sizeof(txt)) && !mine) {
+        char who[48], t[232];
+        if (!nodeDbName(from, who, sizeof(who))) snprintf(who, sizeof(who), "!%08x", (unsigned)from);
+        snprintf(t, sizeof(t), "%s: %s", who, txt);
+        screenNotify(t, false);
+      }
     }
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
