@@ -525,7 +525,11 @@ static lv_obj_t *newPage() {
   lv_obj_set_size(p, lv_obj_get_width(menuList), lv_obj_get_height(menuList));
   lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -2);
   lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(p, 6, 0);  // even spacing between stacked controls
+#if defined(BOARD_HAS_GT911)
+  lv_obj_set_style_pad_row(p, 10, 0);  // touch board: roomier gaps between rows
+#else
+  lv_obj_set_style_pad_row(p, 6, 0);   // even spacing between stacked controls
+#endif
   lv_obj_set_scroll_dir(p, LV_DIR_VER);  // never scroll sideways (was irrecoverable)
   lv_group_remove_all_objs(group);
   return p;
@@ -692,6 +696,9 @@ static lv_obj_t *fieldLabel(lv_obj_t *parent, const char *txt) {
 static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_event_cb_t cb) {
   fieldLabel(parent, label);
   lv_obj_t *sw = lv_switch_create(parent);
+#if defined(BOARD_HAS_GT911)
+  lv_obj_set_size(sw, 64, 32);  // touch board: bigger switch target
+#endif
   if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
   if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(sw);
@@ -972,6 +979,9 @@ static lv_obj_t *quickSwitch(lv_obj_t *card, const char *label, bool on, lv_even
   lv_label_set_text(l, label);
   lv_obj_set_style_text_color(l, lv_color_hex(0xf8f8f2), 0);
   lv_obj_t *sw = lv_switch_create(row);
+#if defined(BOARD_HAS_GT911)
+  lv_obj_set_size(sw, 64, 32);  // touch board: bigger switch target
+#endif
   if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
   lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_remove_style(sw, &s_focusStyle, (lv_style_selector_t)LV_PART_ANY | LV_STATE_ANY);
@@ -2491,7 +2501,11 @@ void screenBegin() {
   lv_style_set_shadow_width(&s_rowStyle, 0);
   lv_style_set_text_color(&s_rowStyle, lv_color_hex(0xf8f8f2));
   lv_style_set_pad_hor(&s_rowStyle, 12);
-  lv_style_set_pad_ver(&s_rowStyle, 9);
+#if defined(BOARD_HAS_GT911)
+  lv_style_set_pad_ver(&s_rowStyle, 16);  // touch board (T-Deck): fat-finger targets
+#else
+  lv_style_set_pad_ver(&s_rowStyle, 9);   // T-Pager stays compact (wheel nav)
+#endif
 
   group = lv_group_create();
   // Bright-green focus highlight applied per-widget by focusable(). Use a BORDER
