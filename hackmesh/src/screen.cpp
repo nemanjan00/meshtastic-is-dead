@@ -2423,6 +2423,14 @@ static void openSysCtl(lv_event_t *) {
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
   });
+#if defined(BOARD_HAS_ES8311)
+  switchRow(page, "Speaker out (not headphones)", audioSpeaker(), [](lv_event_t *e) {
+    bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    audioSetSpeaker(on);
+    Preferences p;
+    if (p.begin("hm-scr", false)) { p.putBool("spk", on); p.end(); }
+  });
+#endif
   // Screen brightness 5..255 backlight - applies live.
   s_brightLbl = fieldLabel(page, "");
   lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", s_brightness);
@@ -2552,7 +2560,7 @@ void screenBegin() {
   gfx.init();
   brightnessLoad();
   gfx.setBrightness(s_brightness);
-  { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); p.end(); } }
+  { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); audioSetSpeaker(p.getBool("spk", false)); p.end(); } }
 #if defined(BOARD_HAS_GT911)
   // Restore a saved GT911 touch calibration (if the user ran "Calibrate touch").
   { Preferences p; if (p.begin("hm-scr", true)) {

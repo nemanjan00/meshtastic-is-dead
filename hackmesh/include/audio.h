@@ -17,5 +17,7 @@ void audioSetMute(bool on);   // mute/unmute the output (T-Deck speaker)
 bool audioMuted();            // current mute state
 void audioSetVolume(uint8_t pct);  // 1..100 output level
 uint8_t audioVolume();
+void audioSetSpeaker(bool on);  // T-Pager ES8311: true = speaker, false = headphones
+bool audioSpeaker();            // current output path
 
 }  // namespace hm

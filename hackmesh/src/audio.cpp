@@ -96,6 +96,10 @@ static bool es8311Init() {
   es8311W(0x31, 0x00);                            // unmute
   return true;
 }
+static bool s_spk = false;  // output path: false = headphones (default), true = speaker
+static void es8311ApplyRoute() {  // ES8311 SYS9 (0x13) bit4 HPSW: 1=HP, 0=spk/line
+  es8311W(0x13, (es8311R(0x13) & ~0x10) | (s_spk ? 0x00 : 0x10));
+}
 #endif  // BOARD_HAS_ES8311
 
 static void toneTask(void *) {
@@ -150,6 +154,7 @@ void audioBegin() {
   }
   delay(10);       // let MCLK settle before the codec locks to it
   es8311Init();
+  es8311ApplyRoute();  // init hardcodes headphones; restore the saved path
   s_begun = true;
   xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
   logf("audio: ES8311 up (16kHz DAC)");
@@ -175,6 +180,19 @@ void audioStop() {
 #endif
 }
 
+void audioSetSpeaker(bool on) {  // UI task (I2C). Safe pre-begin: applied on begin.
+#if defined(BOARD_HAS_ES8311)
+  s_spk = on;
+  if (s_begun) es8311ApplyRoute();
+#endif
+}
+bool audioSpeaker() {
+#if defined(BOARD_HAS_ES8311)
+  return s_spk;
+#else
+  return true;  // T-Deck has only a speaker
+#endif
+}
 void audioSetMute(bool on) { s_muted = on; }
 bool audioMuted() { return s_muted; }
 void audioSetVolume(uint8_t pct) { s_vol = pct < 1 ? 1 : (pct > 100 ? 100 : pct); }
