@@ -2652,9 +2652,46 @@ static lv_obj_t *infoRow(lv_obj_t *parent, const char *txt) {
   focusStop(l);  // focus stop so the wheel can scroll a read-only page; not clickable
   return l;
 }
+static void openPacket(PktInfo *pi);  // defined below; pktShuffleCb rebuilds via it
 static void pktBackCb(lv_event_t *) { openPkts(nullptr); }  // detail -> packet list
+// The packet currently open in the detail view (a ring entry) + the keyring key
+// its payload matched (-2 = none, -1 = default, >=0 = g_keys index). The 🎲 id
+// shuffle re-encrypts under this key — id feeds the AES nonce, so changing it
+// without re-encrypting would corrupt the payload.
+static PktInfo *s_pktDetail = nullptr;
+static int s_pktKey = -2;
+static void pktTxCb(lv_event_t *) {  // replay the packet verbatim on-air
+  PktInfo *pi = s_pktDetail;
+  if (!pi || !pi->len) return;
+  hackmesh_Frame fr = hackmesh_Frame_init_zero;
+  fr.direction = hackmesh_Direction_DIRECTION_TX;
+  fr.payload.size = pi->len;
+  memcpy(fr.payload.bytes, pi->bytes, pi->len);
+  postCmd(CMD_TX_FRAME, hackmesh_Frame_fields, fr);  // loop task publishes -> radio
+  screenNotify("packet queued for TX", false);
+}
+static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
+  PktInfo *pi = s_pktDetail;
+  if (!pi || pi->len < 16) return;
+  if (s_pktKey < -1) { screenNotify("can't re-encrypt: no matching key", true); return; }
+  uint8_t key[32];
+  size_t klen;
+  if (s_pktKey < 0) { memcpy(key, meshDefaultKey(), 16); klen = 16; }
+  else klen = meshExpandKey(g_keys.keys[s_pktKey].psk.bytes, g_keys.keys[s_pktKey].psk.size, key);
+  uint32_t from = rd32le(pi->bytes + 4), oldId = rd32le(pi->bytes + 8);
+  size_t elen = pi->len - 16;
+  uint8_t plain[256];
+  meshCrypt(key, klen, oldId, from, pi->bytes + 16, plain, elen);  // CTR: decrypt
+  uint32_t newId = esp_random();
+  for (int i = 0; i < 4; i++) pi->bytes[8 + i] = (newId >> (8 * i)) & 0xff;  // new id, LE
+  meshCrypt(key, klen, newId, from, plain, pi->bytes + 16, elen);  // re-encrypt (new nonce)
+  screenNotify("id shuffled + re-encrypted", false);
+  openPacket(pi);  // rebuild the detail view in place
+}
 static void openPacket(PktInfo *pi) {
   if (!pi) return;
+  s_pktDetail = pi;
+  s_pktKey = -2;
   page = newPage();
   channelsGet(&g_chans);  // for channel-name lookup + keyring
   keysGet(&g_keys);
@@ -2711,6 +2748,7 @@ static void openPacket(PktInfo *pi) {
     meshCrypt(key, klen, id, from, b + 16, dec, elen);
     if (meshDataDecode(dec, elen, &d)) {
       matched = k; keyName = (k < 0) ? "default" : g_keys.keys[k].name;
+      s_pktKey = k;  // remembered for the 🎲 id shuffle's re-encrypt
       break;
     }
   }
@@ -2769,6 +2807,13 @@ static void openPacket(PktInfo *pi) {
   for (int i = 0; i < n && i < 64; i++) { char x[4]; snprintf(x, sizeof(x), "%02x ", b[i]); hex += x; }
   if (n > 64) hex += "...";
   infoRow(page, hex.c_str());
+  // Actions — the web analyzer's non-editable counterparts: shuffle the packet
+  // id (re-encrypts under the matched key), or replay the frame verbatim.
+  lv_obj_t *bar = hBar(page);
+  lv_obj_t *sh = addBtn(bar, "\U0001F3B2 id", pktShuffleCb);
+  lv_obj_set_width(sh, LV_SIZE_CONTENT);
+  lv_obj_t *tx = addBtn(bar, LV_SYMBOL_PLAY " TX", pktTxCb);
+  lv_obj_set_width(tx, LV_SIZE_CONTENT);
   addBack(page, pktBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top; wheel scrolls down
 }
