@@ -147,6 +147,32 @@ depends sharply on the recipient's version:
   forgery surface shrank to "no fake texts on current fw" — the rest of the
   DM-shaped game (and all broadcast spoofing) is unchanged.
 
+## The legacy DM lockout (poison a pre-2.5 node's key — permanent)
+
+The meanest composition of the hardening fixes, user-described and verified
+against the tree: spoof a **legacy (pre-2.5, no-PKI) node's** NodeInfo with a
+random `public_key`, and it never gets to DM anyone again.
+
+- **Deafness (the poison's part)**: the TX side only "Use PKI!"s when the
+  sender has a stored pubkey for the destination — keyless destination gets
+  the legacy fallback (Router.cpp, `node->user.public_key.size == 32` gate).
+  Plant a random key for X and every ≥2.5 sender encrypts DMs to X with a
+  key X can't possibly hold → X receives nothing.
+- **Muteness (comes free)**: on ≥2.7.15 recipients, *all* legacy text DMs
+  are rejected unconditionally ("Rejecting legacy DM") — X's own sends were
+  already dead there, no poison needed.
+- **Permanence (the 2.6.3 pin turns fix into weapon)**: recipients ≥ 2.6.3
+  don't clear an existing key on a keyless NodeInfo, and drop a *different*
+  real key as "Public Key mismatch". So the random key is stuck — even if X
+  later upgrades to a PKI firmware and broadcasts its REAL key, it's
+  rejected. **Upgrade-proof, permanent DM lockout.** (Recipients < 2.6.3 heal
+  on X's next keyless NodeInfo — needs periodic re-poisoning.)
+
+The wipe packet now carries both poisons in one send: foreign mac (forced
+renumber on the victim's ≤2.7.4 fw) **and** a random pubkey (the lockout on
+≥2.6.3 recipients) — `sendNodeInfoWipe` device-side, wipe checkbox on the
+web tab.
+
 ## Replay: authenticity is not freshness (works on 2.8 signed packets too)
 
 Packet signing (XEdDSA, 2.8-era) proves a packet came from the key holder —

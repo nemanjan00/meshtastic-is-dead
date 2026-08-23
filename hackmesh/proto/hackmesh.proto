@@ -106,6 +106,8 @@ message MeshUser {
   string short_name = 3;
   bytes macaddr = 4;    // 6 bytes — the poisoning lever (foreign MAC ≠ victim's)
   uint32 hw_model = 5;  // HardwareModel enum
+  bytes public_key = 8; // 32 bytes — the DM-lockout lever (random key plants a
+                      // pinned key for the victim on >= 2.6.3 recipients)
 }
 
 message MeshData {

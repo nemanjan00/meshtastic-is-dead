@@ -4,6 +4,7 @@ hackmesh.MeshUser.id max_size:16
 hackmesh.MeshUser.long_name max_size:40
 hackmesh.MeshUser.short_name max_size:8
 hackmesh.MeshUser.macaddr max_size:6
+hackmesh.MeshUser.public_key max_size:32
 hackmesh.MeshData.payload max_size:256
 hackmesh.NodeBlast.names max_count:64 max_size:40
 hackmesh.NodeBlast.short_name max_size:8
