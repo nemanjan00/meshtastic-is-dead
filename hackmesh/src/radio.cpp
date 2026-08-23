@@ -118,6 +118,7 @@ static SX1276 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1, HM_RAD
 static int    rStandby()                  { switch (s_active) { case RADIO_EXT_LR: return extLr.standby();           case RADIO_EXT_SX: return extSx.standby();           default: return radio.standby(); } }
 static int    rStartReceive()             { switch (s_active) { case RADIO_EXT_LR: return extLr.startReceive();      case RADIO_EXT_SX: return extSx.startReceive();      default: return radio.startReceive(); } }
 static int    rTransmit(uint8_t *b, size_t n) { switch (s_active) { case RADIO_EXT_LR: return extLr.transmit(b, n);  case RADIO_EXT_SX: return extSx.transmit(b, n);      default: return radio.transmit(b, n); } }
+static int    rStartTransmit(uint8_t *b, size_t n) { switch (s_active) { case RADIO_EXT_LR: return extLr.startTransmit(b, n);  case RADIO_EXT_SX: return extSx.startTransmit(b, n);      default: return radio.startTransmit(b, n); } }
 static size_t rGetPacketLength()          { switch (s_active) { case RADIO_EXT_LR: return extLr.getPacketLength();   case RADIO_EXT_SX: return extSx.getPacketLength();   default: return radio.getPacketLength(); } }
 static int    rReadData(uint8_t *b, size_t n) { switch (s_active) { case RADIO_EXT_LR: return extLr.readData(b, n);  case RADIO_EXT_SX: return extSx.readData(b, n);      default: return radio.readData(b, n); } }
 static float  rGetRSSI()                  { switch (s_active) { case RADIO_EXT_LR: return extLr.getRSSI();           case RADIO_EXT_SX: return extSx.getRSSI();           default: return radio.getRSSI(); } }
@@ -132,6 +133,7 @@ static void   rSetPreambleLength(size_t p){ switch (s_active) { case RADIO_EXT_L
 static int    rStandby()                  { return radio.standby(); }
 static int    rStartReceive()             { return radio.startReceive(); }
 static int    rTransmit(uint8_t *b, size_t n) { return radio.transmit(b, n); }
+static int    rStartTransmit(uint8_t *b, size_t n) { return radio.startTransmit(b, n); }
 static size_t rGetPacketLength()          { return radio.getPacketLength(); }
 static int    rReadData(uint8_t *b, size_t n) { return radio.readData(b, n); }
 static float  rGetRSSI()                  { return radio.getRSSI(); }
@@ -175,9 +177,10 @@ static volatile bool txing = false;  // true across transmit()+re-arm
 static bool ready = false;
 static volatile uint32_t s_lastRxMs = 0, s_lastTxMs = 0;  // for the top-bar TX/RX indicator
 
-// DIO1 is shared for RxDone and TxDone. While transmitting (and re-arming RX),
-// ignore the edge so our own TxDone can't masquerade as a received packet.
-static void IRAM_ATTR onRx() { if (!txing) rxFlag = true; }
+static volatile bool txDone = false;  // DIO1 edge while txing = TxDone
+// DIO1 is shared for RxDone and TxDone. While transmitting, the edge IS our
+// TxDone signal (the TX task waits on it); otherwise it's a received packet.
+static void IRAM_ATTR onRx() { if (txing) txDone = true; else rxFlag = true; }
 
 bool radioReady() { return ready; }
 uint32_t radioLastRxMs() { return s_lastRxMs; }
@@ -196,6 +199,69 @@ void radioApplyConfig() {
   rStartReceive();
   xSemaphoreGive(spiLock());
   logf("radio: %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
+}
+
+struct TxJob { uint16_t len; uint8_t buf[256]; };
+static QueueHandle_t s_txq = nullptr;
+
+static void txTask(void *) {
+  TxJob job;
+  for (;;) {
+    if (xQueueReceive(s_txq, &job, portMAX_DELAY) != pdTRUE) continue;
+    xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus (display/SD too)
+    txing = true;   // gate onRx across TX + re-arm (shared DIO1 TxDone/RxDone)
+    txDone = false;
+    uint32_t t0 = millis();
+    int tst = rStartTransmit(job.buf, job.len);
+    xSemaphoreGive(spiLock());  // SPI is FREE during the airtime
+    if (tst != RADIOLIB_ERR_NONE) {
+      txing = false;
+      logf("radio: startTransmit err %d", tst);
+      continue;
+    }
+    while (!txDone && millis() - t0 < 3000) vTaskDelay(pdMS_TO_TICKS(2));  // wait for TxDone
+    bool ok = txDone;
+    uint32_t took = millis() - t0;
+    s_lastTxMs = millis();  // top-bar TX indicator
+    // Re-arm RX. The LR11x0 needs its PREAMBLE LENGTH re-applied after a transmit
+    // or RX silently fails — this is the real cause of "deaf after TX". Meshtastic's
+    // LR11x0Interface::startReceive() does exactly this ("Solve RX ack fail after
+    // direct message sent. Not sure why this is needed."). A full begin() only
+    // "fixed" it because begin() re-sets the preamble too; setFrequency/BW/SF/CR
+    // alone did not. This is the minimal, correct re-arm — no reset, no calibration.
+    xSemaphoreTake(spiLock(), portMAX_DELAY);
+    rStandby();
+    rSetPreambleLength(LORA_PREAMBLE);
+    rSetPRA(onRx);
+    // Re-open the gate BEFORE arming RX. If we cleared txing *after* startReceive,
+    // a real packet arriving in that window would fire onRx while txing was still
+    // set — onRx would ignore it, but the LR1121 latches the IRQ and holds DIO
+    // high, so no further edge ever comes and RX goes permanently deaf (until a
+    // reset). Clearing first means any post-arm edge correctly sets rxFlag.
+    rxFlag = false;  // drop the stale TxDone edge our guard swallowed
+    txDone = false;
+    txing = false;   // gate open; onRx will honour the next real RxDone
+    int rst = rStartReceive();
+    xSemaphoreGive(spiLock());
+    if (rst != RADIOLIB_ERR_NONE) logf("radio: startReceive after TX err %d", rst);
+    if (!ok) {
+      logf("radio: TX timeout (no TxDone edge)");
+    } else {
+      uint32_t txto = job.len >= 4 ? (uint32_t)job.buf[0] | ((uint32_t)job.buf[1] << 8) |
+                                       ((uint32_t)job.buf[2] << 16) | ((uint32_t)job.buf[3] << 24)
+                                 : 0;
+      uint32_t txfr = job.len >= 8 ? (uint32_t)job.buf[4] | ((uint32_t)job.buf[5] << 8) |
+                                       ((uint32_t)job.buf[6] << 16) | ((uint32_t)job.buf[7] << 24)
+                                 : 0;
+      uint8_t txfl = job.len >= 13 ? job.buf[12] : 0;
+      uint8_t txch = job.len >= 14 ? job.buf[13] : 0;
+      uint8_t txnh = job.len >= 15 ? job.buf[14] : 0;
+      uint8_t txrl = job.len >= 16 ? job.buf[15] : 0;
+      logf("radio: TX %uB to=%08x from=%08x hop=%u ch=%02x nh=%02x rl=%02x (%u ms)",
+           (unsigned)job.len, (unsigned)txto, (unsigned)txfr, txfl & 0x07, txch, txnh, txrl,
+           (unsigned)took);
+    }
+  }
 }
 
 void radioBegin() {
@@ -224,54 +290,20 @@ void radioBegin() {
   rStartReceive();
   xSemaphoreGive(spiLock());
 
-  // Transmit any TX frame published on the bus, verbatim.
+  // TX path: a bus TX frame is COPIED to a queue and the publisher returns
+  // immediately (publishers must be quick; a blocking transmit() here stalled
+  // the loop task for the whole airtime and starved audio). The TX task does
+  // the radio work, holding spiLock only around setup + re-arm — the display
+  // and SD keep the bus during the airtime.
+  if (!s_txq) s_txq = xQueueCreate(8, sizeof(TxJob));
   bus.subscribe([](const Frame &f) {
     if (f.kind != Frame::RF || f.dir != Frame::TX || !ready) return;
-    xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus (display/SD too)
-    txing = true;  // gate onRx across TX + re-arm (shared DIO1 TxDone/RxDone)
-    uint32_t t0 = millis();
-    int tst = rTransmit((uint8_t *)f.payload, f.len);
-    uint32_t took = millis() - t0;
-    s_lastTxMs = millis();  // top-bar TX indicator
-    // Re-arm RX. The LR11x0 needs its PREAMBLE LENGTH re-applied after a transmit
-    // or RX silently fails — this is the real cause of "deaf after TX". Meshtastic's
-    // LR11x0Interface::startReceive() does exactly this ("Solve RX ack fail after
-    // direct message sent. Not sure why this is needed."). A full begin() only
-    // "fixed" it because begin() re-sets the preamble too; setFrequency/BW/SF/CR
-    // alone did not. This is the minimal, correct re-arm — no reset, no calibration.
-    rStandby();
-    rSetPreambleLength(LORA_PREAMBLE);
-    rSetPRA(onRx);
-    // Re-open the gate BEFORE arming RX. If we cleared txing *after* startReceive,
-    // a real packet arriving in that window would fire onRx while txing was still
-    // set — onRx would ignore it, but the LR1121 latches the IRQ and holds DIO
-    // high, so no further edge ever comes and RX goes permanently deaf (until a
-    // reset). Clearing first means any post-arm edge correctly sets rxFlag.
-    rxFlag = false;  // drop the stale TxDone edge our guard swallowed
-    txing = false;   // gate open; onRx will honour the next real RxDone
-    int rst = rStartReceive();
-    if (rst != RADIOLIB_ERR_NONE) logf("radio: startReceive after TX err %d", rst);
-    xSemaphoreGive(spiLock());
-    // transmit() blocks until the SX1262 TX-done IRQ (DIO1) fires; ERR_NONE means
-    // the PA actually keyed and completed — i.e. RF really went out on-air.
-    if (tst != RADIOLIB_ERR_NONE) {
-      logf("radio: TX err %d", tst);
-    } else {
-      uint32_t txto = f.len >= 4 ? (uint32_t)f.payload[0] | ((uint32_t)f.payload[1] << 8) |
-                                       ((uint32_t)f.payload[2] << 16) | ((uint32_t)f.payload[3] << 24)
-                                 : 0;
-      uint32_t txfr = f.len >= 8 ? (uint32_t)f.payload[4] | ((uint32_t)f.payload[5] << 8) |
-                                       ((uint32_t)f.payload[6] << 16) | ((uint32_t)f.payload[7] << 24)
-                                 : 0;
-      uint8_t txfl = f.len >= 13 ? f.payload[12] : 0;
-      uint8_t txch = f.len >= 14 ? f.payload[13] : 0;
-      uint8_t txnh = f.len >= 15 ? f.payload[14] : 0;
-      uint8_t txrl = f.len >= 16 ? f.payload[15] : 0;
-      logf("radio: TX %uB to=%08x from=%08x hop=%u ch=%02x nh=%02x rl=%02x (%u ms)",
-           (unsigned)f.len, (unsigned)txto, (unsigned)txfr, txfl & 0x07, txch, txnh, txrl,
-           (unsigned)took);
-    }
+    TxJob j;
+    j.len = f.len < sizeof(j.buf) ? f.len : sizeof(j.buf);
+    memcpy(j.buf, f.payload, j.len);
+    if (xQueueSend(s_txq, &j, 0) != pdTRUE) logf("radio: TX queue full, frame dropped");
   });
+  xTaskCreatePinnedToCore(txTask, "radio_tx", 4096, nullptr, 1, nullptr, 1);  // core 1 (radio's); the airtime wait sleeps
 
 #ifdef HM_DUAL_RADIO
   const char *rn = s_active == RADIO_EXT_LR ? "ext LR1121" : s_active == RADIO_EXT_SX ? "ext SX1262" : "LR1121";
