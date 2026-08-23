@@ -84,6 +84,18 @@ radio. So the edges are:
   over MQTT merges the two communities' broker traffic into one stream —
   no on-air crafting needed at that point.
 
+## The hash-0 footgun
+
+`channel == 0` on the wire doubles as the PKI marker: `maybePKI` is just the
+heuristic "encrypted ∧ hash 0 ∧ DM". But nothing stops a *channel-PSK*
+channel from hashing to 0 — `xorHash(name) ⊕ xorHash(key) == 0` is one byte
+to solve, same as any other target. Such a channel's DMs are
+indistinguishable from PKI DMs to every relay: they get PKI treatment
+(flooded unread in KNOWN_ONLY/LOCAL_ONLY mode) while being ordinary
+channel-key traffic to anyone holding the key. Mostly a config footgun to
+know about — and the reason our covert channel's channel-0 shape blends in
+so well.
+
 ## Crafting a collision (for the twin attack)
 
 Given a target hash H and your chosen name N: pick any key whose byte-XOR is

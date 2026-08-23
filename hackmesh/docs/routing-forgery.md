@@ -60,6 +60,28 @@ config-dependent; documented, not a tool.
   `getOrCreateMeshNode`) — so forged replies can't inflate the NodeDB
   either. App-side traceroute history is the *app's* database, outside the
   radio's memory model. Not a vector.
+- **Broadcast + want_ack amplification**: dead — `isToUs` is strict
+  nodenum equality, broadcasts never enter the ACK path. No storm.
+- **RemoteHardware GPIO without admin**: dead on current fw — the
+  CVE-2024-47079 fix holds: `boundChannel = "gpio"` (packets only accepted
+  on a channel NAMED gpio), module disabled by default, and a pin allowlist
+  (`allow_undefined_pin_access` off by default). Config-gated on every axis.
+
+## The MQTT multiplier (delivery, not a new class)
+
+Every attack in this battery gets a fast lane: nodes with MQTT uplink relay
+ServiceEnvelopes between the broker and RF, and the public broker is
+anonymous-publish. So anything we can craft can be **injected from the
+internet** — no radio, no proximity — as long as the payload is encrypted
+with a channel key we hold (LongFast = public). Two notes:
+
+- **Squat at network speed**: the RF race (our squat vs relay back-off) is
+  already rigged; via MQTT it's not a race at all — broker latency vs
+  hundreds of ms of LoRa airtime.
+- **GhostAck/RoutePoison globally**: forged acks and traceroutes land on
+  every gateway-connected mesh at once instead of one RF neighborhood.
+- CVE-2025-21608 (forged non-PKI packets over MQTT appear as DMs) is the
+  same door from the advisory side.
 
 ## Squat — preemptive dedup poisoning (tool: Attack utils → Squat)
 
