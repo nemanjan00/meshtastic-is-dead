@@ -26,6 +26,7 @@ static I2SClass s_i2s;
 static volatile uint32_t s_toneHz = 0;
 static volatile uint32_t s_onMs = 0, s_offMs = 0;  // pulse envelope (0/0 = steady)
 static volatile uint8_t s_vol = 60;   // 1..100 -> sine amplitude (70..7000)
+static volatile bool s_square = false;  // waveform: sine (default) / square (DF)
 static volatile bool s_muted = false;  // software mute (speaker)
 static bool s_begun = false;
 // Melody sequencer: a (notes, durs) table stepped by the tone task; overrides
@@ -136,8 +137,10 @@ static void toneTask(void *) {
     } else {
       float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
       float amp = 70.0f * (float)s_vol;  // volume 1..100 -> 70..7000
+      bool sq = s_square;
       for (int i = 0; i < N; i++) {
-        int16_t s = (int16_t)(sinf(phase) * amp);
+        float w = sinf(phase);
+        int16_t s = (int16_t)((sq ? (w >= 0 ? 1.0f : -1.0f) : w) * amp);
         phase += inc;
         if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
         buf[2 * i] = s;
@@ -181,11 +184,19 @@ void audioBegin() {
 #endif
 }
 
-void audioTone(uint16_t hz) { s_toneHz = hz; s_onMs = 0; s_offMs = 0; }  // steady
+void audioTone(uint16_t hz) { s_square = false; s_toneHz = hz; s_onMs = 0; s_offMs = 0; }  // steady
 
 // Rate-coded beep: a fixed tone pulsed on for onMs, off for offMs — the caller
 // shortens offMs as a signal strengthens (parking-sensor / Geiger feel).
 void audioPulse(uint16_t hz, uint16_t onMs, uint16_t offMs) {
+  s_square = false;
+  s_toneHz = hz;
+  s_onMs = onMs;
+  s_offMs = offMs ? offMs : 1;
+}
+
+void audioPulseSquare(uint16_t hz, uint16_t onMs, uint16_t offMs) {  // DF Geiger beeps
+  s_square = true;
   s_toneHz = hz;
   s_onMs = onMs;
   s_offMs = offMs ? offMs : 1;

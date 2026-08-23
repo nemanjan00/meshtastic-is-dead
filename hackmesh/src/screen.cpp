@@ -3468,12 +3468,14 @@ void screenService() {
     } else {
       snprintf(l, sizeof(l), "%d dBm  (%us ago)", r, (unsigned)(age / 1000));
       audioBegin();  // lazy init on first reading
-      int rr = r > -30 ? -30 : (r < -100 ? -100 : r);
-      // Pleasant fixed tone, rate-coded: the gap between beeps shrinks as the
-      // signal strengthens (parking-sensor feel) - far less grating than a
-      // continuous pitch-swept whine. -100 dBm ~1 beep/s -> -30 dBm ~8 beeps/s.
-      int off = 900 - (rr + 100) * 830 / 70;  // -100 -> 900ms gap, -30 -> ~70ms
-      audioPulse(784, 55, (uint16_t)off);     // 784 Hz (G5), 55ms blips
+      // Gap follows the inverse-SQUARE law: P (linear) falls with d^2, so
+      // 1/sqrt(P) tracks actual distance. dBm is base-10: P = 10^(dBm/10) mW,
+      // hence gap_ms ~ 10^(-dBm/20). Rate is logarithmic in power (square wave
+      // of distance): -30 dBm ~60ms gap -> -60 dBm ~1s -> clamps at 1.5s.
+      int off = (int)powf(10.0f, -r / 20.0f);
+      if (off < 60) off = 60;
+      if (off > 1500) off = 1500;
+      audioPulseSquare(784, 55, (uint16_t)off);  // 784 Hz (G5) square-wave blips
       if (dfChart && dfSeries) {  // append the reading to the live trace
         lv_chart_set_next_value(dfChart, dfSeries, r);
         lv_chart_refresh(dfChart);
