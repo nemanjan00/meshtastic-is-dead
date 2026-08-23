@@ -136,6 +136,10 @@ Gotchas to remember (Heltec Paper ≠ T-Pager):
 
 ## Architecture (one breath)
 
+Per-feature docs live in `docs/` (design rationale + implementation pointers),
+starting with `docs/bingo.md` — write one when a feature's *why* isn't obvious
+from the code.
+
 - **Typed event bus** (`frame.h`): items have a `kind` — RF / LOG / CONFIG /
   CONTROL. RF payloads stay opaque (no message layer). `publish()` is mutex-guarded
   (logs come from many tasks); handlers must be quick.
