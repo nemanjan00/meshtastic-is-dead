@@ -166,7 +166,9 @@ void audioBegin() {
     return;
   }
   s_begun = true;
-  xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
+  // Core 0: core 1's loop task runs the BLOCKING radio TX leg (RadioLib
+  // transmit() spins for the whole airtime) — audio must not share that core.
+  xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 0);
   logf("audio: MAX98357A up (16kHz speaker)");
 #else
   s_i2s.setPins(I2S_BCK, I2S_WS, I2S_DOUT, I2S_DIN, I2S_MCLK);
@@ -179,7 +181,9 @@ void audioBegin() {
   es8311Init();
   es8311ApplyRoute();  // init hardcodes headphones; restore the saved path
   s_begun = true;
-  xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 1);
+  // Core 0: core 1's loop task runs the BLOCKING radio TX leg (RadioLib
+  // transmit() spins for the whole airtime) — audio must not share that core.
+  xTaskCreatePinnedToCore(toneTask, "df_audio", 4096, nullptr, 1, nullptr, 0);
   logf("audio: ES8311 up (16kHz DAC)");
 #endif
 }
