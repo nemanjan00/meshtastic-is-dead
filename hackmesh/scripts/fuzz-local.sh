@@ -77,14 +77,96 @@ old = '''    meshtastic_NodeInfoLite *info = nodeDB->getMeshNode(nodeDB->getNode
     info->has_position = true;
     info->position = TypeConversions::ConvertToPositionLite(fixedGPS);
 '''
-if old in s:
-    open(p, 'w').write(s.replace(old, ''))
+s = s.replace(old, '')
 # portduino_config (log level + maxtophone) doesn't exist on older portduino
 # trees; both are optional niceties — drop them so the fuzzer builds everywhere.
 for line in ['    portduino_config.logoutputlevel = level_error;\n',
              '    portduino_config.maxtophone = 5;\n']:
-    s = open(p).read() if False else s
     s = s.replace(line, '')
+open(p, 'w').write(s)  # single write — a second write would undo the removals
+PY
+
+# --- 2a) deadlock hunting (worktree-only) -------------------------------------
+# Upstream stubs concurrency::Lock out ENTIRELY on portduino (#else no-ops), so
+# the whole deadlock class is invisible to the native harness. Overwrite
+# Lock.h/Lock.cpp with a pthread ERRORCHECK mutex: a same-thread re-lock
+# returns EDEADLK -> abort (self-deadlock = harness crash). A cross-thread
+# wedge now blocks for real and is caught by the per-input alarm below.
+cat > src/concurrency/Lock.h <<'LOCKH'
+#pragma once
+// fuzz-local: instrumented Lock (worktree-only overwrite, native builds).
+#include "../freertosinc.h"
+#ifdef HAS_FREE_RTOS
+#error "fuzz-local instrumented Lock is for native (no FreeRTOS) builds only"
+#endif
+#include <pthread.h>
+namespace concurrency
+{
+class Lock
+{
+  public:
+    Lock();
+    ~Lock();
+    Lock(const Lock &) = delete;
+    Lock &operator=(const Lock &) = delete;
+    void lock();
+    void unlock();
+
+  private:
+    pthread_mutex_t handle;
+};
+} // namespace concurrency
+LOCKH
+cat > src/concurrency/Lock.cpp <<'LOCKCPP'
+// fuzz-local: instrumented Lock (worktree-only overwrite, native builds).
+#include "Lock.h"
+#include <cstdio>
+#include <cstdlib>
+namespace concurrency
+{
+Lock::Lock()
+{
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_ERRORCHECK);
+    pthread_mutex_init(&handle, &a);
+    pthread_mutexattr_destroy(&a);
+}
+Lock::~Lock() { pthread_mutex_destroy(&handle); }
+void Lock::lock()
+{
+    int rc = pthread_mutex_lock(&handle);
+    if (rc != 0) { // EDEADLK: same thread already holds it
+        fprintf(stderr, "FATAL: concurrency::Lock self-deadlock (rc=%d)\n", rc);
+        abort();
+    }
+}
+void Lock::unlock()
+{
+    int rc = pthread_mutex_unlock(&handle);
+    if (rc != 0) {
+        fprintf(stderr, "FATAL: concurrency::Lock bad unlock (rc=%d)\n", rc);
+        abort();
+    }
+}
+} // namespace concurrency
+LOCKCPP
+# Per-input watchdog: a hang (cross-thread deadlock, infinite loop) kills the
+# process via SIGALRM = a libFuzzer "deadly signal" crash. Cheap alarm() beats
+# a monitor thread, and libFuzzer reports it per-input.
+python3 - <<'PY'
+p = 'src/fuzzer.cpp'
+s = open(p).read()
+if '#include <unistd.h>' not in s:
+    s = s.replace('#include <thread>\n', '#include <thread>\n#include <unistd.h>\n', 1)
+old = '''    router->enqueueReceivedMessage(packetPool.allocCopy(p));
+    runLoopOnce();'''
+new = '''    alarm(20); // fuzz-local: hang detector (deadlock/loop -> deadly signal)
+    router->enqueueReceivedMessage(packetPool.allocCopy(p));
+    runLoopOnce();
+    alarm(0);'''
+if old in s and new not in s:
+    s = s.replace(old, new, 1)
 open(p, 'w').write(s)
 PY
 
@@ -201,4 +283,10 @@ python -m platformio run -e native 2>&1 | tail -3
 export LD_LIBRARY_PATH=$P/lib:$P/lib64
 BIN="$WORK/build/native/meshtasticd"
 [ -f "$BIN" ] || BIN="$WORK/build/native/program"  # 2.7.x names it "program"
-"$BIN" /tmp/corpus/* 2>&1 | tail -15
+# Single-core pinning: forces deterministic interleavings (no true parallel
+# slack for races to hide in) — closest we can get to a C6 on Linux. Combined
+# with the instrumented Lock + per-input alarm, wedge-class bugs abort instead
+# of passing silently.
+TASKSET=""
+command -v taskset >/dev/null && TASKSET="taskset -c 0"
+$TASKSET "$BIN" /tmp/corpus/* 2>&1 | tail -15

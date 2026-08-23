@@ -133,7 +133,7 @@ function view() {
     ]),
     el("label", { class: "blast-row", title: "telemetry metrics at FLT_MAX — screen renders via dtostrf into char[33] and overflows on nRF52/RP2040/STM32 (upstream #10862, fixed only on 2.8-dev). Broadcast; victim needs a screen showing telemetry" }, [
       el("input", { type: "checkbox", bind: [tk, "vecTelemetry"] }),
-      el("span", { class: "keylbl" }, "telemetry float (nRF52/RP2040 scr)"),
+      el("span", { class: "keylbl" }, "telemetry float (nRF52 scr / C6 %f)"),
     ]),
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (tk.running ? " on" : ""), onclick: start }, "start"),

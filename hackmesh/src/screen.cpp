@@ -1527,7 +1527,7 @@ static void openTrkill(lv_event_t *) {
   swTkTraceroute = switchRow(page, "traceroute (%f wedge, C6)", true, nullptr);
   swTkRouting = switchRow(page, "routing assert (fw < 2025-03-16)", false, nullptr);
   swTkUnion = switchRow(page, "union overflow (fw < 2.6.2, bcast)", false, nullptr);
-  swTkTel = switchRow(page, "telemetry float (nRF52/RP2040 scr)", false, nullptr);
+  swTkTel = switchRow(page, "telemetry float (nRF52 scr / C6 %f)", false, nullptr);
   trkillStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start crash", trkillStartCb);
   trkillStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", trkillStopCb);
   addBack(page, attackBackCb);

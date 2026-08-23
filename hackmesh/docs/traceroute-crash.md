@@ -116,6 +116,16 @@ released firmware contains the fix**, so this is the one vector that works
 against current versions. Not harness-verifiable here (our fuzz build is
 screenless, `HAS_SCREEN=0`); verified by upstream's ASan repro.
 
+**Same packet, second bug class (single-core ESP32):** the telemetry RX path
+logs every received metric with `%f` — `handleReceivedProtobuf` in
+EnvironmentTelemetry.cpp (and Power/HealthTelemetry) fires four `LOG_INFO`
+lines with ~15 attacker floats, gated only by `DEBUG_PORT && !DEBUG_MUTE`
+(both default). That's the same newlib dtoa stdio-lock wedge class as vector
+1 — no screen, no config, no admin needed, and FLT_MAX values maximize dtoa
+runtime (widest wedge window). So this one broadcast hits nRF52/RP2040/STM32
+on the render path AND single-core ESP32 (C6 confirmed class, C3/C2 likely)
+on the logging path.
+
 ## Other advisories surveyed (not crash vectors)
 
 Full sweep of the meshtastic/firmware security advisories (2026-08):

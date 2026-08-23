@@ -100,6 +100,38 @@ So the harness builds from source, feeds packets through the real Router,
 crashes exactly on the vulnerable version, and passes on fixed versions —
 it's a working attack-regression suite, not a "survives everything" toy.
 
+## Deadlock hunting (instrumented locks + hang watchdog + single-core)
+
+The traceroute C6 wedge taught us the worst crash class is *deadlocks* — and
+the native harness couldn't see them at all: **portduino stubs
+`concurrency::Lock` out entirely** (`#else` no-ops in Lock.cpp; HAS_FREE_RTOS
+is undefined on Linux). No locks => no deadlock reproduction, no matter the
+CPU count. So the script now (all worktree-only):
+
+- **Overwrites `src/concurrency/Lock.{h,cpp}`** with a pthread
+  `PTHREAD_MUTEX_ERRORCHECK` implementation: a same-thread re-lock returns
+  `EDEADLK` -> abort = the self-deadlock surfaces as a harness crash. A
+  cross-thread wedge now blocks for real and is caught by the alarm below.
+- **Per-input `alarm(20)`** in the fuzzer: any hang (cross-thread deadlock,
+  infinite loop) dies with SIGALRM = a libFuzzer "deadly signal", attributed
+  to the current input.
+- **`taskset -c 0`** pins the run to one CPU — deterministic interleavings,
+  no true-parallel slack for races to hide in; closest we can get to a
+  single-core C6 on Linux.
+
+Detector proven standalone: self-deadlock aborts with our FATAL line, a
+`sleep(30)` under `alarm(1)` dies by SIGALRM. Known limit: the actual C6
+wedge is newlib `%f`/dtoa vs the FreeRTOS-critical-section stdio lock —
+glibc's printf doesn't deadlock the same way, so ESP32-stdio-specific wedges
+still need hardware. What the harness now catches: firmware-internal lock
+misuse (re-entrancy, wedges between firmware threads, stuck loops).
+
+Motivating find: the telemetry RX path (`handleReceivedProtobuf` in
+Environment/Power/HealthTelemetry) logs ~15 attacker floats per packet with
+`LOG_INFO` `%f`, default config — the same stdio-lock wedge class as the
+traceroute crash, reachable by plain broadcast. Crash vector 4 exploits both
+that and the nRF52 render overflow with one packet.
+
 ## Notes / gotchas baked into the script
 
 - **portduino package bug found by the harness setup**: WiFiServer.cpp wraps
