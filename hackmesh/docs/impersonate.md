@@ -86,6 +86,10 @@ from X → relays carry them, victim decrypts. You chat **as X**, through
   User crafting in `tools/node_blast` / the corpus sequences already sets
   `public_key`). Poisoning alone is also an identity-DoS: victims holding the
   wrong key for X can no longer verify the real X's PKI traffic.
+- Bonus spoof (verified, current fw): `TextMessageModule::handleReceived`
+  has no self-filter — a text with `from = victim's own id` lands in the
+  victim's message store as if THEY sent it (thread-view gaslighting).
+  Cosmetic, no favorite/DB effect.
 - Missing for the end-to-end chain: X25519 (ECDH + AES-CCM) to actually
   *encrypt* PKI DMs — hackmesh currently only does channel AES-CTR
   (`meshcrypto`). Until then the PKI-chat half is documented, not weaponized.
