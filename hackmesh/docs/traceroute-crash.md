@@ -82,6 +82,16 @@ Found by the 2026-08 code audit; no upstream fix exists — the hardening
 commits never touched the pool. This is the vector for **nRF52 screenless**
 (T1000-E's previously empty cell) on any firmware version.
 
+**Falsified accelerator (documented so nobody retries it):** the `p_encrypted`
+recursive-overwrite leak (`87f1f9d34`, fw < 2.7.23) looked like a shortcut —
+one permanently leaked pool entry per want_response NodeInfo. It does NOT work
+over RF: the leak needs the victim to emit a *broadcast* reply while inside
+`handleReceived`, and every RF module reply is a unicast DM via `setReplyTo`
+(the only broadcast reply paths are periodic timers and UART/phone-driven
+traffic). Differential ASan test at v2.7.15: 10× want_response NodeInfo vs
+10× without — identical constant 32 B startup leak in both arms, zero
+per-packet growth. The leak is real but API/phone-side only.
+
 ## Usage
 
 - Target from the Node DB ("Use for attacks" prefill) or the dropdown; from

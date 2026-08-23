@@ -243,6 +243,13 @@ void TraceCrash::firePoolExhaust(uint32_t from) {
   //  - TRIGGER (1/5): want_ack DM to the victim itself, forcing the ack path's
   //    allocAckNak -> allocForSending -> allocZeroed() deref. Once the pool is
   //    dry, every pin is also a trigger (the RX alloc derefs first).
+  //
+  // (A "LEAK" shape was tried and REJECTED: the p_encrypted recursive-overwrite
+  // leak, 87f1f9d34, needs a synchronous BROADCAST reply to re-enter
+  // handleReceived — all RF module replies are unicast DMs via setReplyTo, so
+  // the leak is API/phone-side only. Differential ASan test at v2.7.15: 10x
+  // want_response NodeInfo vs 10x without — identical constant 32 B startup
+  // leak, no per-packet growth. See docs/traceroute-crash.md.)
   MeshSendOpts o;
   o.from = from;
   o.channel = channel_;
