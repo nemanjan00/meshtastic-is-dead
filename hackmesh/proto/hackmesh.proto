@@ -204,6 +204,18 @@ message RoutePoison {
   bytes key = 8;        // channel PSK (empty/1/16/32)
 }
 
+// Squat — preemptive dedup poisoning (docs/routing-forgery.md). Every heard
+// packet is instantly re-sent with a GARBAGE payload but the IDENTICAL
+// (from, id): relays record (from,id) in PacketHistory pre-decrypt, so when
+// the real packet arrives a moment later (relays rebroadcast after a random
+// back-off — we always win the race), it's dropped as a dupe and never
+// propagates. Message suppression without any key at all.
+message Squat {
+  bool stop = 1;      // true = stop
+  uint32 victim = 2;  // only squat packets FROM this node (0 = all)
+  bool dms_only = 3;  // true = only DMs (leave broadcasts alone)
+}
+
 // GhostAck — forge delivery confirmations (docs/routing-forgery.md). Watches
 // for DMs with want_ack and instantly answers with a forged ACK (or NAK)
 // from the "recipient": the sender stops retransmitting and shows delivered ✓

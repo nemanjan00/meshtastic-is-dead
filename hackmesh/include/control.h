@@ -25,7 +25,8 @@ enum CmdType : uint8_t {
   CMD_TRACECRASH,   // body: hackmesh_TraceCrash — the traceroute crash attack
   CMD_COVERT,       // body: hackmesh_Covert — covert chat over foreign infra
   CMD_GHOSTACK,     // body: hackmesh_GhostAck — forged delivery confirmations
-  CMD_ROUTEPOISON   // body: hackmesh_RoutePoison — forged traceroute next_hops
+  CMD_ROUTEPOISON,  // body: hackmesh_RoutePoison — forged traceroute next_hops
+  CMD_SQUAT         // body: hackmesh_Squat — preemptive dedup poisoning
 };
 
 struct Command {

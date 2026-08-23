@@ -22,7 +22,7 @@ import { dissect } from "./src/rfwrapper.js";
 import { jsonTree } from "./src/jsontree.js";
 import { hexView } from "./src/hexview.js";
 import { decrypt, encrypt, channelHash } from "./src/meshcrypto.js";
-import { decodeData, encodeData, Envelope } from "./src/meshschema.js";
+import { decodeData, encodeData, hiddenFields, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
 import { http } from "./src/client.js";
 import nodeBlastTool from "../tools/node_blast/ui.js";
@@ -627,7 +627,7 @@ effect(() => {
       let r;
       try {
         const data = decodeData(plain, true); // decode once; base64 bytes round-trip through JSON
-        r = { mode: "schema", data, json: JSON.stringify(data, null, 2) };
+        r = { mode: "schema", data, json: JSON.stringify(data, null, 2), hidden: hiddenFields(plain, data.portnum) };
       } catch {
         try { r = { mode: "raw", data: decodeRaw(plain), json: "" }; }
         catch { r = { mode: "bytes", plain, json: "" }; }
@@ -791,6 +791,19 @@ function editDecView() {
   return el("div", {}, [
     el("div", { class: "badge badge-" + r.mode }, (r.mode === "schema" ? "schema" : "schema-less") + (r.key && keyName(r.key) ? " · key: " + keyName(r.key) : "")),
     jsonTree(r.data),
+    // hidden fields: protobuf decoders silently skip fields the schema doesn't
+    // declare (forward compat) — that's a covert channel, so SURFACE them.
+    r.hidden && r.hidden.length
+      ? el("div", {}, [
+          el("div", { class: "section-title" }, "HIDDEN FIELDS (not in schema — dropped by all standard decoders)"),
+          ...r.hidden.map((h) =>
+            el("div", { class: "keyrow" }, [
+              el("span", { class: "keylbl" }, `field ${h.field} (wire ${h.wire})`),
+              el("span", { class: "dim" }, h.hex ? h.hex + (h.text && h.text.trim() ? `  "${h.text}"` : "") : `varint ${h.num}`),
+            ])
+          ),
+        ])
+      : null,
     // schema frames are re-encodable: edit the JSON -> re-encode + re-encrypt.
     r.mode === "schema"
       ? el("div", {}, [

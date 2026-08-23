@@ -43,6 +43,7 @@
 #include "covert/covert.h"
 #include "ghostack/ghostack.h"
 #include "routepoison/routepoison.h"
+#include "squat/squat.h"
 #include "trkill/trkill.h"
 #include "uitask.h"
 
@@ -62,6 +63,7 @@ static Chat chat;
 static Covert covert;
 static GhostAck ghostAck;
 static RoutePoison routePoison;
+static Squat squat;
 static TraceCrash traceCrash;
 
 // --- WebSocket: forward each bus event as a typed Envelope -------------------
@@ -415,6 +417,9 @@ static void drainCommands() {
       case CMD_ROUTEPOISON:
         routePoison.applyCmd(c.data, c.len);
         break;
+      case CMD_SQUAT:
+        squat.applyCmd(c.data, c.len);
+        break;
       case CMD_TRACECRASH:
         traceCrash.applyCmd(c.data, c.len);
         break;
@@ -724,6 +729,7 @@ void setup() {
   tools.add(&covert);
   tools.add(&ghostAck);
   tools.add(&routePoison);
+  tools.add(&squat);
   tools.add(&traceCrash);
   tools.beginAll(bus, api);
   logf("%u tool(s) registered", (unsigned)tools.all().size());

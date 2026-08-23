@@ -88,7 +88,12 @@ Kaitai Struct specs whose parsers *keep* unknown fields as raw bytes — tag 99
 shows up as an `unknown_field` entry with the `CV` text intact (and the
 Kaitai Web IDE visualizes it with real field names). Same tool is the right
 post-mortem inspector for our own hostile captures (stray bytes, wrong wire
-types, tampered frames) that strict runtimes refuse to parse at all.
+types, tampered frames) that strict runtimes refuse to parse at all. **Our
+own web packet analyzer also surfaces them**: the decode view walks the raw
+payload with a generic wire parser (`hiddenFields()` in
+`web/src/meshschema.js`) and lists every field the schema doesn't declare
+under "HIDDEN FIELDS" — number, wire type, hex, and printable preview. The
+stego channel is invisible to standard tooling, not to this one.
 
 ## Implementation pointers
 

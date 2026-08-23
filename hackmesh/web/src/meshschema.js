@@ -93,3 +93,49 @@ export function encodeData(obj) {
   } else payloadBytes = new Uint8Array(0);
   return Data.encode(Data.fromObject({ ...obj, payload: payloadBytes })).finish();
 }
+
+// Hidden-field hunter: walk a decoded payload's raw bytes with a generic
+// protobuf wire parser and return every field the SCHEMA doesn't declare.
+// Schema decoders (protobufjs here, nanopb on nodes) silently drop those —
+// which is exactly what makes them a covert channel (see docs/covert.md).
+// Top-level of the payload message only (the stego field lives there).
+export function hiddenFields(dataBytes, portnum) {
+  const typeName = PAYLOAD_TYPES[portnum];
+  if (!typeName) return [];
+  let T;
+  try { T = root.lookupType(typeName); } catch { return []; }
+  let data;
+  try { data = Data.decode(dataBytes); } catch { return []; }
+  const pl = data.payload;
+  if (!pl || !pl.length) return [];
+  const declared = new Set(Object.values(T.fields).map((f) => f.id));
+  const out = [];
+  let i = 0;
+  const varint = () => {
+    let v = 0, s = 0;
+    for (;;) {
+      if (i >= pl.length || s > 63) throw new Error("bad varint");
+      const b = pl[i++];
+      v += (b & 0x7f) * 2 ** s;
+      if (!(b & 0x80)) return v;
+      s += 7;
+    }
+  };
+  try {
+    while (i < pl.length) {
+      const tag = varint();
+      const field = tag >> 3, wire = tag & 7;
+      let hex = null, num = null;
+      if (wire === 0) { num = varint(); }
+      else if (wire === 1) { hex = pl.slice(i, i + 8); i += 8; }
+      else if (wire === 2) { const l = varint(); hex = pl.slice(i, i + l); i += l; }
+      else if (wire === 5) { hex = pl.slice(i, i + 4); i += 4; }
+      else break; // groups (3/4) — meshtastic doesn't use them; stop cleanly
+      if (declared.has(field)) continue;
+      const bytes = hex ? Array.from(hex, (b) => b.toString(16).padStart(2, "0")).join(" ") : "";
+      const text = hex ? Array.from(hex, (b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : ".")).join("") : "";
+      out.push({ field, wire, num, hex: bytes, text });
+    }
+  } catch { /* truncated/malformed — report what we found so far */ }
+  return out;
+}

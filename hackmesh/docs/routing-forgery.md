@@ -53,6 +53,36 @@ config-dependent; documented, not a tool.
 - **Unauthenticated admin GETs**: `AdminModule::handleReceivedProtobuf`
   rejects remote non-admin-channel, non-PKI-admin-key requests with
   NOT_AUTHORIZED before any dispatch — no config/PSK disclosure that way.
+- **Traceroute-reply inflation → OOM**: bounded everywhere. Route lists are
+  capped at 8 by nanopb; on-node results are a single `resultText` replaced
+  per reply and only armed by local UI (no packet-reachable setter); route
+  node ids are looked up, never created (`getMeshNode`, not
+  `getOrCreateMeshNode`) — so forged replies can't inflate the NodeDB
+  either. App-side traceroute history is the *app's* database, outside the
+  radio's memory model. Not a vector.
+
+## Squat — preemptive dedup poisoning (tool: Attack utils → Squat)
+
+Dedup is a weapon. `FloodingRouter::shouldFilterReceived` records every heard
+packet in PacketHistory by `(from, id)` — read from the **plaintext header,
+before decryption** — and drops later copies as dupes. So for every heard
+packet, instantly re-send its verbatim 16-byte header with a garbage payload:
+
+- the squat is recorded first (we transmit on RX; relays rebroadcast only
+  after a **random back-off** — we win the race every time),
+- the real packet arrives a moment later → "Ignore dupe incoming msg" →
+  dropped, never processed, never relayed. Propagation dies.
+- No key needed for anything: the header is plaintext and the payload never
+  has to decode. Hop fields are copied verbatim so the real packet can't
+  escape via the hop_limit-upgrade path.
+
+Caveats: the original sender's *direct* neighbors already have the real one
+(squatting kills hops ≥ 1). Reliable (want_ack) retransmissions partially
+resist via the isRepeated reprocess path — squat each retransmission too.
+Dense meshes need the squat to reach every relay in range (ours floods);
+sparse/single-path topologies die surgically. MQTT-speed squatting (inject
+onto the broker) wins by an even wider margin — LoRa back-off vs network
+latency.
 
 ## Version notes
 
@@ -67,5 +97,6 @@ future; flag for the bench when 2.8 lands.
   `meshSendPacket` (`MeshSendOpts.requestId`, added for this).
 - `tools/routepoison/` — RouteDiscovery crafting via upstream nanopb
   (`meshtastic/mesh.pb.h`), paced in `tick()`.
-- Pages: `src/screen.cpp` (`openGhostAck`, `openRoutePoison`), both
-  confirm-gated.
+- `tools/squat/` — verbatim-header re-broadcast with garbage payload on RX.
+- Pages: `src/screen.cpp` (`openGhostAck`, `openRoutePoison`, `openSquat`),
+  all confirm-gated.
