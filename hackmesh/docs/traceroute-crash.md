@@ -194,12 +194,49 @@ swept and is empty for unauthorized single-packet RF crashes:
 | recursion → stack exhaustion | admin-gated only (`Channels::getKey`) |
 | NULL derefs | config-gated (SerialModule NMEA mode) or phone/API-side |
 | races (AirTime etc., `f5314148c`) | real but not deterministically craftable; needs threaded stress, not packets |
+| **missing NULL checks under pool/heap exhaustion** | **found by code audit (2026-08)**: `MemoryPool::alloc` returns NULL on static-pool exhaustion and RX/relay/ack call sites deref it (`RadioLibInterface.cpp:591`, `NextHopRouter.cpp:148/35`, `Router.cpp:210` via `allocForSending`, `MeshService.cpp:114` via `sendToPhone`, `NodeInfoModule.cpp:63`). Needs a sustained flood (~16 pinned relay retransmissions + full TX/toPhone queues) — flood-assisted, not single-packet; embedded static-pool targets (nRF52/RP2040/ESP32-no-PSRAM); PSRAM/STM32WL abort on `assert(p)` instead. Candidate vector, probabilistic. |
 | heap/queue/nodedb exhaustion | flood-class soft DoS, not a crafted-packet crash |
 | app-side decode crashes | CVE-2026-42566 class — kills the *phone*, not the radio |
 
 So: four classes weaponized, six ruled out with evidence, two out of scope
 (floods, app-side). New classes will most likely come from upstream's own
 adversarial-fuzzing commits — watch for more "harden crafted-packet" PRs.
+
+## Code audit (2026-08): full RX-dispatch read, beyond fuzzing
+
+Five audit packages read the complete RX path at HEAD (`14e998e6c`), focused
+on what single-packet fuzzing cannot see: multi-packet state, default-config
+combos, integer semantics, cross-thread interactions.
+
+**Findings:**
+
+- **Packet-pool exhaustion → NULL derefs** (the taxonomy row above) — the
+  headline. Every `packetPool.allocCopy/allocZeroed` on the RX/relay/ack paths
+  derefs unchecked: first RX (`RadioLibInterface:591`), relay
+  (`NextHopRouter:148`), retransmission (`NextHopRouter:35`,
+  `ReliableRouter:21`), ack/nak replies (`Router:210` via
+  `MeshModule::allocAckNak` — reachable by any want_ack DM),
+  phone-forwarding (`MeshService:114`), changed-name NodeInfo
+  (`NodeInfoModule:63`). Pool = 46–70 static entries, pinnable via TX queue +
+  pending retransmission map (~4–12 s per entry) + toPhone queue. No upstream
+  fix; the hardening commits didn't touch the pool.
+- **S&F cross-thread race** (`StoreForwardModule` `lastRequest`
+  unordered_map mutated from router thread and PhoneAPI thread with no lock)
+  + **permanent map growth** keyed by spoofed senders (~150 KB/h, converts to
+  `assert(p)` abort on PSRAM targets). Needs S&F server + phone; ESP32.
+- **NodeDB full-of-untouchables** → `meshNodes->at()` throws
+  `std::out_of_range` → terminate. Remote trigger is trivial, but the
+  precondition (every node favorite/ignored) is user-driven, not attacker-
+  driven. Not a vector.
+
+**Clean with evidence (do not re-audit):** crypto/PKI/admin (length guards,
+weak-key checks, auth-before-dispatch all correct; XEdDSA does not exist at
+this HEAD), traceroute route/snr arrays (self-bounding; `snr_back[-1]` is a
+benign in-struct read), waypoint (PB_VALIDATE_UTF8 gates the renderer), MQTT
+mesh-side + map report, MeshPacketSerializer (portduino-only, never on
+hardware), position/nodeinfo string handling into NodeDB, PacketHistory
+index arithmetic, phone queues (drop-oldest, self-limiting), PKI decrypt
+underflow (gated by `rawSize > MESHTASTIC_PKC_OVERHEAD`).
 
 ## After the crash
 

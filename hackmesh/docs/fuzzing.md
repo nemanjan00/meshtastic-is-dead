@@ -37,6 +37,15 @@ protobufjs schema (offline, no Python meshtastic lib needed):
   the decoded/encrypted union (overlapping `encrypted.size`) and fails on a
   stray 0xFF — the victim's rebroadcast memcpy overflows radioBuffer.
 - `control-text`, `control-self-nodeinfo` — must never crash.
+- **Sequences (`seqNN{a,b}-*`)** — the fuzzer runs the whole corpus in one
+  process (argv order = alphabetical glob) and NodeDB persists between
+  inputs, so ordered pairs ARE multi-packet sequences. Each registers its
+  sender with a NodeInfo first (`seqNNa`), then attacks from that KNOWN id
+  (`seqNNb`) — covering branches invisible to single-packet sweeps:
+  known-source traceroute replies (named printRoute path), named-sender `%f`
+  telemetry logging, known-source routing replies, changed-name NodeInfo
+  (`updateUser` hasChanged -> allocCopy -> sendToPhone), union-overflow from
+  a known sender, and want_ack DM ack generation.
 
 Add new attacks there when a tool gains one. (Crash vector 4, the telemetry
 float broadcast, has no corpus case on purpose: it crashes the screen-render
