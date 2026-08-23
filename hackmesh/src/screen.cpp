@@ -37,6 +37,8 @@
 #include "trkill/trkill.h"
 #include "chat/chat.h"
 #include "covert/covert.h"
+#include "ghostack/ghostack.h"
+#include "routepoison/routepoison.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
 // Noto Emoji (main blocks). Set as the theme font so every widget - and decoded
@@ -80,6 +82,7 @@ static bool logActive = false;        // log page shown -> log lines are nav tar
 static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
 static lv_obj_t *trkillStatus = nullptr;  // live TR-crash running/idle label
+static lv_obj_t *gaStatus = nullptr, *rpStatus = nullptr;  // ghostack/routepoison status labels
 static lv_obj_t *trkillStartBtn = nullptr, *trkillStopBtn = nullptr;
 static lv_obj_t *swTkTraceroute = nullptr, *swTkRouting = nullptr, *swTkUnion = nullptr, *swTkTel = nullptr, *swTkPool = nullptr;  // crash vectors
 static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
@@ -560,6 +563,8 @@ static void killPage() {
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   trkillStatus = trkillStartBtn = trkillStopBtn = nullptr;
   swTkTraceroute = swTkRouting = swTkUnion = swTkTel = swTkPool = nullptr;
+  rpStatus = nullptr;
+  gaStatus = nullptr;
   timeLbl = nullptr;
   dfRssiLbl = dfBar = dfChart = nullptr;
   dfSeries = nullptr;
@@ -1442,6 +1447,221 @@ static void openImpersonate(lv_event_t *) {
   addBtn(page, LV_SYMBOL_PLAY " Send", impSendCb);
   addBack(page, attackBackCb);
   lv_group_focus_obj(taImpText);
+}
+
+// ---- Ghost ACK: forge delivery confirmations (docs/routing-forgery.md) -----
+// Watches for want_ack DMs and instantly answers with a forged ACK (false
+// delivered ✓) or NAK (false failure) "from the recipient". The sender stops
+// retransmitting and believes the state shown — the real recipient may have
+// heard nothing. Sniffing needs no key (plaintext header); the forged acks
+// use the channel key like everything else.
+static uint32_t s_gaVictim = 0;
+static lv_obj_t *ddGaVictim = nullptr, *ddGaChan = nullptr, *taGaChan = nullptr, *taGaKey = nullptr;
+static lv_obj_t *swGaNak = nullptr;
+static void cmdGhostAck(bool stop) {
+  hackmesh_GhostAck ga = hackmesh_GhostAck_init_zero;
+  if (stop) {
+    ga.stop = true;
+  } else {
+    ga.mode = lv_obj_has_state(swGaNak, LV_STATE_CHECKED) ? 1 : 0;
+    ga.victim = s_gaVictim;
+    ga.channel = (uint8_t)strtoul(lv_textarea_get_text(taGaChan), nullptr, 16);
+    ga.key.size = b64decode(lv_textarea_get_text(taGaKey), ga.key.bytes, sizeof(ga.key.bytes));
+  }
+  postCmd(CMD_GHOSTACK, hackmesh_GhostAck_fields, ga);
+}
+static void gaStopCb(lv_event_t *) {
+  cmdGhostAck(true);
+  if (gaStatus) {
+    lv_label_set_text(gaStatus, LV_SYMBOL_STOP " idle");
+    lv_obj_set_style_text_color(gaStatus, lv_color_hex(0x888888), 0);
+  }
+}
+static void gaStartConfirmed(lv_event_t *) {
+  cmdGhostAck(false);
+  if (gaStatus) {
+    lv_label_set_text(gaStatus, lv_obj_has_state(swGaNak, LV_STATE_CHECKED) ? LV_SYMBOL_PLAY " NAK-ing"
+                                                                          : LV_SYMBOL_PLAY " ACK-ing (false \xE2\x9C\x93)");
+    lv_obj_set_style_text_color(gaStatus, lv_color_hex(0xff5555), 0);
+  }
+}
+static void gaStartCb(lv_event_t *) {
+  confirmModal(LV_SYMBOL_WARNING " Start forging acks?\nEvery want_ack DM gets a forged delivery state from the \"recipient\". Only on a mesh you are authorized to test.",
+               gaStartConfirmed);
+}
+static void openGhostAck(lv_event_t *) {
+  s_attackFocus = 3;  // "Ghost ACK" in Attack utils
+  page = newPage("Ghost ACK");
+  channelsGet(&g_chans);
+  keysGet(&g_keys);
+  gaStatus = lv_label_create(page);
+  lv_label_set_text(gaStatus, ghostAckRunning() ? LV_SYMBOL_PLAY " running" : LV_SYMBOL_STOP " idle");
+  lv_obj_set_style_text_color(gaStatus, lv_color_hex(ghostAckRunning() ? 0xff5555 : 0x888888), 0);
+  fieldLabel(page, "victim (only DMs TO them; 1st = all)");
+  ddGaVictim = lv_dropdown_create(page);
+  { String o = "(all)";
+    int n = nodeDbCount();
+    if (n > 100) n = 100;
+    for (int i = 0; i < n; i++) {
+      char nm[48];
+      uint32_t num;
+      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
+      o += "\n";
+      o += nm;
+    }
+    lv_dropdown_set_options(ddGaVictim, o.c_str()); }
+  fullWidth(ddGaVictim);
+  focusable(ddGaVictim);
+  lv_obj_add_event_cb(ddGaVictim, [](lv_event_t *) {
+    int sel = lv_dropdown_get_selected(ddGaVictim);
+    uint32_t num = 0;
+    s_gaVictim = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
+  }, LV_EVENT_VALUE_CHANGED, NULL);
+  if (s_atkNode) {  // stashed via Node DB "Use for attacks"
+    s_gaVictim = s_atkNode;
+    char t[48];
+    snprintf(t, sizeof(t), "victim: !%08x (from Node DB)", (unsigned)s_gaVictim);
+    fieldLabel(page, t);
+  }
+  swGaNak = switchRow(page, "NAK mode (false failure; off = false \xE2\x9C\x93)", false, nullptr);
+  fieldLabel(page, "channel (prefills hash + key)");
+  ddGaChan = lv_dropdown_create(page);
+  { String o = "(custom)";
+    for (int i = 0; i < (int)g_chans.channels_count; i++) { o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
+    lv_dropdown_set_options(ddGaChan, o.c_str()); }
+  fullWidth(ddGaChan);
+  focusable(ddGaChan);
+  lv_obj_add_event_cb(ddGaChan, [](lv_event_t *) {
+    int sel = lv_dropdown_get_selected(ddGaChan);
+    if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
+    const hackmesh_Channel &c = g_chans.channels[sel - 1];
+    char h[8];
+    snprintf(h, sizeof(h), "0x%02X", (unsigned)c.hash);
+    lv_textarea_set_text(taGaChan, h);
+    char b64[48] = "";
+    for (int i = 0; i < (int)g_keys.keys_count; i++)
+      if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
+    lv_textarea_set_text(taGaKey, b64);
+  }, LV_EVENT_VALUE_CHANGED, NULL);
+  taGaChan = txtField(page, "channel hash (hex)", "0x08");
+  taGaKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  addBtn(page, LV_SYMBOL_PLAY " Start ghost", gaStartCb);
+  addBtn(page, LV_SYMBOL_STOP " Stop", gaStopCb);
+  addBack(page, attackBackCb);
+  lv_group_focus_obj(ddGaVictim);
+}
+
+// ---- Route Poison: forged traceroute responses rewrite next_hop tables ----
+// (tools/routepoison, docs/routing-forgery.md). route[] = [victim, US, target]
+// => every poisonable hearer routes DMs for the tail via our byte.
+static lv_obj_t *ddRpVictim = nullptr, *ddRpTarget = nullptr, *taRpUs = nullptr, *taRpInt = nullptr;
+static lv_obj_t *ddRpChan = nullptr, *taRpChan = nullptr, *taRpKey = nullptr;
+static uint32_t s_rpVictim = 0, s_rpTarget = 0;
+static void cmdRoutePoison(bool stop) {
+  hackmesh_RoutePoison rp = hackmesh_RoutePoison_init_zero;
+  if (stop) {
+    rp.stop = true;
+  } else {
+    rp.us = (uint32_t)strtoul(lv_textarea_get_text(taRpUs), nullptr, 16);
+    rp.victim = s_rpVictim;
+    rp.target = s_rpTarget;
+    rp.interval_ms = atoi(lv_textarea_get_text(taRpInt));
+    rp.channel = (uint8_t)strtoul(lv_textarea_get_text(taRpChan), nullptr, 16);
+    rp.key.size = b64decode(lv_textarea_get_text(taRpKey), rp.key.bytes, sizeof(rp.key.bytes));
+  }
+  postCmd(CMD_ROUTEPOISON, hackmesh_RoutePoison_fields, rp);
+}
+static void rpStopCb(lv_event_t *) {
+  cmdRoutePoison(true);
+  if (rpStatus) { lv_label_set_text(rpStatus, LV_SYMBOL_STOP " idle"); lv_obj_set_style_text_color(rpStatus, lv_color_hex(0x888888), 0); }
+}
+static void rpStartConfirmed(lv_event_t *) {
+  cmdRoutePoison(false);
+  if (rpStatus) { lv_label_set_text(rpStatus, LV_SYMBOL_PLAY " poisoning"); lv_obj_set_style_text_color(rpStatus, lv_color_hex(0xff5555), 0); }
+}
+static void rpStartCb(lv_event_t *) {
+  confirmModal(LV_SYMBOL_WARNING " Poison next-hop tables?\nForged traceroutes steer DMs toward your byte (or a blackhole). Only on a mesh you are authorized to test.",
+               rpStartConfirmed);
+}
+static void openRoutePoison(lv_event_t *) {
+  s_attackFocus = 4;  // "Route Poison" in Attack utils
+  page = newPage("Route Poison");
+  channelsGet(&g_chans);
+  keysGet(&g_keys);
+  rpStatus = lv_label_create(page);
+  lv_label_set_text(rpStatus, routePoisonRunning() ? LV_SYMBOL_PLAY " poisoning" : LV_SYMBOL_STOP " idle");
+  lv_obj_set_style_text_color(rpStatus, lv_color_hex(routePoisonRunning() ? 0xff5555 : 0x888888), 0);
+  hackmesh_Identity me;
+  identityGet(&me);
+  char usDef[12];
+  snprintf(usDef, sizeof(usDef), "%08x", (unsigned)me.id);
+  taRpUs = txtField(page, "steer traffic to id hex (usually us)", usDef);
+  fieldLabel(page, "victim whose table is poisoned (1st = any)");
+  ddRpVictim = lv_dropdown_create(page);
+  { String o = "(any hearer)";
+    int n = nodeDbCount();
+    if (n > 100) n = 100;
+    for (int i = 0; i < n; i++) {
+      char nm[48];
+      uint32_t num;
+      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
+      o += "\n";
+      o += nm;
+    }
+    lv_dropdown_set_options(ddRpVictim, o.c_str()); }
+  fullWidth(ddRpVictim);
+  focusable(ddRpVictim);
+  lv_obj_add_event_cb(ddRpVictim, [](lv_event_t *) {
+    int sel = lv_dropdown_get_selected(ddRpVictim);
+    uint32_t num = 0;
+    s_rpVictim = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
+  }, LV_EVENT_VALUE_CHANGED, NULL);
+  fieldLabel(page, "target to steer traffic for (1st = blackhole)");
+  ddRpTarget = lv_dropdown_create(page);
+  { String o = "(blackhole byte)";
+    int n = nodeDbCount();
+    if (n > 100) n = 100;
+    for (int i = 0; i < n; i++) {
+      char nm[48];
+      uint32_t num;
+      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
+      o += "\n";
+      o += nm;
+    }
+    lv_dropdown_set_options(ddRpTarget, o.c_str()); }
+  fullWidth(ddRpTarget);
+  focusable(ddRpTarget);
+  lv_obj_add_event_cb(ddRpTarget, [](lv_event_t *) {
+    int sel = lv_dropdown_get_selected(ddRpTarget);
+    uint32_t num = 0;
+    s_rpTarget = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
+  }, LV_EVENT_VALUE_CHANGED, NULL);
+  taRpInt = numField(page, "interval ms", "2000");
+  fieldLabel(page, "channel (prefills hash + key)");
+  ddRpChan = lv_dropdown_create(page);
+  { String o = "(custom)";
+    for (int i = 0; i < (int)g_chans.channels_count; i++) { o += "\n"; o += g_chans.channels[i].name[0] ? g_chans.channels[i].name : "(unnamed)"; }
+    lv_dropdown_set_options(ddRpChan, o.c_str()); }
+  fullWidth(ddRpChan);
+  focusable(ddRpChan);
+  lv_obj_add_event_cb(ddRpChan, [](lv_event_t *) {
+    int sel = lv_dropdown_get_selected(ddRpChan);
+    if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
+    const hackmesh_Channel &c = g_chans.channels[sel - 1];
+    char h[8];
+    snprintf(h, sizeof(h), "0x%02X", (unsigned)c.hash);
+    lv_textarea_set_text(taRpChan, h);
+    char b64[48] = "";
+    for (int i = 0; i < (int)g_keys.keys_count; i++)
+      if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
+    lv_textarea_set_text(taRpKey, b64);
+  }, LV_EVENT_VALUE_CHANGED, NULL);
+  taRpChan = txtField(page, "channel hash (hex)", "0x08");
+  taRpKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  addBtn(page, LV_SYMBOL_PLAY " Start poison", rpStartCb);
+  addBtn(page, LV_SYMBOL_STOP " Stop", rpStopCb);
+  addBack(page, attackBackCb);
+  lv_group_focus_obj(taRpUs);
 }
 
 // ---- Crash (trkill): DoS a node with known crash-causing packets ------------
@@ -2370,6 +2590,8 @@ static void openAttack(lv_event_t *) {
   listItem(page, LV_SYMBOL_WARNING, "Node Blast", openBlast);
   listItem(page, LV_SYMBOL_EYE_OPEN, "Impersonate", openImpersonate);
   listItem(page, LV_SYMBOL_WARNING, "Crash", openTrkill);
+  listItem(page, LV_SYMBOL_ENVELOPE, "Ghost ACK", openGhostAck);
+  listItem(page, LV_SYMBOL_SHUFFLE, "Route Poison", openRoutePoison);
   listBack(page, onBack);
   focusIdx(s_attackFocus);
 }

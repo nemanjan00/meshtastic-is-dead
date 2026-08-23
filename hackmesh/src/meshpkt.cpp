@@ -35,6 +35,7 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o) {
     }
     d.want_response = o.wantResponse;
     d.dest = o.dest;
+    d.request_id = o.requestId;
     d.bitfield = o.bitfield;
     pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
     if (!pb_encode(&dos, hackmesh_MeshData_fields, &d)) return 0;

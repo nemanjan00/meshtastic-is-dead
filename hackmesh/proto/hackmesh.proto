@@ -115,6 +115,7 @@ message MeshData {
   // Traceroute requests carry these (tags match upstream meshtastic.Data, so a
   // crafted probe is byte-identical to a real one):
   fixed32 dest = 4;      // target node (0 = absent)
+  fixed32 request_id = 6;  // acks/replies: the packet id being answered (0 = absent)
   uint32 bitfield = 9;   // 0 = absent
 }
 
@@ -173,6 +174,37 @@ message Covert {
   uint32 to = 3;       // borrowed identity Y (the "recipient" the mesh floods)
   bytes key = 4;       // A–B shared covert key (16/32 bytes; NOT the mesh's PSK)
   string text = 5;     // message (action=1)
+}
+
+// RoutePoison — forged traceroute responses that rewrite next_hop tables
+// (docs/routing-forgery.md). On fw with next-hop routing (2.6+),
+// TraceRouteModule::updateNextHops sets node->next_hop for every node AFTER
+// the hearer in route[] — attacker-controlled content, no validation of the
+// next hop. Broadcast a response with route[] = [victim, US, targets...]:
+// the victim now routes DMs for those targets via US (interception position)
+// or via a dead byte (blackhole).
+message RoutePoison {
+  bool stop = 1;        // true = stop
+  uint32 us = 2;        // the node id DMs should be steered TO (0x00..ff byte used)
+  uint32 victim = 3;    // poison this node's table (0 = every hearer in route[])
+  uint32 target = 4;    // steer traffic FOR this node (0 = broadcast byte blackhole)
+  uint32 count = 5;     // packets to send (0 = continuous)
+  uint32 interval_ms = 6;  // gap (0 => 2000 ms)
+  uint32 channel = 7;   // channel hash (0 => 0x08)
+  bytes key = 8;        // channel PSK (empty/1/16/32)
+}
+
+// GhostAck — forge delivery confirmations (docs/routing-forgery.md). Watches
+// for DMs with want_ack and instantly answers with a forged ACK (or NAK)
+// from the "recipient": the sender stops retransmitting and shows delivered ✓
+// — whether or not the real recipient ever heard anything. Suppresses a
+// conversation invisibly, or flips delivery states at will.
+message GhostAck {
+  bool stop = 1;       // true = stop the ghost
+  uint32 mode = 2;     // 0 = ACK (false delivered ✓), 1 = NAK (false failure)
+  uint32 victim = 3;   // only ghost DMs addressed TO this node (0 = all)
+  uint32 channel = 4;  // channel hash for the forged acks (0 => 0x08)
+  bytes key = 5;       // channel PSK for the forged acks (empty/1/16/32)
 }
 
 // node-blast command — the REST body (protobuf, not JSON). Cycles through a

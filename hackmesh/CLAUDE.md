@@ -139,7 +139,7 @@ Gotchas to remember (Heltec Paper ≠ T-Pager):
 Per-feature docs live in `docs/` (design rationale + implementation pointers):
 bingo.md, packets.md, relay.md, direction-finding.md, traceroute-crash.md,
 node-blast.md, impersonate.md, chat.md, covert.md, sd-capture.md, fuzzing.md,
-rf-fuzzing.md, channel-hash.md. Write one when a
+rf-fuzzing.md, channel-hash.md, routing-forgery.md. Write one when a
 feature's *why* isn't obvious from the code.
 
 - **Typed event bus** (`frame.h`): items have a `kind` — RF / LOG / CONFIG /
@@ -297,7 +297,8 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
   sets, virtualized sidebar, WS reconnect backoff 1 s→10 s, 1-byte PSK
   bruteforce is a button (on demand only).
 - ~~On-screen UI mirrors the web UI~~ DONE: root menu = Utils (DF, BINGO,
-  Relay, Chat, Covert) / Attack utils (Node Blast, Impersonate, Crash) /
+  Relay, Chat, Covert) / Attack utils (Node Blast, Impersonate, Crash, Ghost ACK,
+  Route Poison) /
   Packets (real history: 24-frame ring, dupe-marked, upstream-schema decode,
   TX replay + id-shuffle re-encrypt + 1-byte bruteforce) / Log (logs-only) /
   Meshtastic settings (Radio, Channels, Keys, Node DB w/ per-node actions incl.

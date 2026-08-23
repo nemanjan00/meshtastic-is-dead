@@ -16,6 +16,8 @@ hackmesh.Identity.short_name max_size:8
 hackmesh.Chat.key max_size:32
 hackmesh.Chat.text max_size:200
 hackmesh.Covert.key max_size:32
+hackmesh.GhostAck.key max_size:32
+hackmesh.RoutePoison.key max_size:32
 hackmesh.Covert.text max_size:200
 hackmesh.Log.text max_size:160
 hackmesh.Key.name max_size:16

@@ -38,6 +38,7 @@ struct MeshSendOpts {
   size_t payloadLen = 0;
   bool wantResponse = false;        // Data.want_response (provoke replies)
   uint32_t dest = 0;                // Data.dest — traceroute target (0 = absent)
+  uint32_t requestId = 0;           // Data.request_id — packet id being acked/replied (0 = absent)
   uint8_t bitfield = 0;             // Data.bitfield (0 = absent)
   uint8_t hop = 0xFF;               // hop_limit+hop_start; 0xFF => config.hop, else
                                     // literal (0/0 = direct-only, nobody relays)
