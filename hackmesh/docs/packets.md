@@ -31,7 +31,11 @@ The detail view works on a **snapshot** — the ring is live and can be
 overwritten mid-inspection (that race produced "no matching key" ghosts early
 on). Actions act on the snapshot:
 
-- **TX** — replay the frame verbatim (control queue → radio).
+- **TX** — replay the frame verbatim (control queue → radio). As an attack
+  primitive this is replay-after-expiry: PacketHistory is RAM-only and
+  finite, so a rebooted or busy victim accepts the same packet again —
+  signatures (2.8 XEdDSA) don't help, they prove authenticity not freshness.
+  See `docs/impersonate.md` for the replay class.
 - **🎲 id** — randomize the packet id and **re-encrypt** under the matched key
   (id feeds the AES-CTR nonce; a bare id edit would corrupt the payload).
 - **🔓 1B** — sweep all 255 one-byte PSKs (the Meshtastic key-index scheme).

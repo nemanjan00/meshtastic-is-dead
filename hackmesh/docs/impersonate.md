@@ -65,6 +65,36 @@ from X → relays carry them, victim decrypts. You chat **as X**, through
   *encrypt* PKI DMs — hackmesh currently only does channel AES-CTR
   (`meshcrypto`). Until then the PKI-chat half is documented, not weaponized.
 
+## Replay: authenticity is not freshness (works on 2.8 signed packets too)
+
+Packet signing (XEdDSA, 2.8-era) proves a packet came from the key holder —
+but a **replayed** packet IS a genuine signed packet. Nothing in the scheme
+binds freshness: packets carry no enforceable timestamp (`rx_time` is set by
+the *receiver*; `Data.time` is informational), so an old captured packet
+verifies forever.
+
+The only replay defense is dedup, and it is deliberately weak:
+
+- `PacketHistory` is a **fixed-size RAM array** keyed by `(sender, id)` —
+  gone on reboot, evicted under traffic. Reboot the victim (a crash vector
+  works) or just wait out the eviction window, and any captured packet is
+  fresh again — to every relay too, so it re-floods the whole mesh.
+- After an **identity wipe**, the victim renumbers: its new id has no
+  dedup state at all, and the old id's packets can be replayed by the
+  attacker who claimed it.
+- Even the *key material* replays: a captured NodeInfo carries the real
+  node's public key, so replaying the NodeInfo restores the "correct"
+  first-seen key association before replaying its signed content.
+
+What hackmesh already has (Packets page): **TX** replays any captured frame
+verbatim — replay after dedup expiry. **🎲 id** shuffles the packet id and
+re-encrypts under the matched channel key, which makes a replay *instantly*
+fresh (new `(sender,id)` pair) — no eviction wait needed. That works for
+channel-PSK packets; on genuinely *signed* packets an id shuffle would
+invalidate the signature unless the scheme excludes the id from the signed
+blob (verify when 2.8 signing lands — verbatim replay is the safe mode
+there).
+
 ## Identity wipe: forced renumber (fw ≤ 2.7.4)
 
 The `identity wipe` mode (switch on the page / checkbox on the tab) sends a
