@@ -40,6 +40,7 @@
 #include "node_blast/node_blast.h"
 #include "impersonate/impersonate.h"
 #include "chat/chat.h"
+#include "covert/covert.h"
 #include "trkill/trkill.h"
 #include "uitask.h"
 
@@ -56,6 +57,7 @@ static Api api(server);
 static NodeBlast nodeBlast;
 static Impersonate impersonate;
 static Chat chat;
+static Covert covert;
 static TraceCrash traceCrash;
 
 // --- WebSocket: forward each bus event as a typed Envelope -------------------
@@ -400,6 +402,9 @@ static void drainCommands() {
       case CMD_CHAT:
         chat.applyCmd(c.data, c.len);
         break;
+      case CMD_COVERT:
+        covert.applyCmd(c.data, c.len);
+        break;
       case CMD_TRACECRASH:
         traceCrash.applyCmd(c.data, c.len);
         break;
@@ -706,6 +711,7 @@ void setup() {
   tools.add(&nodeBlast);
   tools.add(&impersonate);
   tools.add(&chat);
+  tools.add(&covert);
   tools.add(&traceCrash);
   tools.beginAll(bus, api);
   logf("%u tool(s) registered", (unsigned)tools.all().size());

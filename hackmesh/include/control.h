@@ -22,7 +22,8 @@ enum CmdType : uint8_t {
   CMD_REBOOT, CMD_SHUTDOWN, CMD_SET_WIFI, CMD_SET_TIME, CMD_SD_FORMAT, CMD_IMPERSONATE,
   CMD_NODEDB_CLEAR, CMD_SET_IDENTITY, CMD_CHAT, CMD_NVS_BACKUP, CMD_NVS_RESTORE,
   CMD_WIFI_ENABLE,  // body: 1 byte, 0 = radio off, 1 = re-apply WiFi config
-  CMD_TRACECRASH    // body: hackmesh_TraceCrash — the traceroute crash attack
+  CMD_TRACECRASH,   // body: hackmesh_TraceCrash — the traceroute crash attack
+  CMD_COVERT        // body: hackmesh_Covert — covert chat over foreign infra
 };
 
 struct Command {

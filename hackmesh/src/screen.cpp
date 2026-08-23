@@ -36,6 +36,7 @@
 #include "node_blast/node_blast.h"
 #include "trkill/trkill.h"
 #include "chat/chat.h"
+#include "covert/covert.h"
 
 // Merged font (src/hm_font.c): Montserrat ASCII + LVGL FontAwesome symbols +
 // Noto Emoji (main blocks). Set as the theme font so every widget - and decoded
@@ -82,6 +83,7 @@ static lv_obj_t *trkillStatus = nullptr;  // live TR-crash running/idle label
 static lv_obj_t *trkillStartBtn = nullptr, *trkillStopBtn = nullptr;
 static lv_obj_t *swTkTraceroute = nullptr, *swTkRouting = nullptr, *swTkUnion = nullptr, *swTkTel = nullptr, *swTkPool = nullptr;  // crash vectors
 static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
+static lv_obj_t *covertLog = nullptr;    // covert page message container (same poll)
 static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
 static uint32_t s_chatSeqToasted = 0;    // last seq toasted (off-page notifications)
 static uint32_t s_msgBeepUntil = 0;      // message-beep stop deadline
@@ -562,6 +564,7 @@ static void killPage() {
   dfRssiLbl = dfBar = dfChart = nullptr;
   dfSeries = nullptr;
   chatLog = nullptr;  // chat page torn down -> stop the screenService log poll
+  covertLog = nullptr;  // covert page torn down -> same
   s_volLbl = s_brightLbl = nullptr;
   lv_group_remove_all_objs(group);
   if (page) { lv_obj_del_async(page); page = nullptr; }
@@ -1828,6 +1831,114 @@ static void openChat(lv_event_t *) {
   postChatAction(0, nullptr);    // (re)start listening on the session channel
   lv_group_focus_obj(taChatText);
 }
+// ---- Covert chat — talk OVER a foreign mesh via borrowed identities --------
+// (tools/covert, docs/impersonate.md "covert channel"). Options picks the two
+// borrowed nodes (X = we send as, Y = "recipient" the mesh floods to) and the
+// A-B shared key; the page itself is the same conversation shape as Chat.
+static uint32_t s_covX = 0, s_covY = 0;  // borrowed identities
+static char s_covKeyB64[48] = "";
+static uint32_t s_covSeqSeen = 0;
+static lv_obj_t *ddCovX = nullptr, *ddCovY = nullptr, *taCovKey = nullptr, *taCovText = nullptr;
+
+static void postCovertAction(uint32_t action, const char *text) {
+  hackmesh_Covert cv = hackmesh_Covert_init_zero;
+  cv.action = action;
+  cv.from = s_covX;
+  cv.to = s_covY;
+  cv.key.size = b64decode(s_covKeyB64, cv.key.bytes, sizeof(cv.key.bytes));
+  if (text) strlcpy(cv.text, text, sizeof(cv.text));
+  postCmd(CMD_COVERT, hackmesh_Covert_fields, cv);
+}
+static void covNodeOptions(String &o) {
+  int n = nodeDbCount();
+  if (n > 100) n = 100;
+  for (int i = 0; i < n; i++) {
+    char nm[48];
+    uint32_t num;
+    nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
+    if (i) o += "\n";
+    o += nm;
+  }
+  if (!n) o = "(no nodes heard yet)";
+}
+static void openCovert(lv_event_t *);
+static void covertApplyCb(lv_event_t *) {
+  uint32_t num = 0;
+  if (nodeDbAt(lv_dropdown_get_selected(ddCovX), &num, nullptr, 0, nullptr)) s_covX = num;
+  if (nodeDbAt(lv_dropdown_get_selected(ddCovY), &num, nullptr, 0, nullptr)) s_covY = num;
+  strlcpy(s_covKeyB64, lv_textarea_get_text(taCovKey), sizeof(s_covKeyB64));
+  if (!s_covX || !s_covY || s_covX == s_covY || !s_covKeyB64[0]) return;  // need a real pair + key
+  postCovertAction(0, nullptr);  // LISTEN
+  openCovert(nullptr);
+}
+static void openCovertOptions(lv_event_t *) {
+  page = newPage("Covert options");
+  fieldLabel(page, "send as (borrowed node, known to their mesh)");
+  ddCovX = lv_dropdown_create(page);
+  { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovX, o.c_str()); }
+  fullWidth(ddCovX);
+  focusable(ddCovX);
+  fieldLabel(page, "to (borrowed node they flood DMs to)");
+  ddCovY = lv_dropdown_create(page);
+  { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovY, o.c_str()); }
+  fullWidth(ddCovY);
+  focusable(ddCovY);
+  if (nodeDbCount() > 1) lv_dropdown_set_selected(ddCovY, 1);  // default: two different nodes
+  taCovKey = txtField(page, "shared key base64 (A<->B, NOT their PSK)", s_covKeyB64);
+  fieldLabel(page, "relays flood channel-0 DMs with a known endpoint;");
+  fieldLabel(page, "the real nodes drop them as key-mismatch noise.");
+  addBtn(page, LV_SYMBOL_OK " Apply & Listen", covertApplyCb);
+  addBack(page, openCovert);
+  lv_group_focus_obj(ddCovX);
+}
+static void covertSendCb(lv_event_t *) {
+  const char *t = lv_textarea_get_text(taCovText);
+  if (!t[0]) return;
+  postCovertAction(1, t);
+  lv_textarea_set_text(taCovText, "");
+}
+static void openCovert(lv_event_t *) {
+  s_utilsFocus = 4;  // "Covert" in Utils
+  page = newPage("Covert");
+  lv_obj_set_style_pad_all(page, 4, 0);
+  lv_obj_set_style_pad_row(page, 3, 0);
+
+  lv_obj_t *top = hBar(page);
+  lv_obj_t *opt = addBtn(top, LV_SYMBOL_SETTINGS, openCovertOptions);
+  lv_obj_set_width(opt, LV_SIZE_CONTENT);
+  lv_obj_t *bk = addBtn(top, LV_SYMBOL_LEFT " Back", utilsBackCb);
+  lv_obj_set_width(bk, LV_SIZE_CONTENT);
+  s_backCb = utilsBackCb;
+  lv_obj_t *chl = lv_label_create(top);
+  char cn[36];
+  snprintf(cn, sizeof(cn), "!%08x>!%08x", (unsigned)s_covX, (unsigned)s_covY);
+  lv_label_set_text(chl, s_covX && s_covY ? cn : "(set up identities + key)");
+  lv_obj_set_flex_grow(chl, 1);
+  lv_obj_set_style_text_color(chl, lv_color_hex(0xbd93f9), 0);
+  lv_obj_set_style_text_align(chl, LV_TEXT_ALIGN_RIGHT, 0);
+
+  covertLog = lv_obj_create(page);
+  lv_obj_set_width(covertLog, lv_pct(100));
+  lv_obj_set_flex_grow(covertLog, 1);
+  lv_obj_set_flex_flow(covertLog, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_bg_opa(covertLog, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(covertLog, 0, 0);
+  lv_obj_set_style_pad_all(covertLog, 2, 0);
+  lv_obj_set_scroll_dir(covertLog, LV_DIR_VER);
+  focusable(covertLog);
+
+  lv_obj_t *bottom = hBar(page);
+  taCovText = lv_textarea_create(bottom);
+  lv_textarea_set_one_line(taCovText, true);
+  lv_textarea_set_placeholder_text(taCovText, "message");
+  lv_obj_set_width(taCovText, lv_pct(72));
+  focusable(taCovText);
+  lv_obj_t *send = addBtn(bottom, "Send", covertSendCb);
+  lv_obj_set_width(send, lv_pct(24));
+
+  s_covSeqSeen = 0;  // fresh render on entry
+  lv_group_focus_obj(taCovText);
+}
 // ---- Keys editor (named PSKs; decryption tries every key) -------------------
 static void keySaveCb(lv_event_t *) {
   int idx = g_editIdx;
@@ -2249,6 +2360,7 @@ static void openUtils(lv_event_t *) {
   listItem(page, LV_SYMBOL_BELL, "BINGO", openBingo);
   listItem(page, LV_SYMBOL_REFRESH, "Relay", openRelay);
   listItem(page, LV_SYMBOL_ENVELOPE, "Chat", openChat);
+  listItem(page, LV_SYMBOL_EYE_OPEN, "Covert", openCovert);
   listBack(page, onBack);
   focusIdx(s_utilsFocus);
 }
@@ -3625,6 +3737,25 @@ void screenService() {
         last = lv_obj_get_child(chatLog, lv_obj_get_child_cnt(chatLog) - 1);
       }
       if (last) lv_obj_scroll_to_view(last, LV_ANIM_OFF);  // auto-scroll to newest
+    }
+  }
+  // Covert log: same rebuild-on-change poll as the chat log above.
+  if (covertLog && covertSeq() != s_covSeqSeen) {
+    lv_obj_t *foc = lv_group_get_focused(group);
+    if (!foc || lv_obj_get_parent(foc) != covertLog) {
+      s_covSeqSeen = covertSeq();
+      lv_obj_clean(covertLog);
+      int n = covertCount();
+      char txt[200];
+      lv_obj_t *last = nullptr;
+      for (int i = 0; i < n; i++) {
+        uint32_t from = 0;
+        bool mine = false;
+        if (!covertMsg(i, &from, &mine, txt, sizeof(txt))) continue;
+        addChatBubble(covertLog, from, mine, txt);
+        last = lv_obj_get_child(covertLog, lv_obj_get_child_cnt(covertLog) - 1);
+      }
+      if (last) lv_obj_scroll_to_view(last, LV_ANIM_OFF);
     }
   }
   // Chat toast: a NEW incoming message while NOT on the chat page -> notify.
