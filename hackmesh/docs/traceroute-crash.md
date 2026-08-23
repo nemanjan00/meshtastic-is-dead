@@ -45,6 +45,25 @@ release zips:
   stdio/lock deadlock during float formatting on the single-core C6, not a
   hop-logic loop.
 
+## Vulnerability matrix (versions + hardware)
+
+**Versions:** the `%f` route logging (`printRoute` "%.2fdB") landed in
+`33ced7e87` ("Add two-way traceroute result with SNR per hop", 2024-08-18),
+first released in **v2.5.0**. So: **v2.5.0 .. present (v2.7.26 confirmed
+crashing)**. Anything pre-2.5.0 lacks the float-format wedge path.
+Gating: the float logging is behind `DEBUG_PORT && !DEBUG_MUTE` — both
+defaults on ESP32 builds.
+
+**Hardware:**
+
+- **ESP32-C6 — CONFIRMED** (M5Stack Unit C6L, official v2.7.26). Single core:
+  a stuck critical section starves the interrupt watchdog (`TG0_WDT_HPSYS`).
+- **ESP32-C3 / C2 — likely**: same single-core RISC-V + TG0_WDT shape.
+- **ESP32 / S2 / S3 (dual-core) — uncertain**: TG0_WDT exists, but a
+  single-held lock usually just blocks a task on the other core rather than
+  starving interrupts. (Earlier bench notes said "notably ESP32-C6".)
+- **nRF52 / RP2040 / STM32 — not this crash**: no ESP-IDF/newlib/WDT path.
+
 ## After the crash
 
 Grab the victim's serial dump and symbolize it with
