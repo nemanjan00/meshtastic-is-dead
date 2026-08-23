@@ -178,6 +178,29 @@ Notable finds:
   commit) — not triggerable as a crash. Skipped.
 - `5c5cb094e` (admin dispatcher loopTask stack overflow) — also admin-gated.
 
+## Bug-class taxonomy (2026-08): what's covered vs ruled out
+
+The four vectors map onto four crash *classes*; the rest of the taxonomy was
+swept and is empty for unauthorized single-packet RF crashes:
+
+| class | status |
+|---|---|
+| deadlock / WDT wedge (stdio lock, `%f` printf) | **vectors 1 + 4** (single-core ESP32) |
+| assertion failure (packet-driven `assert`) | **vector 2** (fw < 2.6.2) |
+| memory corruption via type confusion | **vector 3** (decoded/encrypted union, fw < 2.6.2) |
+| stack overflow via unsafe formatting | **vector 4** (dtostrf char[33], nRF52/RP2040/STM32) |
+| SIGFPE / div-by-zero | empty for RF: only admin-gated (LoRaConfig `bandwidth=0`) or sensor-local (wind averaging, `726d53917`) |
+| attacker-driven loop bounds → task WDT | empty: packet loops are bounded by payload.size (≤ 237 B) |
+| recursion → stack exhaustion | admin-gated only (`Channels::getKey`) |
+| NULL derefs | config-gated (SerialModule NMEA mode) or phone/API-side |
+| races (AirTime etc., `f5314148c`) | real but not deterministically craftable; needs threaded stress, not packets |
+| heap/queue/nodedb exhaustion | flood-class soft DoS, not a crafted-packet crash |
+| app-side decode crashes | CVE-2026-42566 class — kills the *phone*, not the radio |
+
+So: four classes weaponized, six ruled out with evidence, two out of scope
+(floods, app-side). New classes will most likely come from upstream's own
+adversarial-fuzzing commits — watch for more "harden crafted-packet" PRs.
+
 ## After the crash
 
 Grab the victim's serial dump and symbolize it with
