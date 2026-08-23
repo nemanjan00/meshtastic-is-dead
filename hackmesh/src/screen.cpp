@@ -3471,11 +3471,13 @@ void screenService() {
       // Gap follows the inverse-SQUARE law: P (linear) falls with d^2, so
       // 1/sqrt(P) tracks actual distance. dBm is base-10: P = 10^(dBm/10) mW,
       // hence gap_ms ~ 10^(-dBm/20). Rate is logarithmic in power (square wave
-      // of distance): -30 dBm ~60ms gap -> -60 dBm ~1s -> clamps at 1.5s.
+      // of distance). The STRONG end must stay audible: -30 dBm ~32ms gap vs
+      // 0 dBm ~1ms -> nearly solid tone (floor 5ms, short 40ms blips keep the
+      // close range resolvable). Weak end clamps at 1.5s.
       int off = (int)powf(10.0f, -r / 20.0f);
-      if (off < 60) off = 60;
+      if (off < 5) off = 5;
       if (off > 1500) off = 1500;
-      audioPulseSquare(784, 55, (uint16_t)off);  // 784 Hz (G5) square-wave blips
+      audioPulseSquare(784, 40, (uint16_t)off);  // 784 Hz (G5) square-wave blips
       if (dfChart && dfSeries) {  // append the reading to the live trace
         lv_chart_set_next_value(dfChart, dfSeries, r);
         lv_chart_refresh(dfChart);
