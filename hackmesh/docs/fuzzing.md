@@ -38,13 +38,32 @@ Add new attacks there when a tool gains one.
 
 ## Results so far
 
-- **HEAD (2.8.0-pre)**: all five survive — incl. the routing want_response
-  case (27 ms deep in the reply path, consistent with the NULL-tolerant
-  `sendResponse` mitigation).
-- The C6 traceroute wedge is hardware-specific (watchdog on the reply path);
-  no native crash is expected — that's a hardware PoC, not a fuzzer case.
+| version | attack corpus | note |
+|---|---|---|
+| v2.7.15 | survives | + 32 B ASan leak on the want_response reply path |
+| v2.7.16 | survives | same 32 B leak |
+| v2.7.17 | survives | clean executions |
+| HEAD (2.8.0-pre) | survives | routing case reaches deep into the reply path and lives |
+
+- The routing `want_response` assert (GHSA-4q84) does NOT fire on any of
+  these — the NULL-tolerant `sendResponse` predates 2.7.15. The vulnerable
+  window (if any) is older; the advisory's repro used a build without the
+  tolerance.
+- **Field sweep (11,440 cases, full proto coverage: every wire-relevant
+  payload message x all-fields/empty/minus-one/only-one x Data routing
+  fields x to/from): ZERO crashes on HEAD.** Structure alone doesn't crash
+  current code; findings live in hardware-specific paths (the C6 traceroute
+  wedge) or pre-2.7.15 history.
+- The 32-byte leak (2.7.15/2.7.16) is a real ASan finding from the attack
+  input — a leak on the reply path even where the crash can't fire.
 
 ## Notes / gotchas baked into the script
+
+- **portduino package bug found by the harness setup**: WiFiServer.cpp wraps
+  the C++ `logging.h` in `extern "C"`, giving `arduino::log` C linkage —
+  collides with libm's `log` under clang (the OSS-Fuzz Dockerfile works
+  around it by sed-ing the SYSTEM mathcalls.h). We patch the package cache
+  (idempotently in the script), never any repo.
 
 - Upstream's `router_fuzzer.cpp` is **stale vs ≥2.8 HEAD** (touches
   `NodeInfoLite.position`, removed in 94bb21ecc) — the script drops those two

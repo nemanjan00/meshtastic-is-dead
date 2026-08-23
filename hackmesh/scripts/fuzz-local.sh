@@ -48,8 +48,25 @@ if [ ! -f "$P/lib/libulfius.a" ]; then
   ar rcs $P/lib/libi2c.a /tmp/smbus.o && ranlib $P/lib/libi2c.a
   mkdir -p $P/include/i2c && cp i2c-tools/include/i2c/smbus.h $P/include/i2c/
 fi
+# portduino package bug (fixed in the package CACHE, not any repo):
+# WiFiServer.cpp wraps the C++ logging.h in extern "C" -> arduino::log gets C
+# linkage -> collides with math.h's ::log under clang. Lift it out, idempotent.
+python3 - <<'PYPATCH'
+import re, glob, os
+for f in glob.glob(os.path.expanduser("~/.platformio/packages/framework-portduino/libraries/WiFi/src/*.cpp")):
+    s = open(f).read()
+    m = re.search(r'extern "C" \{\n#include "logging\.h"\n', s)
+    if not m:
+        continue
+    s = s.replace(m.group(0), 'extern "C" {\n')
+    s = s.replace('#include "utility/wifi_spi.h"\n}\n',
+                  '#include "utility/wifi_spi.h"\n}\n#include "logging.h"\n', 1)
+    open(f, 'w').write(s)
+    print("patched", f)
+PYPATCH
 
 # --- 2) worktree -------------------------------------------------------------
+git -C "$FW" worktree prune 2>/dev/null  # clear registrations of deleted dirs
 [ -d "$WT" ] || git -C "$FW" worktree add --detach "$WT" "$REF"
 cp "$FW/.clusterfuzzlite/router_fuzzer.cpp" "$WT/src/fuzzer.cpp"
 cd "$WT"
@@ -64,6 +81,37 @@ old = '''    meshtastic_NodeInfoLite *info = nodeDB->getMeshNode(nodeDB->getNode
 if old in s:
     open(p, 'w').write(s.replace(old, ''))
 PY
+
+# --- 2b) wire our glue into the worktree's platformio.ini. HEAD reads the
+# PLATFORMIO_EXTRA_SCRIPTS env var; older trees (2.7.x) don't, so add the
+# scripts to the ini directly (worktree-local; the submodule stays pristine).
+if ! grep -q "fuzz-pre.py" platformio.ini; then
+python3 - <<'PYINI'
+p = 'platformio.ini'
+s = open(p).read()
+if 'extra_scripts = bin/platformio-custom.py' in s:  # 2.7.x single-line form
+    s = s.replace('extra_scripts = bin/platformio-custom.py',
+                  'extra_scripts =\n    pre:/tmp/fuzz-pre.py\n    bin/platformio-custom.py\n    post:/tmp/fuzz-post.py')
+    # The 2.7.x platform fork discards extra-script env edits, so flags must go
+    # DIRECTLY into the native env's build_flags (worktree-local file).
+    v = 'variants/native/portduino/platformio.ini'
+    t = open(v).read()
+    extra = ('build_flags = ${native_base.build_flags}\n'
+             '  -I /tmp/fuzzprefix/include -D HAS_SCREEN=0 -D MESHTASTIC_EXCLUDE_SCREEN=1\n'
+             '  -Wno-narrowing -Wno-c++11-narrowing -fsanitize=fuzzer,address -include math.h\n'
+             '  -L /tmp/fuzzprefix/lib\n'
+             '  -L /tmp/fuzzprefix/lib\n'
+             '  -lulfius -lyder -lorcania -lmicrohttpd -lgpiod -li2c -lyaml-cpp\n')
+    t = t.replace('build_flags = ${native_base.build_flags}', extra, 1)
+    open(v, 'w').write(t)
+else:  # HEAD multi-line form: prepend pre:, replace the nrf post line's position
+    s = s.replace('extra_scripts =\n	pre:bin/platformio-pre.py',
+                  'extra_scripts =\n	pre:/tmp/fuzz-pre.py\n	pre:bin/platformio-pre.py')
+    s = s.replace('	post:extra_scripts/nrf54l15_linker.py',
+                  '	post:/tmp/fuzz-post.py\n	post:extra_scripts/nrf54l15_linker.py')
+open(p, 'w').write(s)
+PYINI
+fi
 
 # --- 3) glue scripts (our own; the container scripts assume its toolchain) ---
 cat > /tmp/fuzz-pre.py <<PYEOF
@@ -129,7 +177,7 @@ printf '#!/bin/sh\nexec clang++ "$@"\n' > /tmp/fuzzbin/g++
 chmod +x /tmp/fuzzbin/gcc /tmp/fuzzbin/g++
 export PKG_CONFIG_PATH=$P/lib/pkgconfig:$P/lib64/pkgconfig PATH=/tmp/fuzzbin:$PATH
 export CC=clang CXX=clang++
-export CFLAGS="-g -I$P/include -DHAS_SCREEN=0 -DMESHTASTIC_EXCLUDE_SCREEN=1 -Wno-narrowing -Wno-c++11-narrowing -fsanitize=fuzzer-no-link,address"
+export CFLAGS="-g -I$P/include -DHAS_SCREEN=0 -DMESHTASTIC_EXCLUDE_SCREEN=1 -Wno-narrowing -Wno-c++11-narrowing -fsanitize=fuzzer-no-link,address -include math.h"
 export CXXFLAGS="$CFLAGS"
 export SANITIZER_FLAGS="-fsanitize=address" LIB_FUZZING_ENGINE="-fsanitize=fuzzer"
 export STATIC_LIBS="$(pkg-config --libs --static libulfius openssl libgpiod yaml-cpp jsoncpp bluez --silence-errors)"
@@ -142,4 +190,6 @@ python -m platformio run -e native 2>&1 | tail -3
 
 # --- run ---------------------------------------------------------------------
 export LD_LIBRARY_PATH=$P/lib:$P/lib64
-"$WORK/build/native/meshtasticd" /tmp/corpus/* 2>&1 | tail -15
+BIN="$WORK/build/native/meshtasticd"
+[ -f "$BIN" ] || BIN="$WORK/build/native/program"  # 2.7.x names it "program"
+"$BIN" /tmp/corpus/* 2>&1 | tail -15
