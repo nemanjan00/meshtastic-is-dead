@@ -46,13 +46,16 @@ class Covert : public Tool {
 
   void onFrame(const Frame &f);           // RX decode (bus/publish ctx)
   void sendText(const char *text);
+  void sendStego(const char *text);
   void push(uint32_t from, bool mine, const char *text);
   bool dupe(uint32_t from, uint32_t id);  // recency cache check + record
 
   PacketBus *bus_ = nullptr;
   bool listening_ = false;
+  bool stego_ = false;      // false = PKI-DM shape; true = stego telemetry broadcast
+  uint8_t chan_ = 0x08;     // stego mode: mesh channel hash
   uint32_t x_ = 0, y_ = 0;    // borrowed identities (both directions accepted)
-  uint8_t key_[32] = {0};     // A–B shared covert key (raw)
+  uint8_t key_[32] = {0};     // A–B covert key (DM mode) / mesh channel key (stego)
   size_t keyLen_ = 0;
 
   static const int SEEN = 16;

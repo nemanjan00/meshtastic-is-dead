@@ -2057,8 +2057,11 @@ static void openChat(lv_event_t *) {
 // A-B shared key; the page itself is the same conversation shape as Chat.
 static uint32_t s_covX = 0, s_covY = 0;  // borrowed identities
 static char s_covKeyB64[48] = "";
+static bool s_covStego = false;          // false = PKI-DM shape; true = stego telemetry
+static char s_covChan[8] = "0x08";       // stego mode: mesh channel hash
 static uint32_t s_covSeqSeen = 0;
 static lv_obj_t *ddCovX = nullptr, *ddCovY = nullptr, *taCovKey = nullptr, *taCovText = nullptr;
+static lv_obj_t *swCovStego = nullptr, *taCovChan = nullptr;
 
 static void postCovertAction(uint32_t action, const char *text) {
   hackmesh_Covert cv = hackmesh_Covert_init_zero;
@@ -2066,6 +2069,8 @@ static void postCovertAction(uint32_t action, const char *text) {
   cv.from = s_covX;
   cv.to = s_covY;
   cv.key.size = b64decode(s_covKeyB64, cv.key.bytes, sizeof(cv.key.bytes));
+  cv.mode = s_covStego ? 1 : 0;
+  cv.channel = (uint8_t)strtoul(s_covChan, nullptr, 16);
   if (text) strlcpy(cv.text, text, sizeof(cv.text));
   postCmd(CMD_COVERT, hackmesh_Covert_fields, cv);
 }
@@ -2083,16 +2088,27 @@ static void covNodeOptions(String &o) {
 }
 static void openCovert(lv_event_t *);
 static void covertApplyCb(lv_event_t *) {
+  s_covStego = lv_obj_has_state(swCovStego, LV_STATE_CHECKED);
   uint32_t num = 0;
   if (nodeDbAt(lv_dropdown_get_selected(ddCovX), &num, nullptr, 0, nullptr)) s_covX = num;
   if (nodeDbAt(lv_dropdown_get_selected(ddCovY), &num, nullptr, 0, nullptr)) s_covY = num;
   strlcpy(s_covKeyB64, lv_textarea_get_text(taCovKey), sizeof(s_covKeyB64));
+  strlcpy(s_covChan, lv_textarea_get_text(taCovChan), sizeof(s_covChan));
+  if (s_covStego) {
+    postCovertAction(0, nullptr);  // stego needs only the mesh channel key
+    openCovert(nullptr);
+    return;
+  }
   if (!s_covX || !s_covY || s_covX == s_covY || !s_covKeyB64[0]) return;  // need a real pair + key
   postCovertAction(0, nullptr);  // LISTEN
   openCovert(nullptr);
 }
 static void openCovertOptions(lv_event_t *) {
   page = newPage("Covert options");
+  swCovStego = switchRow(page, "stego telemetry broadcast (needs mesh key)", s_covStego, nullptr);
+  fieldLabel(page, "stego: text hides in an unknown protobuf field of normal-");
+  fieldLabel(page, "looking telemetry; decoders skip it, relays flood it.");
+  taCovChan = txtField(page, "stego channel hash (hex)", s_covChan);
   fieldLabel(page, "send as (borrowed node, known to their mesh)");
   ddCovX = lv_dropdown_create(page);
   { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovX, o.c_str()); }
@@ -2104,12 +2120,12 @@ static void openCovertOptions(lv_event_t *) {
   fullWidth(ddCovY);
   focusable(ddCovY);
   if (nodeDbCount() > 1) lv_dropdown_set_selected(ddCovY, 1);  // default: two different nodes
-  taCovKey = txtField(page, "shared key base64 (A<->B, NOT their PSK)", s_covKeyB64);
-  fieldLabel(page, "relays flood channel-0 DMs with a known endpoint;");
-  fieldLabel(page, "the real nodes drop them as key-mismatch noise.");
+  taCovKey = txtField(page, "key base64 (A<->B key, or mesh PSK in stego)", s_covKeyB64);
+  fieldLabel(page, "DM mode: relays flood channel-0 DMs with a known");
+  fieldLabel(page, "endpoint; the real nodes drop them as key-mismatch noise.");
   addBtn(page, LV_SYMBOL_OK " Apply & Listen", covertApplyCb);
   addBack(page, openCovert);
-  lv_group_focus_obj(ddCovX);
+  lv_group_focus_obj(swCovStego);
 }
 static void covertSendCb(lv_event_t *) {
   const char *t = lv_textarea_get_text(taCovText);

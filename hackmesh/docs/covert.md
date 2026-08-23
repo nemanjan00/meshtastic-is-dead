@@ -60,11 +60,34 @@ So there are two covert modes, by key situation:
 Both ride borrowed identities; both are invisible to the relayed mesh beyond
 "two known nodes exchanging DMs that fail to decode/use."
 
+## Variant 3: stego telemetry (protobuf forward compatibility)
+
+The subtlest cloak: protobuf decoders **skip unknown fields** — that's the
+forward-compat contract, and both nanopb (nodes) and protobufjs (analyzers)
+honor it silently. So an ordinary broadcast Telemetry with plausible metrics
+plus the message in an **unknown field** (tag 99, wire type 2) is:
+
+- shown on real nodes' screens as perfectly normal environment telemetry,
+- **invisible in every debug tool** (verified: protobufjs `Telemetry.decode`
+  returns the plain metrics, unknown bytes gone without a trace),
+- flooded by every relay like any broadcast — no borrowed identities, no DM
+  shape, no unusual portnum.
+
+The peer scans telemetry frames for the tag + `CV` magic and lifts the text.
+Needs the mesh channel key (the payload rides the mesh channel; the hiding
+is steganographic, not cryptographic — anyone who *knows the trick* can read
+it, but nobody's tooling shows it).
+
+Select mode in Covert options: **off** = PKI-DM (no mesh key needed), **on** =
+stego telemetry (key field = the mesh channel PSK; from = picked node or
+random). In stego mode X/Y are optional — broadcast needs no pair.
+
 ## Implementation pointers
 
 - `tools/covert/covert.{h,cpp}` — session (pair + key), TX via
   `meshSendPacket` (channel 0), RX filter + decrypt + ring; modeled on
-  `tools/chat`.
-- Command: `CMD_COVERT` / `hackmesh_Covert` (proto); endpoint
-  `POST /api/tools/covert`.
+  `tools/chat`. Stego: `sendStego()` appends tag 99 to an ogpb-encoded
+  Telemetry; RX scans for `9A 06 <len> "CV"`.
+- Command: `CMD_COVERT` / `hackmesh_Covert` (proto; `mode`, `channel` fields);
+  endpoint `POST /api/tools/covert`.
 - Page: `src/screen.cpp` (`openCovert` + `openCovertOptions`), Utils menu.

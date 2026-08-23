@@ -1,10 +1,12 @@
 #include "covert.h"
 
 #include <Arduino.h>
+#include <esp_random.h>
 #include <string.h>
 #include <time.h>
 
 #include <pb_decode.h>
+#include <pb_encode.h>
 
 #include "api.h"
 #include "control.h"
@@ -12,6 +14,7 @@
 #include "hackmesh.pb.h"
 #include "hm_log.h"
 #include "meshpkt.h"
+#include "meshtastic/telemetry.pb.h"
 
 namespace hm {
 
@@ -37,21 +40,72 @@ void Covert::applyCmd(const uint8_t *data, size_t len) {
   }
   // Every command carries the session (borrowed pair + shared key) so it is
   // self-contained; applying it (re)tunes our RX decode as a side effect.
+  stego_ = (cmd.mode == 1);
+  chan_ = cmd.channel ? (uint8_t)cmd.channel : 0x08;
   x_ = cmd.from;
   y_ = cmd.to;
   keyLen_ = cmd.key.size > sizeof(key_) ? sizeof(key_) : cmd.key.size;
   memcpy(key_, cmd.key.bytes, keyLen_);
-  if (!x_ || !y_ || !keyLen_) {
-    logf("covert: need borrowed from/to + shared key");
-    return;
+  if (stego_) {
+    listening_ = true;  // needs only the mesh channel key (empty = default)
+  } else {
+    if (!x_ || !y_ || !keyLen_) {
+      logf("covert: need borrowed from/to + shared key");
+      return;
+    }
+    listening_ = true;
   }
-  listening_ = true;
 
   if (cmd.action == 1) {  // SEND text
-    sendText(cmd.text);
+    if (stego_) sendStego(cmd.text);
+    else sendText(cmd.text);
   } else {
-    logf("covert: listening as 0x%08x <-> 0x%08x", x_, y_);
+    logf("covert: listening %s ch=0x%02x from=0x%08x to=0x%08x", stego_ ? "stego" : "dm", chan_, x_, y_);
   }
+}
+
+void Covert::sendStego(const char *text) {
+  if (!bus_ || !text[0]) return;
+  // Ordinary broadcast Telemetry with plausible metrics — plus an UNKNOWN
+  // protobuf field (tag 99, wire type 2) carrying "CV"+text. nanopb and
+  // protobufjs both skip unknown fields silently: real nodes show normal
+  // telemetry on their screens, analyzers show nothing, relays flood it.
+  meshtastic_Telemetry t = meshtastic_Telemetry_init_zero;
+  t.time = 1;
+  t.which_variant = meshtastic_Telemetry_environment_metrics_tag;
+  t.variant.environment_metrics.has_temperature = true;
+  t.variant.environment_metrics.temperature = 21.5f;
+  t.variant.environment_metrics.has_relative_humidity = true;
+  t.variant.environment_metrics.relative_humidity = 40.0f;
+  uint8_t pl[256];
+  pb_ostream_t os = pb_ostream_from_buffer(pl, sizeof(pl));
+  if (!pb_encode(&os, meshtastic_Telemetry_fields, &t)) return;
+  size_t tl = strlen(text);
+  if (tl > 200) tl = 200;
+  uint8_t *w = pl + os.bytes_written;
+  *w++ = 0x9A;  // field 99, wire type 2 (tag = (99<<3)|2 = 794 = 0x9A 0x06)
+  *w++ = 0x06;
+  *w++ = (uint8_t)(tl + 2);
+  *w++ = 'C';
+  *w++ = 'V';
+  memcpy(w, text, tl);
+  w += tl;
+
+  MeshSendOpts o;
+  o.to = 0xFFFFFFFFu;  // broadcast — the most normal traffic on any mesh
+  o.from = x_ ? x_ : (esp_random() | 0x80000000u);
+  o.channel = chan_;
+  o.key = key_;        // the MESH channel key in this mode
+  o.keyLen = keyLen_;
+  o.portnum = 67;      // TELEMETRY_APP
+  o.payload = pl;
+  o.payloadLen = w - pl;
+  o.stampEpoch = true;
+  uint32_t pid = meshSendPacket(bus_, o);
+  if (!pid) return;
+  dupe(o.from, pid);
+  push(o.from, true, text);
+  logf("covert: stego \"%s\" in telemetry (%u B)", text, (unsigned)(w - pl));
 }
 
 void Covert::sendText(const char *text) {
@@ -94,9 +148,33 @@ bool Covert::dupe(uint32_t from, uint32_t id) {
 
 void Covert::onFrame(const Frame &f) {
   if (!listening_ || f.kind != Frame::RF || f.dir != Frame::RX || !f.payload || f.len < 16) return;
-  if (f.payload[13] != 0) return;  // covert traffic rides channel hash 0 (PKI shape)
   MeshHeader h;
   memcpy(&h, f.payload, sizeof(h));
+  if (stego_) {
+    // Stego mode: telemetry on the mesh channel, unknown-field scan.
+    if (h.channel != chan_) return;
+    if (dupe(h.from, h.id)) return;
+    uint8_t dec[256];
+    if (!meshUnpack(f.payload, f.len, &h, dec, key_, keyLen_)) return;
+    meshtastic_Data d;
+    if (!meshDataDecode(dec, f.len - 16, &d)) return;
+    if (d.portnum != 67) return;  // TELEMETRY_APP
+    // Scan for the unknown-field tag (0x9A 0x06) + len + "CV" + text.
+    for (size_t i = 0; i + 4 < d.payload.size; i++) {
+      if (d.payload.bytes[i] != 0x9A || d.payload.bytes[i + 1] != 0x06) continue;
+      size_t fl = d.payload.bytes[i + 2];
+      if (fl < 3 || i + 3 + fl > d.payload.size) continue;
+      if (d.payload.bytes[i + 3] != 'C' || d.payload.bytes[i + 4] != 'V') continue;
+      char buf[200];
+      size_t nn = fl - 2 < sizeof(buf) - 1 ? fl - 2 : sizeof(buf) - 1;
+      memcpy(buf, d.payload.bytes + i + 5, nn);
+      buf[nn] = 0;
+      push(h.from, false, buf);
+      return;
+    }
+    return;
+  }
+  if (f.payload[13] != 0) return;  // covert traffic rides channel hash 0 (PKI shape)
   // Only the borrowed pair, either direction.
   if (!((h.from == x_ && h.to == y_) || (h.from == y_ && h.to == x_))) return;
   if (dupe(h.from, h.id)) return;  // flooded copy (or a relay of our own TX)
