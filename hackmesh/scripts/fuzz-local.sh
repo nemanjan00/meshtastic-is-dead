@@ -80,6 +80,13 @@ old = '''    meshtastic_NodeInfoLite *info = nodeDB->getMeshNode(nodeDB->getNode
 '''
 if old in s:
     open(p, 'w').write(s.replace(old, ''))
+# portduino_config (log level + maxtophone) doesn't exist on older portduino
+# trees; both are optional niceties — drop them so the fuzzer builds everywhere.
+for line in ['    portduino_config.logoutputlevel = level_error;\n',
+             '    portduino_config.maxtophone = 5;\n']:
+    s = open(p).read() if False else s
+    s = s.replace(line, '')
+open(p, 'w').write(s)
 PY
 
 # --- 2b) wire our glue into the worktree's platformio.ini. HEAD reads the
@@ -94,7 +101,10 @@ if 'extra_scripts = bin/platformio-custom.py' in s:  # 2.7.x single-line form
                   'extra_scripts =\n    pre:/tmp/fuzz-pre.py\n    bin/platformio-custom.py\n    post:/tmp/fuzz-post.py')
     # The 2.7.x platform fork discards extra-script env edits, so flags must go
     # DIRECTLY into the native env's build_flags (worktree-local file).
+    import os
     v = 'variants/native/portduino/platformio.ini'
+    if not os.path.exists(v):  # older trees (2.6.x) keep portduino at the root
+        v = 'variants/portduino/platformio.ini'
     t = open(v).read()
     extra = ('build_flags = ${native_base.build_flags}\n'
              '  -I /tmp/fuzzprefix/include -D HAS_SCREEN=0 -D MESHTASTIC_EXCLUDE_SCREEN=1\n'

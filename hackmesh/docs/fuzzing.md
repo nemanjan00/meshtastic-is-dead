@@ -57,6 +57,20 @@ Add new attacks there when a tool gains one.
 - The 32-byte leak (2.7.15/2.7.16) is a real ASan finding from the attack
   input — a leak on the reply path even where the crash can't fire.
 
+## Known-positive reproduction (harness validated end-to-end)
+
+GHSA-4q84's vulnerable code is `assert(0)` in `RoutingModule::allocReply()`
+(fires on any ROUTING_APP packet with want_response); commit `dc100e4d3`
+("Cleanup", 2025-03-16) removed it. Building its parent `1640fb105` and
+running the corpus:
+
+- `attack-routing-wantresp.bin` -> **ABORTS** (`libFuzzer: deadly signal`)
+- the other four inputs -> survive.
+
+So the harness builds from source, feeds packets through the real Router,
+crashes exactly on the vulnerable version, and passes on fixed versions —
+it's a working attack-regression suite, not a "survives everything" toy.
+
 ## Notes / gotchas baked into the script
 
 - **portduino package bug found by the harness setup**: WiFiServer.cpp wraps
