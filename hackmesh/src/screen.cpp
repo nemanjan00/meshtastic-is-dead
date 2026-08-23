@@ -97,6 +97,7 @@ static uint32_t s_bingoShownMs = 0;  // when the overlay appeared (dismiss grace
 static bool bingoDismiss = false;  // set by any UI input while the overlay is up
 static bool s_bingoOn = false;  // off by default
 static bool s_bingoBeacon = false;  // announce our NodeInfo every 10 s, hop 0/0
+static bool s_bingoAny = false;     // no RSSI threshold: every direct frame BINGOs
 // Request a BINGO dismiss, but ignore input for the first 500 ms so a stray
 // trackball pulse / phantom touch can't kill the alert the instant it appears.
 static void bingoTryDismiss() {
@@ -298,6 +299,7 @@ static void brightnessLoad() {
     s_bingoOn = p.getBool("bingo", false);
     s_bingoThresh = p.getInt("bingoT", -50);
     s_bingoBeacon = p.getBool("bingoB", false);
+    s_bingoAny = p.getBool("bingoA", false);
     bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
     relaySetActive(rel);  // apply after end() - relay.cpp owns the state
@@ -309,7 +311,7 @@ static void brightnessSave() {
 }
 static void bingoSave() {
   Preferences p;
-  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.putBool("bingoB", s_bingoBeacon); p.end(); }
+  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.putBool("bingoB", s_bingoBeacon); p.putBool("bingoA", s_bingoAny); p.end(); }
 }
 static void relaySave() {  // persist the relay on/off choice (survives reboot)
   Preferences p;
@@ -1992,6 +1994,10 @@ static void openBingo(lv_event_t *) {
     s_bingoBeacon = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
   });
+  switchRow(page, "any direct packet (no threshold)", s_bingoAny, [](lv_event_t *e) {
+    s_bingoAny = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    bingoSave();
+  });
   addBack(page, utilsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -3245,7 +3251,8 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
   if (!logList) return;
   // BINGO: strong + DIRECT (hop_limit == hop_start, not relayed) RF frame we RECEIVED.
   // Our own TX (dir==2) must never trigger it - the blast crafts hop 3/3 (looks direct).
-  if (kind == 0 && dir != 2 && s_bingoOn && raw && rawLen > 12 && rssi >= s_bingoThresh) {
+  if (kind == 0 && dir != 2 && s_bingoOn && raw && rawLen > 12 &&
+      (s_bingoAny || rssi >= s_bingoThresh)) {  // threshold optional
     uint8_t flags = raw[12];
     static uint32_t lastBingo = 0;
     if ((flags & 0x07) == ((flags >> 5) & 0x07) && millis() - lastBingo > 3000) {
