@@ -96,6 +96,7 @@ static uint32_t bingoUntil = 0;
 static uint32_t s_bingoShownMs = 0;  // when the overlay appeared (dismiss grace period)
 static bool bingoDismiss = false;  // set by any UI input while the overlay is up
 static bool s_bingoOn = false;  // off by default
+static bool s_bingoBeacon = false;  // announce our NodeInfo every 10 s, hop 0/0
 // Request a BINGO dismiss, but ignore input for the first 500 ms so a stray
 // trackball pulse / phantom touch can't kill the alert the instant it appears.
 static void bingoTryDismiss() {
@@ -296,6 +297,7 @@ static void brightnessLoad() {
     s_brightness = p.getUChar("bl", 200);
     s_bingoOn = p.getBool("bingo", false);
     s_bingoThresh = p.getInt("bingoT", -50);
+    s_bingoBeacon = p.getBool("bingoB", false);
     bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
     relaySetActive(rel);  // apply after end() - relay.cpp owns the state
@@ -307,7 +309,7 @@ static void brightnessSave() {
 }
 static void bingoSave() {
   Preferences p;
-  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.end(); }
+  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.putBool("bingoB", s_bingoBeacon); p.end(); }
 }
 static void relaySave() {  // persist the relay on/off choice (survives reboot)
   Preferences p;
@@ -1983,6 +1985,13 @@ static void openBingo(lv_event_t *) {
   snprintf(v, sizeof(v), "%d", s_bingoThresh);
   taBingoT = txtField(page, "threshold dBm (e.g. -50)", v);
   addBtn(page, "Apply", bingoApplyCb);
+  // Direct-contact beacon: our NodeInfo every 10 s with hop 0/0 - only DIRECT
+  // neighbors hear it (nobody relays) and they answer with their own NodeInfo
+  // (want_response), so close-range nodes surface in the Node DB + can BINGO.
+  switchRow(page, "announce NodeInfo /10s (direct)", s_bingoBeacon, [](lv_event_t *e) {
+    s_bingoBeacon = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    bingoSave();
+  });
   addBack(page, utilsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -3560,6 +3569,16 @@ void screenService() {
   if (s_msgBeepUntil && now > s_msgBeepUntil) {  // end the message beep
     s_msgBeepUntil = 0;
     audioStop();
+  }
+  static uint32_t lastBeacon = 0;
+  if (s_bingoBeacon && now - lastBeacon >= 10000) {  // direct-only NodeInfo beacon
+    lastBeacon = now;
+    hackmesh_Chat ch = hackmesh_Chat_init_zero;
+    ch.action = 2;  // NODEINFO
+    ch.channel = s_chatChan;
+    ch.key.size = b64decode(s_chatKeyB64, ch.key.bytes, sizeof(ch.key.bytes));
+    ch.direct_only = true;
+    postChat(ch);
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown
     int n = WiFi.scanComplete();

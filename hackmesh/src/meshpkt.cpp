@@ -42,7 +42,7 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o) {
   meshCrypt(key, klen, pid, o.from, dataBuf, enc, dos.bytes_written);
 
   // 3) prepend the 16-byte header -> raw radio frame.
-  uint8_t hop = o.hop ? o.hop : config.hop;
+  uint8_t hop = o.hop == 0xFF ? config.hop : o.hop;
   MeshHeader h;
   h.to = o.to;
   h.from = o.from;

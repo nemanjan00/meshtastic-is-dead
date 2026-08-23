@@ -45,6 +45,7 @@ void Chat::applyCmd(const uint8_t *data, size_t len) {
   keyLen_ = cmd.key.size > sizeof(key_) ? sizeof(key_) : cmd.key.size;
   memcpy(key_, cmd.key.bytes, keyLen_);
   portnum_ = cmd.portnum ? cmd.portnum : 1;  // 0 => TEXT_MESSAGE_APP
+  directOnly_ = cmd.direct_only;
   listening_ = true;
 
   switch (cmd.action) {
@@ -114,6 +115,10 @@ void Chat::sendNodeInfo() {
   o.payload = userBuf;
   o.payloadLen = uos.bytes_written;
   o.stampEpoch = true;
+  if (directOnly_) {   // beacon: only direct nodes hear it, and they reply
+    o.hop = 0;         // hop_limit/start 0/0 -> nobody relays it
+    o.wantResponse = true;
+  }
   meshSendPacket(bus_, o);
   logf("chat: announced NodeInfo id=0x%08x \"%s\"", (unsigned)me.id, me.long_name);
 }

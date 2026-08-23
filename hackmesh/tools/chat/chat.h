@@ -48,6 +48,7 @@ class Chat : public Tool {
   uint8_t key_[32] = {0};     // channel PSK (raw)
   size_t keyLen_ = 0;
   uint32_t portnum_ = 1;      // Data portnum (1 = TEXT_MESSAGE_APP; any allowed)
+  bool directOnly_ = false;   // announce NodeInfo hop 0/0 + want_response (beacon)
 
   // Recent (from,id) pairs — the mesh floods, so the same message arrives once
   // per relay path; dedup like upstream PacketHistory does. Also holds our own

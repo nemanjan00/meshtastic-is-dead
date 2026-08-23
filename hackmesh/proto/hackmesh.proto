@@ -140,6 +140,8 @@ message Chat {
   uint32 to = 4;        // dest node id (0 => broadcast)
   string text = 5;      // message text (SEND)
   uint32 action = 6;    // 0 = LISTEN, 1 = SEND, 2 = NODEINFO
+  bool direct_only = 7;   // NODEINFO beacon: hop 0/0 (only direct nodes hear it)
+                          // + want_response (they reply with their own NodeInfo)
 }
 
 // impersonate — send ONE spoofed text message as a chosen node on a chosen

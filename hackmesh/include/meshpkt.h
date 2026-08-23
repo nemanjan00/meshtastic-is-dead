@@ -39,7 +39,8 @@ struct MeshSendOpts {
   bool wantResponse = false;        // Data.want_response (provoke replies)
   uint32_t dest = 0;                // Data.dest — traceroute target (0 = absent)
   uint8_t bitfield = 0;             // Data.bitfield (0 = absent)
-  uint8_t hop = 0;                  // hop_limit+hop_start override; 0 => config.hop
+  uint8_t hop = 0xFF;               // hop_limit+hop_start; 0xFF => config.hop, else
+                                    // literal (0/0 = direct-only, nobody relays)
   bool wantAck = false;             // header flag bit3
   uint8_t nextHop = 0, relayNode = 0;  // routing hints (0 = none)
   bool stampEpoch = false;          // stamp the TX frame with wall-clock time
