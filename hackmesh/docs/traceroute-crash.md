@@ -181,7 +181,9 @@ Full sweep of the meshtastic/firmware security advisories (2026-08):
 - **CVE-2024-45038** (GHSA-3x3r): crash via malformed **MQTT** packet, fw <=
   2.4.0, needs MQTT downlink enabled and a hostile broker — not RF-craftable.
 - **CVE-2025-55293** (GHSA-95pq): NodeInfo overwrites any saved publicKey in
-  the NodeDB — an attack primitive (key overwrite), not a crash.
+  the NodeDB (fw < 2.6.3) — the key-poison half of the KNOWN_ONLY relay
+  bypass + PKI impersonation chain; see `docs/impersonate.md` for the full
+  chain (including the still-open first-seen variant on current fw).
 - CVE-2024-51500 (broadcast-from amplification), CVE-2024-47065 (traceroute
   not rate-limited), CVE-2025-53627 / CVE-2025-21608 (forged DMs),
   CVE-2024-47078/47079 (MQTT authz / remote-hardware checks),
