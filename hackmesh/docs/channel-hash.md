@@ -58,6 +58,32 @@ tries the direct hash-solve over "LongFast" + all stored channel names
 (`pktBruteHashSolve` in `src/screen.cpp`), and only falls back to the
 255-decrypt sweep for unknown names. Found keys join the keyring as before.
 
+## The phone (and MQTT) edge
+
+The phone never sees the hash — packets reach it already attributed by the
+radio. So the edges are:
+
+- **BLE/serial phone link**: `MeshPacket.channel` on the phone-facing path is
+  the channel INDEX (`p->channel = chIndex` after the radio's decode). The
+  phone inherits the radio's attribution — protocol-wise correct, even with
+  collisions. The damage is purely user-level: a hash-only collision
+  (different names) shows two distinct entries, but a **twin** (same name +
+  colliding key) shows two identical ones. Compose on the wrong index → the
+  message goes out under the attacker's key. The apps do their own channel
+  management; whether they warn on duplicate name+hash is app-side (bench
+  item — the radio side has none, verified).
+- **Provisioning (the nasty one)**: channel URLs carry a full ChannelSet —
+  names, roles, and PSKs. A crafted set that includes the twin at **index 0
+  (PRIMARY)** flips every outbound message the node/phone sends — broadcast
+  included — to the attacker's key from then on. No duplicate name/hash
+  detection on `setChannel`, and the names look exactly like the old set.
+- **MQTT**: topics are keyed by `channels.getGlobalId()` — the hash-derived
+  id. Colliding channels map to the **same MQTT topic**: both communities'
+  uplinks mix on the broker, and downlink packets are offered to every
+  channel with the matching hash, decoding under whichever key fits. A twin
+  over MQTT merges the two communities' broker traffic into one stream —
+  no on-air crafting needed at that point.
+
 ## Crafting a collision (for the twin attack)
 
 Given a target hash H and your chosen name N: pick any key whose byte-XOR is
