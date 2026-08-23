@@ -36,6 +36,26 @@ packet asks for a response. Reproduced in the fuzz harness at 1640fb105 — only
 this corpus case aborts; 2.7.15+ survive. Broadcast works, so it reaches every
 vulnerable node in range. See `docs/fuzzing.md`.
 
+## Vector 3: decoded/encrypted union overflow — CVE-2025-24797 (fw < 2.6.2)
+
+Fires an **encrypted** broadcast carrying the malformed Data plaintext
+`08 90 51 ff` — `Data{portnum=10320}` followed by a stray 0xFF. On firmware
+before 2.6.2 the victim decrypts it (default channel key), `pb_decode` writes
+`portnum` into the `decoded`/`encrypted` **union** — overlapping
+`encrypted.size` — then FAILS on the stray byte. `which_payload_variant` stays
+`encrypted_tag` with `encrypted.size = 10320`, and when the victim rebroadcasts,
+`RadioInterface::beginSending()` runs `memcpy(radioBuffer.payload /*240 B*/,
+p->encrypted.bytes, 10320)` — an attacker-sized heap overflow that can reach
+the worker thread's vtable pointer (RCE per the researchers' PoC,
+[Alainx277/CVE-2025-24797](https://github.com/Alainx277/CVE-2025-24797)).
+
+Broadcast-only by design: the crash is on the victim's **own rebroadcast**
+path, so it needs hops (`hop 3/3`) and a flood — a DM would never be
+forwarded. Every vulnerable neighbor in range goes down. Fixed by the same
+`dc100e4d3` as vector 2 (decode into a temp, commit only on success), first
+released in 2.6.2. Harness-verified: crashes v2.6.1, survives v2.6.2
+(`docs/fuzzing.md`).
+
 ## Usage
 
 - Target from the Node DB ("Use for attacks" prefill) or the dropdown; from
@@ -83,6 +103,23 @@ defaults on ESP32 builds.
   starving interrupts. (Earlier bench notes said "notably ESP32-C6".)
 - **nRF52 / RP2040 / STM32 — not this crash**: no ESP-IDF/newlib/WDT path.
 
+## Other advisories surveyed (not crash vectors)
+
+Full sweep of the meshtastic/firmware security advisories (2026-08):
+
+- **CVE-2026-42566** (GHSA-7ph5): malformed `User.long_name` poisons the node
+  DB and breaks the **iOS app's** BLE sync — degrades app management, does not
+  crash radios. (Potential node-poisoning attack, not a crash vector.)
+- **CVE-2024-45038** (GHSA-3x3r): crash via malformed **MQTT** packet, fw <=
+  2.4.0, needs MQTT downlink enabled and a hostile broker — not RF-craftable.
+- **CVE-2025-55293** (GHSA-95pq): NodeInfo overwrites any saved publicKey in
+  the NodeDB — an attack primitive (key overwrite), not a crash.
+- CVE-2024-51500 (broadcast-from amplification), CVE-2024-47065 (traceroute
+  not rate-limited), CVE-2025-53627 / CVE-2025-21608 (forged DMs),
+  CVE-2024-47078/47079 (MQTT authz / remote-hardware checks),
+  CVE-2025-52464 (repeated keypairs), CVE-2025-55292 (licensed-flag spoof) —
+  protocol/auth issues, no radio crash.
+
 ## After the crash
 
 Grab the victim's serial dump and symbolize it with
@@ -92,7 +129,8 @@ that's the bug-report workflow.
 ## Implementation pointers
 
 - `tools/trkill/trkill.cpp` — vector round-robin in `tick()`, `fireOne()`
-  (traceroute) and `fireRouting()` (routing assert) via `meshSendPacket`.
+  (traceroute), `fireRouting()` (routing assert) and `fireUnionOverflow()`
+  (CVE-2025-24797, via `MeshSendOpts.rawData` verbatim Data plaintext).
 - On-screen page + confirm gate + vector switches: `src/screen.cpp`
   (`openTrkill`, page titled "Crash").
 - Web tab: `tools/trkill/ui.js` (node-db picker fed by the shared registry).

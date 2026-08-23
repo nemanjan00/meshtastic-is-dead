@@ -7,6 +7,8 @@
 //    -> interrupt watchdog reboot.
 //  - routing: GHSA-4q84 want_response Routing packet; assert(0) in
 //    allocReply() on firmware before dc100e4d3 (2025-03-16).
+//  - union: CVE-2025-24797 decoded/encrypted union overflow; the victim's own
+//    rebroadcast memcpy overflows radioBuffer (broadcast, fw < 2.6.2).
 
 import { state, el } from "@nemanjan00/qrp";
 import { http } from "../../web/src/client.js";
@@ -23,6 +25,7 @@ const tk = state({
   key: "AQ==",
   vecTraceroute: true,   // crash vectors — several on = alternate per packet
   vecRouting: false,
+  vecUnion: false,
   running: false,
 });
 
@@ -56,6 +59,7 @@ async function start() {
     interval_ms: tk.interval | 0,
     traceroute: !!tk.vecTraceroute,
     routing: !!tk.vecRouting,
+    union_overflow: !!tk.vecUnion,
   });
   tk.running = true;
 }
@@ -118,6 +122,10 @@ function view() {
     el("label", { class: "blast-row", title: "GHSA-4q84 want_response Routing packet — assert(0) in allocReply() on firmware before 2025-03-16 (dc100e4d3)" }, [
       el("input", { type: "checkbox", bind: [tk, "vecRouting"] }),
       el("span", { class: "keylbl" }, "routing assert (fw < 2025-03-16)"),
+    ]),
+    el("label", { class: "blast-row", title: "CVE-2025-24797 union overflow — malformed Data corrupts encrypted.size; victim's own rebroadcast memcpy overflows radioBuffer. Broadcast, fw < 2.6.2" }, [
+      el("input", { type: "checkbox", bind: [tk, "vecUnion"] }),
+      el("span", { class: "keylbl" }, "union overflow (fw < 2.6.2, bcast)"),
     ]),
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (tk.running ? " on" : ""), onclick: start }, "start"),

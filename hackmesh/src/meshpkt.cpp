@@ -18,20 +18,28 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o) {
   if (!bus || !o.from) return 0;
 
   // 1) Data{...} — tags match upstream meshtastic.Data, so crafted packets are
-  //    byte-identical to real ones.
-  hackmesh_MeshData d = hackmesh_MeshData_init_zero;
-  d.portnum = o.portnum;
-  size_t pl = o.payloadLen > sizeof(d.payload.bytes) ? sizeof(d.payload.bytes) : o.payloadLen;
-  if (pl && o.payload) {
-    d.payload.size = pl;
-    memcpy(d.payload.bytes, o.payload, pl);
-  }
-  d.want_response = o.wantResponse;
-  d.dest = o.dest;
-  d.bitfield = o.bitfield;
+  //    byte-identical to real ones. rawData mode skips this entirely: payload
+  //    is the verbatim Data plaintext (for deliberately malformed protobuf).
   uint8_t dataBuf[288];
-  pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
-  if (!pb_encode(&dos, hackmesh_MeshData_fields, &d)) return 0;
+  size_t dataLen = 0;
+  if (o.rawData) {
+    dataLen = o.payloadLen > sizeof(dataBuf) ? sizeof(dataBuf) : o.payloadLen;
+    if (dataLen && o.payload) memcpy(dataBuf, o.payload, dataLen);
+  } else {
+    hackmesh_MeshData d = hackmesh_MeshData_init_zero;
+    d.portnum = o.portnum;
+    size_t pl = o.payloadLen > sizeof(d.payload.bytes) ? sizeof(d.payload.bytes) : o.payloadLen;
+    if (pl && o.payload) {
+      d.payload.size = pl;
+      memcpy(d.payload.bytes, o.payload, pl);
+    }
+    d.want_response = o.wantResponse;
+    d.dest = o.dest;
+    d.bitfield = o.bitfield;
+    pb_ostream_t dos = pb_ostream_from_buffer(dataBuf, sizeof(dataBuf));
+    if (!pb_encode(&dos, hackmesh_MeshData_fields, &d)) return 0;
+    dataLen = dos.bytes_written;
+  }
 
   // 2) encrypt with the channel key (meshExpandKey already maps empty -> the
   //    default key). Nonce = id‖from.
@@ -39,7 +47,7 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o) {
   uint8_t key[32];
   size_t klen = meshExpandKey(o.key, o.keyLen, key);
   uint8_t enc[288];
-  meshCrypt(key, klen, pid, o.from, dataBuf, enc, dos.bytes_written);
+  meshCrypt(key, klen, pid, o.from, dataBuf, enc, dataLen);
 
   // 3) prepend the 16-byte header -> raw radio frame.
   uint8_t hop = o.hop == 0xFF ? config.hop : o.hop;
@@ -53,14 +61,14 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o) {
   h.relay_node = o.relayNode;
   uint8_t pkt[sizeof(MeshHeader) + 288];
   memcpy(pkt, &h, sizeof(h));
-  memcpy(pkt + sizeof(h), enc, dos.bytes_written);
+  memcpy(pkt + sizeof(h), enc, dataLen);
 
   Frame f;
   f.dir = Frame::TX;
   f.timestampMs = millis();
   if (o.stampEpoch) f.epoch = (uint32_t)time(nullptr);
   f.payload = pkt;
-  f.len = sizeof(h) + dos.bytes_written;
+  f.len = sizeof(h) + dataLen;
   bus->publish(f);
   return pid;
 }

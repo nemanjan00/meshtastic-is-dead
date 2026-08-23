@@ -55,12 +55,11 @@ python3 - <<'PYPATCH'
 import re, glob, os
 for f in glob.glob(os.path.expanduser("~/.platformio/packages/framework-portduino/libraries/WiFi/src/*.cpp")):
     s = open(f).read()
-    m = re.search(r'extern "C" \{\n#include "logging\.h"\n', s)
-    if not m:
+    m = re.search(r'extern "C" \{\n(.*?)\n\}\n', s, re.S)
+    if not m or '#include "logging.h"' not in m.group(1):
         continue
-    s = s.replace(m.group(0), 'extern "C" {\n')
-    s = s.replace('#include "utility/wifi_spi.h"\n}\n',
-                  '#include "utility/wifi_spi.h"\n}\n#include "logging.h"\n', 1)
+    block = m.group(1).replace('#include "logging.h"\n', '')
+    s = s[:m.start()] + 'extern "C" {\n' + block + '\n}\n#include "logging.h"\n' + s[m.end():]
     open(f, 'w').write(s)
     print("patched", f)
 PYPATCH

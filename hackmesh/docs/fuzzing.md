@@ -32,6 +32,10 @@ protobufjs schema (offline, no Python meshtastic lib needed):
   want_response, broadcast).
 - `attack-nodeblast` — NodeInfo with a foreign MAC (poisoning primitive;
   a *survive* control for the User path).
+- `attack-union-overflow` — CVE-2025-24797: ENCRYPTED variant, default
+  LongFast key. Decrypts fine, then pb_decode writes Data.portnum=10320 into
+  the decoded/encrypted union (overlapping `encrypted.size`) and fails on a
+  stray 0xFF — the victim's rebroadcast memcpy overflows radioBuffer.
 - `control-text`, `control-self-nodeinfo` — must never crash.
 
 Add new attacks there when a tool gains one.
@@ -44,6 +48,31 @@ Add new attacks there when a tool gains one.
 | v2.7.16 | survives | same 32 B leak |
 | v2.7.17 | survives | clean executions |
 | HEAD (2.8.0-pre) | survives | routing case reaches deep into the reply path and lives |
+| v2.6.1 | **routing + union-overflow CRASH** | see below |
+| v2.6.2 | survives | both fixed; ASan leaks only (18 KB/153 allocs, benign class) |
+
+## Version-boundary proof: dc100e4d3 fixed BOTH 2025 router CVEs
+
+Commit `dc100e4d3` ("Cleanup", 2025-03-16, first released in **2.6.2**) is the
+single fix for both router crash CVEs: it removed the `assert(0)` in
+`RoutingModule::allocReply()` (GHSA-4q84) AND refactored `perhapsDecode()` to
+decode into a temp struct, committing to the packet only on success
+(CVE-2025-24797, plus a new DECODE_FATAL drop for oversized ciphertext).
+
+Harness runs (corpus packet + one follow-up loop iteration, so the
+rebroadcast path actually fires):
+
+| case | v2.6.1 (parent era) | v2.6.2 (fixed) |
+|---|---|---|
+| `attack-routing-wantresp` | **aborts** (assert) | survives |
+| `attack-union-overflow` | **crashes** (deadly signal) | survives |
+| everything else | survives | survives |
+
+The union-overflow case needs the extra loop iteration: the corrupted packet
+is queued for rebroadcast, and `RadioInterface::beginSending`'s
+`memcpy(radioBuffer.payload, p->encrypted.bytes, 10320)` into the 240-byte
+buffer only runs when the TX path drains the queue — matching the ASan trace
+in the researchers' PoC (github.com/Alainx277/CVE-2025-24797).
 
 - The routing `want_response` assert (GHSA-4q84) does NOT fire on any of
   these — the NULL-tolerant `sendResponse` predates 2.7.15. The vulnerable

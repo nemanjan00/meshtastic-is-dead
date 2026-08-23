@@ -44,6 +44,8 @@ struct MeshSendOpts {
   bool wantAck = false;             // header flag bit3
   uint8_t nextHop = 0, relayNode = 0;  // routing hints (0 = none)
   bool stampEpoch = false;          // stamp the TX frame with wall-clock time
+  bool rawData = false;             // payload = verbatim Data plaintext (skip Data
+                                    // encoding; for deliberately malformed protobuf)
 };
 
 // Build Data{portnum,payload,want_response,dest,bitfield}, encrypt with the

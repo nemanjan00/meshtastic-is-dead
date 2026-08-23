@@ -80,7 +80,7 @@ static lv_obj_t *blastStatus = nullptr;  // live Node Blast running/idle label
 static lv_obj_t *blastStartBtn = nullptr, *blastStopBtn = nullptr;
 static lv_obj_t *trkillStatus = nullptr;  // live TR-crash running/idle label
 static lv_obj_t *trkillStartBtn = nullptr, *trkillStopBtn = nullptr;
-static lv_obj_t *swTkTraceroute = nullptr, *swTkRouting = nullptr;  // crash vectors
+static lv_obj_t *swTkTraceroute = nullptr, *swTkRouting = nullptr, *swTkUnion = nullptr;  // crash vectors
 static lv_obj_t *chatLog = nullptr;      // chat page message container (polled in screenService)
 static uint32_t s_chatSeqSeen = 0;       // last chat message seq rendered into chatLog
 static uint32_t s_chatSeqToasted = 0;    // last seq toasted (off-page notifications)
@@ -557,7 +557,7 @@ static void killPage() {
   s_hdrFocus = false;
   blastStatus = blastStartBtn = blastStopBtn = nullptr;
   trkillStatus = trkillStartBtn = trkillStopBtn = nullptr;
-  swTkTraceroute = swTkRouting = nullptr;
+  swTkTraceroute = swTkRouting = swTkUnion = nullptr;
   timeLbl = nullptr;
   dfRssiLbl = dfBar = dfChart = nullptr;
   dfSeries = nullptr;
@@ -1464,7 +1464,8 @@ static void cmdTraceCrash(bool stop) {
     tc.count = atoi(lv_textarea_get_text(taTkCount));
     tc.traceroute = lv_obj_has_state(swTkTraceroute, LV_STATE_CHECKED);
     tc.routing = lv_obj_has_state(swTkRouting, LV_STATE_CHECKED);
-    if (!tc.traceroute && !tc.routing) tc.traceroute = true;  // both off = classic
+    tc.union_overflow = lv_obj_has_state(swTkUnion, LV_STATE_CHECKED);
+    if (!tc.traceroute && !tc.routing && !tc.union_overflow) tc.traceroute = true;  // all off = classic
   }
   postCmd(CMD_TRACECRASH, hackmesh_TraceCrash_fields, tc);
 }
@@ -1524,6 +1525,7 @@ static void openTrkill(lv_event_t *) {
   fieldLabel(page, "crash vectors (alternate if several on)");
   swTkTraceroute = switchRow(page, "traceroute (%f wedge, C6)", true, nullptr);
   swTkRouting = switchRow(page, "routing assert (fw < 2025-03-16)", false, nullptr);
+  swTkUnion = switchRow(page, "union overflow (fw < 2.6.2, bcast)", false, nullptr);
   trkillStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start crash", trkillStartCb);
   trkillStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", trkillStopCb);
   addBack(page, attackBackCb);
