@@ -216,21 +216,27 @@ static void IRAM_ATTR encISR() {
   else if (dir == DIR_CCW) encAccum++;
 }
 #endif
-static bool s_swallowRelease = false;  // long-press opened the quick menu: its
-                                       // keyup must not CLICK the focused tile
+// Long-press toggles the quick menu mid-hold; the eventual keyup must not
+// CLICK whatever is focused. Phase machine: 1 = armed (opening hold may still
+// be down), 2 = keyup swallowed, lying "held" until a fresh press resumes.
+static uint8_t s_swallowPhase = 0;
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   noInterrupts();
   int32_t d = encAccum;
   encAccum = 0;
   interrupts();
   bool press = digitalRead(ROTARY_PRESS) == LOW;
-  if (s_swallowRelease) {
-    if (!press) {  // the phantom keyup: keep reporting PRESSED so LVGL never
-      data->enc_diff = 0;  // sees the transition -> no CLICKED. Cleared on the
-      data->state = LV_INDEV_STATE_PRESSED;  // next real press (merges with the
-      return;            // phantom hold; tiles ignore LONG_PRESSED_REPEAT).
+  if (s_swallowPhase == 1) {
+    if (press) { /* still the opening hold: report truthfully (below) */ }
+    else s_swallowPhase = 2;
+  }
+  if (s_swallowPhase == 2) {
+    if (!press) {  // the gap after the phantom keyup: LVGL never sees a release
+      data->enc_diff = 0;
+      data->state = LV_INDEV_STATE_PRESSED;  // -> no CLICKED. (Tiles/labels ignore
+      return;                                // the LONG_PRESSED_REPEATs this emits.)
     }
-    s_swallowRelease = false;  // a fresh press: drop the flag, handle normally
+    s_swallowPhase = 0;  // a fresh press after the swallowed keyup: resume normal
   }
   if (bingoOverlay) {  // BINGO up: any wheel turn/press dismisses it; don't leak to the page
     if (d || press) bingoTryDismiss();
@@ -1166,7 +1172,11 @@ static void openQuick(lv_event_t *) {
   lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
 
   s_modalGroup = lv_group_create();
-  lv_obj_t *first = quickTile(grid, "\U0001F514", "BINGO", s_bingoOn, [](lv_event_t *e) {
+  // The opening long-press ends in a keyup whose CLICKED hits the focused
+  // object: focus the (harmless) title, NOT the first tile.
+  lv_group_add_obj(s_modalGroup, ttl);
+  lv_obj_set_style_outline_width(ttl, 0, LV_STATE_FOCUSED);
+  quickTile(grid, "\U0001F514", "BINGO", s_bingoOn, [](lv_event_t *e) {
     s_bingoOn = !s_bingoOn;
     bingoSave();
     tileSetOn(lv_event_get_current_target(e), s_bingoOn);
@@ -1219,7 +1229,7 @@ static void openQuick(lv_event_t *) {
   modalBtn(card, LV_SYMBOL_CLOSE " Close", modalCancelCb);
   if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
-  lv_group_focus_obj(first);
+  lv_group_focus_obj(ttl);
 }
 static lv_obj_t *numField(lv_obj_t *parent, const char *label, const char *val) {
   fieldLabel(parent, label);
@@ -3455,7 +3465,7 @@ void screenService() {
       if (!pressStart) pressStart = millis();
       else if (!fired && millis() - pressStart > 700) {
         fired = true;
-        if (!bingoOverlay) { openQuick(nullptr); s_swallowRelease = true; }  // swallow the keyup
+        if (!bingoOverlay) { openQuick(nullptr); s_swallowPhase = 1; }  // swallow the keyup
       }
     } else { pressStart = 0; fired = false; }
   }
