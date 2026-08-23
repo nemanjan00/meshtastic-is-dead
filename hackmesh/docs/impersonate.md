@@ -106,22 +106,27 @@ channel key at all** can still weaponize a foreign mesh's own traffic:
   and recipient.
 - **Field offsets are predictable**: a NodeInfo is
   `Data{portnum=4, payload=User{...}}`, and `User.public_key` (field 8: tag
-  `0x42`, len `0x20`, 32 high-entropy bytes) sits near the **end** of the
-  ciphertext — findable by size/entropy heuristic (end−34, or end−36 when
-  `is_unmessagable` trails), no decryption needed.
+  `0x42`, len `0x20`, 32 high-entropy bytes) is the last substantial field —
+  the KEY BYTES sit at **end−32** (or end−34 when `is_unmessagable` trails
+  as a 2-byte bool). Hit end−34/end−36 by mistake and you're XORing the
+  tag/length framing instead — `pb_decode` fails and the packet is dropped,
+  not parsed. (Offsets VERIFIED by roundtrip: exact vs heuristic matched in
+  both layouts.)
 - **Corrupt the key (blind identity-DoS)**: XOR random bytes into the
   public_key region of a sniffed NodeInfo, shuffle the id, re-broadcast.
   Recipients — who *do* have the channel key — decrypt a valid NodeInfo with
   a garbage key and store it (< 2.6.3: overwrite; any version: first-seen /
   post-eviction). X's PKI identity dies on every node that hears it. Repeat
   per node → mesh-wide PKI failure, executed by someone who was never on
-  the mesh.
+  the mesh. **Roundtrip-verified**: blind XOR at end−32 flips exactly the
+  key bytes; long_name/hw_model/everything else parses untouched.
 - **Substitute a KNOWN key (cross-channel impersonation)**: nodes reuse one
   keypair across channels, so X's real public key is readable on LongFast
   (public). Knowing the original plaintext bytes at the key offset, XOR
   `real_key ⊕ attacker_key` into the tampered packet — recipients now store
   the *attacker's* key for X. Then PKI-chat as X on a private mesh whose PSK
-  you never possessed.
+  you never possessed. **Roundtrip-verified**: the tampered packet decodes
+  with `public_key == attacker_key` and the rest of the User intact.
 - **Tamper the id/name too**: the same bit-flips forge User.id/long_name —
   NodeDB fills with attacker-shaped ghosts (see Node Blast for the keyed
   version; this one works keyless).

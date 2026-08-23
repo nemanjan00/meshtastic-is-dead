@@ -3641,13 +3641,14 @@ static void openPacket(PktEntry *e) {
   // Tamper - CTR malleability: XOR bytes into the captured (still-encrypted)
   // frame at a chosen offset and re-TX with a FRESH id (dedup bypass). No key
   // needed: the same offset in the victim's decrypted plaintext flips
-  // identically. NodeInfo pubkey heuristic: offset = len-36 (see
-  // docs/impersonate.md "Tampering WITHOUT keys").
+  // identically. NodeInfo pubkey heuristic: offset = len-32 (key bytes are the
+  // last field; len-34 if is_unmessagable trails). VERIFIED by roundtrip —
+  // see docs/impersonate.md "Tampering WITHOUT keys".
   lv_obj_t *tbar = hBar(page);
   taPktTOff = lv_textarea_create(tbar);
   lv_textarea_set_one_line(taPktTOff, true);
   char offD[8];
-  snprintf(offD, sizeof(offD), "%d", s_pktWork.pi.len > 36 ? s_pktWork.pi.len - 36 : 16);
+  snprintf(offD, sizeof(offD), "%d", s_pktWork.pi.len > 32 ? s_pktWork.pi.len - 32 : 16);
   lv_textarea_set_text(taPktTOff, offD);
   lv_obj_set_width(taPktTOff, lv_pct(16));
   focusable(taPktTOff);
