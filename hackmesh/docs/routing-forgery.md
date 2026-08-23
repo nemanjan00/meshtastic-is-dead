@@ -21,6 +21,13 @@ in the plaintext header. The forged ack is channel-PSK encrypted, so it works
 on any channel whose key is held (LongFast = public). Optional victim filter:
 only ghost DMs addressed to one node (their senders all see ✓).
 
+**Bonus effect — relay cancellation**: relays *overhearing* our forged ACK
+also cancel their own queued rebroadcast of the original DM
+(`ReliableRouter::sniffReceived` → `cancelSending` on ackId, and
+`FloodingRouter`'s isAckorReply early-cancel). The suppression isn't just
+the sender's retransmission state — the message stops propagating through
+the mesh around us, while every client UI says ✓ delivered.
+
 ## Route Poison — next_hop table rewrite (tool: Attack utils → Route Poison)
 
 On fw with next-hop routing (2.6+), `TraceRouteModule::updateNextHops` runs
@@ -145,6 +152,14 @@ Dense meshes need the squat to reach every relay in range (ours floods);
 sparse/single-path topologies die surgically. MQTT-speed squatting (inject
 onto the broker) wins by an even wider margin — LoRa back-off vs network
 latency.
+
+**Second kill mechanism (role cancel logic)**: hearing our squat also makes
+CLIENT-role nodes *cancel their own pending rebroadcast* of the real packet
+(`FloodingRouter::perhapsCancelDupe` — any heard copy of (from,id) cancels
+the queued relay). So the real packet is suppressed twice: dedup-filtered on
+arrival AND never re-flooded because the queued copy was cancelled.
+ROUTER/ROUTER_LATE never cancel (`roleAllowsCancelingDupe` returns false) —
+dedup alone handles them.
 
 ## Version notes
 
