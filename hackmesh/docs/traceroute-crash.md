@@ -64,6 +64,10 @@ released in 2.6.2. Harness-verified: crashes v2.6.1, survives v2.6.2
 - Vectors are checkboxes (on-screen switches / web checkboxes); none ticked
   = traceroute only (the classic). Several ticked = alternate one after
   another per packet.
+- **Vectors 3 (union overflow) and 4 (telemetry) are broadcast-only** — the
+  crash is on the victim's own rebroadcast/render/log path, so they ignore
+  the target field and hit every vulnerable node in range. Vectors 1 and 2
+  use the picked target.
 - Interval default 500 ms; count 0 = continuous. Stop via the same page or
   CONTROL/END.
 - Web tab ("crash") offers the same parameters via `POST /api/tools/trkill`.
@@ -103,11 +107,12 @@ defaults on ESP32 builds.
   starving interrupts. (Earlier bench notes said "notably ESP32-C6".)
 - **nRF52 / RP2040 / STM32 — not this crash**: no ESP-IDF/newlib/WDT path.
 
-## Vector 4: telemetry float render overflow — upstream #10862 (fixed only on 2.8-dev)
+## Vector 4: telemetry float — render overflow (nRF52/RP2040/STM32) + %f wedge (single-core ESP32)
 
 Fires `TELEMETRY_APP` broadcasts with every metric float at ~FLT_MAX,
 **cycling through all four variants** — environment, air quality, power,
-health — because each has its own attacker-float code paths. A node that
+health — because each has its own attacker-float code paths (render fix:
+upstream #10862, only on 2.8-dev). A node that
 renders the telemetry on its OLED formats the floats via `String(float)` —
 on **nRF52/RP2040/STM32** that's `dtostrf` into a fixed `char[33]`, and a
 value near FLT_MAX formats to ~41 chars → stack overflow on the render path.
@@ -184,8 +189,8 @@ that's the bug-report workflow.
 - `tools/trkill/trkill.cpp` — vector round-robin in `tick()`, `fireOne()`
   (traceroute), `fireRouting()` (routing assert), `fireUnionOverflow()`
   (CVE-2025-24797, via `MeshSendOpts.rawData` verbatim Data plaintext) and
-  `fireTelemetryFloat()` (FLT_MAX EnvironmentMetrics via upstream nanopb
-  telemetry.pb.h).
+  `fireTelemetryFloat()` (FLT_MAX metrics, cycling all four Telemetry
+  variants via upstream nanopb telemetry.pb.h).
 - On-screen page + confirm gate + vector switches: `src/screen.cpp`
   (`openTrkill`, page titled "Crash").
 - Web tab: `tools/trkill/ui.js` (node-db picker fed by the shared registry).

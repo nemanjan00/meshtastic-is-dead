@@ -38,7 +38,10 @@ protobufjs schema (offline, no Python meshtastic lib needed):
   stray 0xFF — the victim's rebroadcast memcpy overflows radioBuffer.
 - `control-text`, `control-self-nodeinfo` — must never crash.
 
-Add new attacks there when a tool gains one.
+Add new attacks there when a tool gains one. (Crash vector 4, the telemetry
+float broadcast, has no corpus case on purpose: it crashes the screen-render
+and ESP32-stdio paths, neither of which exists in the screenless native
+build — the decode path itself is already swept by gen_field_sweep.mjs.)
 
 ## Results so far
 
@@ -120,11 +123,14 @@ CPU count. So the script now (all worktree-only):
   single-core C6 on Linux.
 
 Detector proven standalone: self-deadlock aborts with our FATAL line, a
-`sleep(30)` under `alarm(1)` dies by SIGALRM. Known limit: the actual C6
-wedge is newlib `%f`/dtoa vs the FreeRTOS-critical-section stdio lock —
-glibc's printf doesn't deadlock the same way, so ESP32-stdio-specific wedges
-still need hardware. What the harness now catches: firmware-internal lock
-misuse (re-entrancy, wedges between firmware threads, stuck loops).
+`sleep(30)` under `alarm(1)` dies by SIGALRM. Regression: with the
+instrumented build the corpus still runs clean on HEAD (no false positives)
+and still crashes v2.6.1 — the instrumentation masks nothing. Known limit:
+the actual C6 wedge is newlib `%f`/dtoa vs the FreeRTOS-critical-section
+stdio lock — glibc's printf doesn't deadlock the same way, so
+ESP32-stdio-specific wedges still need hardware. What the harness now
+catches: firmware-internal lock misuse (re-entrancy, wedges between firmware
+threads, stuck loops).
 
 Motivating find: the telemetry RX path (`handleReceivedProtobuf` in
 Environment/Power/HealthTelemetry) logs ~15 attacker floats per packet with

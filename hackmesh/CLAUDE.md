@@ -262,7 +262,7 @@ Built and **compiling clean** (`pio run -e tlora-pager`, Flash ~1.44 MB / RAM ~3
   names list, channel/key), keys+channels store in NVS.
 - Web dashboard (qrp, Dracula): live stream, packet analyzer (RF-wrapper dissect +
   decrypt + schema decode with keyring, 1-byte PSK bruteforce), Node Blast +
-  trkill (traceroute crash) tabs. Protobuf `Envelope` wire.
+  trkill (crash battery, 4 vectors) tabs. Protobuf `Envelope` wire.
 
 Both front-ends (web/AsyncTCP + on-screen UI task) are **commands-only**: they
 POST to the control queue and read state non-blocking (writes unified through
