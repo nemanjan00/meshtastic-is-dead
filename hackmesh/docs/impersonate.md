@@ -94,6 +94,42 @@ from X → relays carry them, victim decrypts. You chat **as X**, through
   *encrypt* PKI DMs — hackmesh currently only does channel AES-CTR
   (`meshcrypto`). Until then the PKI-chat half is documented, not weaponized.
 
+## Tampering WITHOUT keys: CTR malleability + the plaintext header
+
+Channel crypto is AES-CTR with **no authentication**: flipping a bit in the
+ciphertext flips the same bit at the same offset in the decrypted plaintext.
+Combined with the fully-plaintext 16-byte header, an attacker who has **no
+channel key at all** can still weaponize a foreign mesh's own traffic:
+
+- **Dedup is free to bypass**: the packet id lives at header bytes 8–11,
+  unencrypted. Rewrite it, and the tampered packet is "fresh" to every relay
+  and recipient.
+- **Field offsets are predictable**: a NodeInfo is
+  `Data{portnum=4, payload=User{...}}`, and `User.public_key` (field 8: tag
+  `0x42`, len `0x20`, 32 high-entropy bytes) sits near the **end** of the
+  ciphertext — findable by size/entropy heuristic (end−34, or end−36 when
+  `is_unmessagable` trails), no decryption needed.
+- **Corrupt the key (blind identity-DoS)**: XOR random bytes into the
+  public_key region of a sniffed NodeInfo, shuffle the id, re-broadcast.
+  Recipients — who *do* have the channel key — decrypt a valid NodeInfo with
+  a garbage key and store it (< 2.6.3: overwrite; any version: first-seen /
+  post-eviction). X's PKI identity dies on every node that hears it. Repeat
+  per node → mesh-wide PKI failure, executed by someone who was never on
+  the mesh.
+- **Substitute a KNOWN key (cross-channel impersonation)**: nodes reuse one
+  keypair across channels, so X's real public key is readable on LongFast
+  (public). Knowing the original plaintext bytes at the key offset, XOR
+  `real_key ⊕ attacker_key` into the tampered packet — recipients now store
+  the *attacker's* key for X. Then PKI-chat as X on a private mesh whose PSK
+  you never possessed.
+- **Tamper the id/name too**: the same bit-flips forge User.id/long_name —
+  NodeDB fills with attacker-shaped ghosts (see Node Blast for the keyed
+  version; this one works keyless).
+
+The Packets page has the primitive: **Tamper** on any captured (encrypted)
+frame — offset + XOR-hex, fresh id, verbatim TX. The id-shuffle and re-key
+actions need the channel key; Tamper doesn't.
+
 ## Forged DMs vs the PKI downgrade fix (CVE-2025-53627)
 
 What happens to a channel-PSK (non-PKI) DM spoofed as a pubkey-having node
