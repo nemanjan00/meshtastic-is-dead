@@ -101,9 +101,14 @@ static bool s_bingoAny = false;     // no RSSI threshold: every direct frame BIN
 // BINGO history lives in RAM first (no-SD boards too) AND appends to
 // /bingo.log when a card is present.
 #define BINGO_HIST 24
-static char s_bingoHist[BINGO_HIST][64];
+static char (*s_bingoHist)[64] = nullptr;  // PSRAM (internal RAM is for hot paths)
 static int s_bingoHistHead = 0, s_bingoHistCount = 0;
 static void bingoHistAdd(const char *line) {
+  if (!s_bingoHist) {  // lazy alloc; internal-RAM fallback for no-PSRAM boards
+    s_bingoHist = (char(*)[64])heap_caps_malloc(BINGO_HIST * 64, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_bingoHist) s_bingoHist = (char(*)[64])malloc(BINGO_HIST * 64);
+    if (!s_bingoHist) return;
+  }
   strlcpy(s_bingoHist[s_bingoHistHead], line, 64);
   s_bingoHistHead = (s_bingoHistHead + 1) % BINGO_HIST;
   if (s_bingoHistCount < BINGO_HIST) s_bingoHistCount++;
