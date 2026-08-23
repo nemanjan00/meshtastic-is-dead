@@ -276,7 +276,10 @@ combos, integer semantics, cross-thread interactions.
 - **NodeDB full-of-untouchables** → `meshNodes->at()` throws
   `std::out_of_range` → terminate. Remote trigger is trivial, but the
   precondition (every node favorite/ignored) is user-driven, not attacker-
-  driven. Not a vector.
+  driven — verified: incoming messages do NOT auto-favorite (only
+  outgoing-DM recipients, `CannedMessageModule:1114`, plus phone/UI
+  add_contact), so an attacker cannot manufacture the favorites. Not a
+  vector.
 
 **Clean with evidence (do not re-audit):** crypto/PKI/admin (length guards,
 weak-key checks, auth-before-dispatch all correct; XEdDSA does not exist at

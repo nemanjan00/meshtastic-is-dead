@@ -50,6 +50,14 @@ The send is confirm-gated on-device.
    know X themselves. The real X's later NodeInfo creates a key-mismatch
    conflict, but first-seen wins until then.
 
+   **Eviction upgrade:** "hasn't seen yet" can be *manufactured*. Non-
+   favorited nodes are evicted oldest-first when the NodeDB fills — and
+   incoming messages do NOT auto-favorite (verified: only outgoing-DM
+   recipients get favorited, `CannedMessageModule:1114`, plus phone/UI
+   add_contact). So a Node Blast of fake nodes flushes the real X out of the
+   victim's DB (unless X is a chat partner), and the attacker's next spoofed
+   NodeInfo for X is first-seen again. Flood → evict → respawn as X.
+
 Full chain: spoof NodeInfo (from=X, attacker pubkey) → selective relays carry
 it (layer 1) → victim stores the poisoned key (layer 2 or 3) → spoof PKI DMs
 from X → relays carry them, victim decrypts. You chat **as X**, through
