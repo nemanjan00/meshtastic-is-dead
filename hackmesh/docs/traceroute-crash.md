@@ -124,6 +124,14 @@ release zips:
   stdio/lock deadlock during float formatting on the single-core C6, not a
   hop-logic loop.
 
+**The wedge class is wider than telemetry/traceroute**: `printPacket`
+formats `rxSNR=%g` (`RadioInterface.cpp:755`) for EVERY received packet at
+`LOG_DEBUG` — and official builds ship with DEBUG on (the C6 dump shows
+DEBUG lines). dtoa is small for real SNR values, so the window per print is
+narrow, but the rate is the lever: any high-rate flood exercises the float
+path continuously on a single-core node. Squat/Node Blast at MediumFast
+already deliver that — no special packet content needed, just volume.
+
 ## Vulnerability matrix (traceroute vector: versions + hardware)
 
 **Versions:** the `%f` route logging (`printRoute` "%.2fdB") landed in
