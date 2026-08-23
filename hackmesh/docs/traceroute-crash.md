@@ -103,6 +103,19 @@ defaults on ESP32 builds.
   starving interrupts. (Earlier bench notes said "notably ESP32-C6".)
 - **nRF52 / RP2040 / STM32 — not this crash**: no ESP-IDF/newlib/WDT path.
 
+## Vector 4: telemetry float render overflow — upstream #10862 (fixed only on 2.8-dev)
+
+Fires `TELEMETRY_APP` broadcast with every EnvironmentMetrics float at
+~FLT_MAX. A node that renders the telemetry on its OLED formats the attacker
+floats via `String(float)` — on **nRF52/RP2040/STM32** that's `dtostrf` into a
+fixed `char[33]`, and a value near FLT_MAX formats to ~41 chars → stack
+overflow on the render path. ESP32 is immune (heap-allocated String).
+Broadcast: any in-range node displaying the telemetry frame dies. Found by
+upstream's own adversarial fuzzing (commit `b4dd76a4d`, July 2026) — **no
+released firmware contains the fix**, so this is the one vector that works
+against current versions. Not harness-verifiable here (our fuzz build is
+screenless, `HAS_SCREEN=0`); verified by upstream's ASan repro.
+
 ## Other advisories surveyed (not crash vectors)
 
 Full sweep of the meshtastic/firmware security advisories (2026-08):
@@ -120,6 +133,32 @@ Full sweep of the meshtastic/firmware security advisories (2026-08):
   CVE-2025-52464 (repeated keypairs), CVE-2025-55292 (licensed-flag spoof) —
   protocol/auth issues, no radio crash.
 
+## Commit-history sweep (2026-08): crash fixes without advisories
+
+Reviewed `git log` for crash/memory fixes beyond the published advisories.
+Notable finds:
+
+- **`b4dd76a4d` / `52f959c22` (July 2026, "Harden against crafted-packet
+  crashes")** — upstream's own adversarial fuzzing of the RF decode → dispatch
+  → render paths. Yielded vector 4 above, plus: GeoCoord UTM/MGRS OOB reads on
+  extreme Position coords (UBSan findings — reads garbage on hardware, not a
+  reliable crasher; skipped), TraceRouteModule `snr_back[-1]` OOB read
+  (1-byte, benign; the same printRoute we exploit harder with vector 1),
+  malformed-UTF-8 strings crashing *phone* decoders (app-side, see
+  CVE-2026-42566), SerialModule NULL deref on malformed POSITION_APP (needs
+  serial NMEA/CALTOPO mode — config-gated, skipped), RangeTest/StoreForward
+  unterminated/past-size reads (benign on embedded memory; skipped).
+- **`d846780a9` (admin E5 fuzzer findings)** — two remote DoS crashes, both
+  **admin-gated** (need an authorized admin key / admin channel): SIGFPE from
+  LoRaConfig{use_preset=false, bandwidth=0} (`hash(name) % 0`), and infinite
+  recursion in `Channels::getKey` from a SECONDARY channel at the primary
+  slot with empty PSK. Not unauthorized-RF craftable on current defaults;
+  old nodes that die to these also die to vector 3.
+- **`1dde97f80` (aes_ccm partial-block OOB write)** — real bug, but every
+  caller already passes slack buffers ("nothing misbehaves today" per the
+  commit) — not triggerable as a crash. Skipped.
+- `5c5cb094e` (admin dispatcher loopTask stack overflow) — also admin-gated.
+
 ## After the crash
 
 Grab the victim's serial dump and symbolize it with
@@ -129,8 +168,10 @@ that's the bug-report workflow.
 ## Implementation pointers
 
 - `tools/trkill/trkill.cpp` — vector round-robin in `tick()`, `fireOne()`
-  (traceroute), `fireRouting()` (routing assert) and `fireUnionOverflow()`
-  (CVE-2025-24797, via `MeshSendOpts.rawData` verbatim Data plaintext).
+  (traceroute), `fireRouting()` (routing assert), `fireUnionOverflow()`
+  (CVE-2025-24797, via `MeshSendOpts.rawData` verbatim Data plaintext) and
+  `fireTelemetryFloat()` (FLT_MAX EnvironmentMetrics via upstream nanopb
+  telemetry.pb.h).
 - On-screen page + confirm gate + vector switches: `src/screen.cpp`
   (`openTrkill`, page titled "Crash").
 - Web tab: `tools/trkill/ui.js` (node-db picker fed by the shared registry).

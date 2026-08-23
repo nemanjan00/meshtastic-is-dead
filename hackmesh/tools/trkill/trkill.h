@@ -26,6 +26,7 @@ class TraceCrash : public Tool {
   void fireOne(uint32_t from);
   void fireRouting(uint32_t from);
   void fireUnionOverflow(uint32_t from);
+  void fireTelemetryFloat(uint32_t from);
 
   PacketBus *bus_ = nullptr;
   bool active_ = false;
@@ -35,6 +36,7 @@ class TraceCrash : public Tool {
   bool vecT_ = true;        // traceroute vector (classic; both unset => this one)
   bool vecR_ = false;       // routing want_response assert (GHSA-4q84, old fw)
   bool vecU_ = false;       // union overflow (CVE-2025-24797, fw < 2.6.2)
+  bool vecTel_ = false;     // telemetry FLT_MAX render overflow (nRF52/RP2040/STM32)
   int cur_ = 0;             // round-robin over enabled vectors
   uint8_t channel_ = 0x08;
   uint8_t key_[32];

@@ -195,6 +195,10 @@ message TraceCrash {
                              // byte -> pb_decode corrupts the decoded/encrypted union,
                              // rebroadcast memcpy overflows radioBuffer. fw < 2.6.2
                              // (fixed by dc100e4d3); broadcast only
+  bool telemetry_float = 11;  // TELEMETRY_APP with all metrics at FLT_MAX -> screen
+                              // renders via String(float)/dtostrf into char[33] ->
+                              // overflow on nRF52/RP2040/STM32 (upstream #10862,
+                              // fixed only on 2.8-dev). Broadcast; needs a screen
 }
 
 // Actual logs — first-class, typed, not loose text frames.
