@@ -1998,6 +1998,14 @@ static void openBingo(lv_event_t *) {
     s_bingoAny = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
   });
+  if (sdcapPresent()) {  // persistent history (newest last)
+    static char evs[8][64];
+    int ne = sdcapTail("/bingo.log", evs, 8);
+    if (ne) {
+      fieldLabel(page, "recent BINGOs (epoch  node  rssi)");
+      for (int i = 0; i < ne; i++) infoRow(page, evs[i]);
+    }
+  }
   addBack(page, utilsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -3258,6 +3266,13 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
     if ((flags & 0x07) == ((flags >> 5) & 0x07) && millis() - lastBingo > 3000) {
       lastBingo = millis();
       showBingo(rd32le(raw + 4), rssi);
+      if (sdcapPresent()) {  // persistent BINGO history (one line per trigger)
+        uint32_t from = rd32le(raw + 4);
+        char nm[40], ev[96];
+        if (!nodeDbName(from, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)from);
+        snprintf(ev, sizeof(ev), "%lu  %s  %d dBm", (unsigned long)time(nullptr), nm, rssi);
+        sdcapLogEvent("/bingo.log", ev);
+      }
     }
   }
   if (kind == 0) {

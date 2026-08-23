@@ -24,6 +24,9 @@ int sdcapList(char (*out)[32], int max);  // previous captures (cap-*.hmc), newe
 // auto-named HMC1 file - same format as a live capture, so it's replayable.
 struct SdCapRec { uint32_t ts; uint8_t dir; int16_t rssi; float snr; const uint8_t *payload; uint16_t len; };
 bool sdcapSaveRecords(const SdCapRec *recs, int count);
+// Append-only event log on the card (e.g. BINGO history) + tail reader for the UI.
+void sdcapLogEvent(const char *path, const char *line);   // one line, under spiLock
+int sdcapTail(const char *path, char (*out)[64], int max);  // last N lines, oldest-first
 bool sdcapFormat();                // user-initiated FAT32 format (only if no valid FAT; never wipes a working card)
 void sdcapTick();                  // paces replay; call from loop()
 

@@ -304,6 +304,48 @@ void sdcapTick() {
   }
 }
 
+// Append one line to an event log (e.g. /bingo.log). Cheap open-write-close;
+// called on BINGO triggers (UI task), SD under spiLock as always.
+void sdcapLogEvent(const char *path, const char *line) {
+  if (!s_present || !path || !line) return;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(path, FILE_APPEND);
+  if (f) {
+    f.println(line);
+    f.close();
+  }
+  xSemaphoreGive(spiLock());
+}
+
+// Last `max` lines of an event log, oldest-first. Reads only the last 4 KB.
+int sdcapTail(const char *path, char (*out)[64], int max) {
+  if (!s_present || !path || !out || max <= 0) return 0;
+  int n = 0;
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  File f = SD.open(path, FILE_READ);
+  if (f) {
+    size_t sz = f.size();
+    if (sz > 4096) f.seek(sz - 4096);
+    String tail = f.readString();
+    f.close();
+    int start = 0;
+    if (sz > 4096) start = tail.indexOf('\n') + 1;  // drop the partial first line
+    while (start >= 0 && start < (int)tail.length()) {
+      int nl = tail.indexOf('\n', start);
+      String ln = nl < 0 ? tail.substring(start) : tail.substring(start, nl);
+      start = nl < 0 ? (int)tail.length() : nl + 1;
+      if (!ln.length()) continue;
+      if (n == max) {  // ring: keep the LAST max lines
+        for (int i = 1; i < max; i++) strlcpy(out[i - 1], out[i], 64);
+        n = max - 1;
+      }
+      strlcpy(out[n++], ln.c_str(), 64);
+    }
+  }
+  xSemaphoreGive(spiLock());
+  return n;
+}
+
 #else  // !SD_CS — board without a microSD slot: inert stubs
 void sdcapBegin(PacketBus &) {}
 bool sdcapPresent() { return false; }
@@ -317,6 +359,8 @@ bool sdcapReplayLast() { return false; }
 bool sdcapReplay(const char *) { return false; }
 int sdcapList(char (*)[32], int) { return 0; }
 bool sdcapSaveRecords(const SdCapRec *, int) { return false; }
+void sdcapLogEvent(const char *, const char *) {}
+int sdcapTail(const char *, char (*)[64], int) { return 0; }
 bool sdcapFormat() { return false; }
 void sdcapTick() {}
 #endif  // SD_CS
