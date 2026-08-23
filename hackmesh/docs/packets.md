@@ -39,6 +39,9 @@ on). Actions act on the snapshot:
 - **🎲 id** — randomize the packet id and **re-encrypt** under the matched key
   (id feeds the AES-CTR nonce; a bare id edit would corrupt the payload).
 - **🔓 1B** — sweep all 255 one-byte PSKs (the Meshtastic key-index scheme).
+  Fast path first: the header hash byte is `xorHash(name) ⊕ xorHash(key)`, so
+  index PSKs solve directly from the hash + a known channel name (LongFast +
+  stored names), verified with a single decrypt — see `docs/channel-hash.md`.
   A hit **joins the key store** (name `1B <base64>`, persisted to NVS) and
   stays armed as a session candidate, so TX'd copies of shuffled packets
   decrypt on open.

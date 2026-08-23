@@ -3077,6 +3077,69 @@ static void pktShuffleCb(lv_event_t *) {  // randomize packet id + re-encrypt
   screenNotify("id shuffled + re-encrypted", false);
   pktRefresh();  // in-place: rebuild just the breakdown, not the page
 }
+// Store a recovered 1-byte index key (NVS via CMD_SET_KEYS) + notify + refresh.
+// Shared by the hash-solve fast path and the full sweep below.
+static void pktBruteFound(int k) {
+  s_pktBrute = k;
+  uint8_t raw[1] = {(uint8_t)k};
+  char b64[8];
+  b64encode(raw, 1, b64, sizeof(b64));  // base64, matching the key store / web UI
+  char t[48];
+  snprintf(t, sizeof(t), "1-byte key found: %s (added to keys)", b64);
+  screenNotify(t, false);
+  // A found key is a kept key: add it to the store (NVS via CMD_SET_KEYS) so
+  // the keyring matches it everywhere from now on. Skip if already stored.
+  hackmesh_Keys ks;
+  keysGet(&ks);
+  bool have = false;
+  int nid = 1;
+  for (int i = 0; i < (int)ks.keys_count; i++) {
+    if (ks.keys[i].psk.size == 1 && ks.keys[i].psk.bytes[0] == k) have = true;
+    if ((int)ks.keys[i].id >= nid) nid = ks.keys[i].id + 1;
+  }
+  if (!have && ks.keys_count < 16) {  // hackmesh.Keys.keys max_count
+    hackmesh_Key &nk = ks.keys[ks.keys_count++];
+    nk = hackmesh_Key_init_zero;
+    nk.id = nid;
+    snprintf(nk.name, sizeof(nk.name), "1B %s", b64);
+    nk.psk.size = 1;
+    nk.psk.bytes[0] = k;
+    postCmd(CMD_SET_KEYS, hackmesh_Keys_fields, ks);  // persists on the loop task
+  }
+  pktRefresh();  // in-place: now decodes with the found key
+}
+// The header hash byte is xorHash(name) ^ xorHash(key), and an index PSK is
+// the default key with last byte += idx-1 — so the index SOLVES DIRECTLY from
+// the hash byte + a known channel name (docs/channel-hash.md). One decrypt to
+// verify per candidate name. Returns the index (1..255) or 0.
+static int pktBruteHashSolve(uint32_t from, uint32_t id, size_t elen) {
+  uint8_t dk[32];
+  meshExpandKey(nullptr, 0, dk);  // empty -> the 16-byte defaultpsk
+  uint8_t xk0 = 0;                // xorHash(defaultpsk[0..14]); byte 15 varies with idx
+  for (int i = 0; i < 15; i++) xk0 ^= dk[i];
+  const char *names[17];
+  int nn = 0;
+  names[nn++] = "LongFast";
+  for (int i = 0; i < (int)g_chans.channels_count && nn < 17; i++)
+    if (g_chans.channels[i].name[0]) names[nn++] = g_chans.channels[i].name;
+  for (int ni = 0; ni < nn; ni++) {
+    uint8_t xn = 0;
+    for (const char *p = names[ni]; *p; p++) xn ^= (uint8_t)*p;
+    // hash = xn ^ xk0 ^ (dk[15] + idx - 1)  =>  idx = hash ^ xn ^ xk0 - dk[15] + 1
+    int k = ((int)(s_pktWork.pi.bytes[13] ^ xn ^ xk0) - (int)dk[15] + 1) & 0xff;
+    if (k < 1 || k > 255) continue;
+    uint8_t raw[1] = {(uint8_t)k};
+    uint8_t key[32];
+    size_t klen = meshExpandKey(raw, 1, key);
+    uint8_t dec[256];
+    meshCrypt(key, klen, id, from, s_pktWork.pi.bytes + 16, dec, elen);
+    meshtastic_Data d;
+    if (meshDataDecode(dec, elen, &d) && d.portnum > meshtastic_PortNum_UNKNOWN_APP &&
+        d.portnum < 128)
+      return k;
+  }
+  return 0;
+}
 // Sweep all 255 one-byte PSKs (Meshtastic key index expanded into the default
 // 16-byte key) against the snapshot; a hit = payload parses as Data with a
 // known portnum. ~255 small AES-CTR decrypts - sub-second on the UI task.
@@ -3085,6 +3148,8 @@ static void pktBruteCb(lv_event_t *) {
   if (pi->len < 16) return;
   uint32_t from = rd32le(pi->bytes + 4), id = rd32le(pi->bytes + 8);
   size_t elen = pi->len - 16;
+  int solved = pktBruteHashSolve(from, id, elen);  // instant for known names
+  if (solved) { pktBruteFound(solved); return; }
   for (int k = 1; k <= 255; k++) {
     uint8_t raw[1] = {(uint8_t)k};
     uint8_t key[32];
@@ -3094,32 +3159,7 @@ static void pktBruteCb(lv_event_t *) {
     meshtastic_Data d;
     if (meshDataDecode(dec, elen, &d) && d.portnum > meshtastic_PortNum_UNKNOWN_APP &&
         d.portnum < 128) {  // standard apps live below 128 (private apps are 256+)
-      s_pktBrute = k;
-      char b64[8];
-      b64encode(raw, 1, b64, sizeof(b64));  // base64, matching the key store / web UI
-      char t[48];
-      snprintf(t, sizeof(t), "1-byte key found: %s (added to keys)", b64);
-      screenNotify(t, false);
-      // A found key is a kept key: add it to the store (NVS via CMD_SET_KEYS) so
-      // the keyring matches it everywhere from now on. Skip if already stored.
-      hackmesh_Keys ks;
-      keysGet(&ks);
-      bool have = false;
-      int nid = 1;
-      for (int i = 0; i < (int)ks.keys_count; i++) {
-        if (ks.keys[i].psk.size == 1 && ks.keys[i].psk.bytes[0] == k) have = true;
-        if ((int)ks.keys[i].id >= nid) nid = ks.keys[i].id + 1;
-      }
-      if (!have && ks.keys_count < 16) {  // hackmesh.Keys.keys max_count
-        hackmesh_Key &nk = ks.keys[ks.keys_count++];
-        nk = hackmesh_Key_init_zero;
-        nk.id = nid;
-        snprintf(nk.name, sizeof(nk.name), "1B %s", b64);
-        nk.psk.size = 1;
-        nk.psk.bytes[0] = k;
-        postCmd(CMD_SET_KEYS, hackmesh_Keys_fields, ks);  // persists on the loop task
-      }
-      pktRefresh();  // in-place: now decodes with the found key
+      pktBruteFound(k);
       return;
     }
   }

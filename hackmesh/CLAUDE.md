@@ -139,7 +139,8 @@ Gotchas to remember (Heltec Paper ≠ T-Pager):
 Per-feature docs live in `docs/` (design rationale + implementation pointers):
 bingo.md, packets.md, relay.md, direction-finding.md, traceroute-crash.md,
 node-blast.md, impersonate.md, chat.md, covert.md, sd-capture.md, fuzzing.md,
-rf-fuzzing.md. Write one when a feature's *why* isn't obvious from the code.
+rf-fuzzing.md, channel-hash.md. Write one when a
+feature's *why* isn't obvious from the code.
 
 - **Typed event bus** (`frame.h`): items have a `kind` — RF / LOG / CONFIG /
   CONTROL. RF payloads stay opaque (no message layer). `publish()` is mutex-guarded
