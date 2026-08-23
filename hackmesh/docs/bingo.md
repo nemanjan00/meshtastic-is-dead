@@ -41,10 +41,13 @@ and **want_response = true**. Three deliberate properties:
    and a request *is* answered on demand. BUT current firmware suppresses
    replies to a sender it already answered within **12 hours**
    (`NodeInfoReplySuppressSeconds`, per-sender `lastNodeInfoSeen`), plus a
-   >40% channel-utilization block. So the beacon's real value is
-   **first-contact discovery**: a node entering direct range replies within
-   one 10 s cycle. Continuous re-confirmation does NOT come from the beacon —
-   it comes from the node's ordinary traffic caught by "any direct packet".
+   >40% channel-utilization block. The suppression landed in **v2.7.17**
+   (PR #9014, 2025-12-19): older firmware replies to EVERY beacon, so
+   continuous confirmation works against pre-2.7.17 nodes. Against newer
+   nodes the beacon's value is **first-contact discovery**: a node entering
+   direct range replies within one 10 s cycle. Continuous re-confirmation
+   does NOT come from the beacon on new firmware — it comes from the node's
+   ordinary traffic caught by "any direct packet".
 
 3. **The reply is the proof (of presence-at-first-contact).** A direct neighbor must answer with its own
    NodeInfo, and that answer arrives directly, seconds after our beacon. So:
