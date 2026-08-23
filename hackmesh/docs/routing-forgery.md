@@ -98,6 +98,31 @@ with a channel key we hold (LongFast = public). Two notes:
 - CVE-2025-21608 (forged non-PKI packets over MQTT appear as DMs) is the
   same door from the advisory side.
 
+### And the LAN lane: UDP multicast (config-gated)
+
+`UdpMulticastHandler` (2.6.2+, builds with `HAS_UDP_MULTICAST`, active when
+`config.network.enabled_protocols & UDP_BROADCAST` and WiFi is up) listens on
+224.0.0.69:4403 and feeds any serialized encrypted-variant MeshPacket from
+any LAN host straight into `router->enqueueReceivedMessage` — the only
+checks are "encrypted variant" and `!isFromUs`. Consequences:
+
+- **Full Router pipeline from the LAN**: decode, modules, the `%f` telemetry
+  logging wedge, old-fw crash classes — everything we fire over RF also
+  fires from a laptop on the same WiFi.
+- **Free RF rebroadcast**: `Router::send` also multicasts every TX, and the
+  flood path radios injected packets out — a LAN injector makes every WiFi
+  node in the building *transmit* attacker traffic over LoRa, with its own
+  radio identity on the air.
+- The would-be UDP↔RF echo loop self-terminates via PacketHistory dedup
+  (the LOG_ERROR-only "guard" is cosmetic; dedup is the real one).
+
+### PacketCache (dead end)
+
+`src/mesh/PacketCache.cpp` has **no callers at this HEAD** — dead code. Its
+`load()`/`rehydrate()` trust `payload_len` from the loaded buffer (OOB read
+on load, fixed-array overflow on rehydrate if ever fed hostile data) — noted
+in case it gets wired to storage or the network later.
+
 ## Squat — preemptive dedup poisoning (tool: Attack utils → Squat)
 
 Dedup is a weapon. `FloodingRouter::shouldFilterReceived` records every heard
