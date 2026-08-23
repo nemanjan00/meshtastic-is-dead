@@ -27,6 +27,13 @@ Our own TX (`dir == TX`) never triggers it (crafted packets claim 0/0 hops).
 
 A 3 s cooldown between alerts keeps a chatty neighbor from strobing it.
 
+## Persistent history
+
+Every trigger appends one line to `/bingo.log` on the SD card
+(`epoch  node  rssi dBm`; name resolved from the Node DB). The BINGO page
+lists the last 8 entries; the log is append-only and survives reboots — pull
+the card for the full trail. No-op on boards without a card slot.
+
 ## The beacon — why it is the way it is
 
 Every 10 s we broadcast our own NodeInfo with **hop_limit/hop_start = 0/0**
