@@ -105,26 +105,30 @@ defaults on ESP32 builds.
 
 ## Vector 4: telemetry float render overflow — upstream #10862 (fixed only on 2.8-dev)
 
-Fires `TELEMETRY_APP` broadcast with every EnvironmentMetrics float at
-~FLT_MAX. A node that renders the telemetry on its OLED formats the attacker
-floats via `String(float)` — on **nRF52/RP2040/STM32** that's `dtostrf` into a
-fixed `char[33]`, and a value near FLT_MAX formats to ~41 chars → stack
-overflow on the render path. ESP32 is immune (heap-allocated String).
+Fires `TELEMETRY_APP` broadcasts with every metric float at ~FLT_MAX,
+**cycling through all four variants** — environment, air quality, power,
+health — because each has its own attacker-float code paths. A node that
+renders the telemetry on its OLED formats the floats via `String(float)` —
+on **nRF52/RP2040/STM32** that's `dtostrf` into a fixed `char[33]`, and a
+value near FLT_MAX formats to ~41 chars → stack overflow on the render path.
+ESP32 is immune there (heap-allocated String).
 Broadcast: any in-range node displaying the telemetry frame dies. Found by
 upstream's own adversarial fuzzing (commit `b4dd76a4d`, July 2026) — **no
 released firmware contains the fix**, so this is the one vector that works
 against current versions. Not harness-verifiable here (our fuzz build is
 screenless, `HAS_SCREEN=0`); verified by upstream's ASan repro.
 
-**Same packet, second bug class (single-core ESP32):** the telemetry RX path
-logs every received metric with `%f` — `handleReceivedProtobuf` in
-EnvironmentTelemetry.cpp (and Power/HealthTelemetry) fires four `LOG_INFO`
-lines with ~15 attacker floats, gated only by `DEBUG_PORT && !DEBUG_MUTE`
+**Same packet, second bug class (single-core ESP32):** every telemetry
+variant's RX path logs its metrics with `LOG_INFO` `%f` —
+`handleReceivedProtobuf` in EnvironmentTelemetry (4 lines, ~15 floats),
+AirQualityTelemetry (CO2/HCHO/PM), PowerTelemetry (ch1..ch3 V/I) and
+HealthTelemetry (body temp), gated only by `DEBUG_PORT && !DEBUG_MUTE`
 (both default). That's the same newlib dtoa stdio-lock wedge class as vector
 1 — no screen, no config, no admin needed, and FLT_MAX values maximize dtoa
-runtime (widest wedge window). So this one broadcast hits nRF52/RP2040/STM32
-on the render path AND single-core ESP32 (C6 confirmed class, C3/C2 likely)
-on the logging path.
+runtime (widest wedge window). Cycling the variants sweeps **all** `%f` RX
+paths; Position RX logging is integer-only, so nothing else is missed. One
+broadcast hits nRF52/RP2040/STM32 on the render path AND single-core ESP32
+(C6 confirmed class, C3/C2 likely) on the logging path.
 
 ## Other advisories surveyed (not crash vectors)
 

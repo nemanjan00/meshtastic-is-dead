@@ -37,6 +37,7 @@ class TraceCrash : public Tool {
   bool vecR_ = false;       // routing want_response assert (GHSA-4q84, old fw)
   bool vecU_ = false;       // union overflow (CVE-2025-24797, fw < 2.6.2)
   bool vecTel_ = false;     // telemetry FLT_MAX render overflow (nRF52/RP2040/STM32)
+  int telSub_ = 0;          // cycles telemetry variants (env/air/power/health)
   int cur_ = 0;             // round-robin over enabled vectors
   uint8_t channel_ = 0x08;
   uint8_t key_[32];

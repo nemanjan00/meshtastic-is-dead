@@ -158,24 +158,59 @@ void TraceCrash::fireUnionOverflow(uint32_t from) {
 }
 
 void TraceCrash::fireTelemetryFloat(uint32_t from) {
-  // Upstream #10862 (fixed only on 2.8-dev): EnvironmentTelemetry renders
-  // received metrics on the OLED via String(float) — on nRF52/RP2040/STM32
-  // that's dtostrf into a fixed char[33], and a float near FLT_MAX formats
-  // to ~41 chars -> stack overflow on the render path. ESP32 is immune
-  // (heap String). Broadcast: any node that draws our telemetry dies; the
-  // victim needs a screen showing the telemetry frame.
+  // Two bug classes, one packet shape (telemetry metrics at ~FLT_MAX):
+  //  - upstream #10862 (fixed only on 2.8-dev): the OLED render path formats
+  //    received floats via String(float) = dtostrf into a fixed char[33] on
+  //    nRF52/RP2040/STM32 (~41 chars near FLT_MAX) -> stack overflow.
+  //  - the RX path logs every received metric with LOG_INFO %f (default
+  //    DEBUG_PORT, no config) -> newlib dtoa stdio-lock wedge on single-core
+  //    ESP32, same class as the traceroute crash; huge values = widest window.
+  // Cycle ALL variants so every %f RX path gets hit: environment, air
+  // quality, power, health — each has its own "Received from" float logging
+  // (EnvironmentTelemetry/AirQualityTelemetry/PowerTelemetry/
+  // HealthTelemetry.cpp). Broadcast: any rendering or logging node dies.
+  const float BIG = 3.4e38f;  // just under FLT_MAX
   meshtastic_Telemetry t = meshtastic_Telemetry_init_zero;
   t.time = 1;
-  t.which_variant = meshtastic_Telemetry_environment_metrics_tag;
-  meshtastic_EnvironmentMetrics &m = t.variant.environment_metrics;
-  const float BIG = 3.4e38f;  // just under FLT_MAX
-  m.has_temperature = m.has_relative_humidity = m.has_barometric_pressure = true;
-  m.has_gas_resistance = m.has_voltage = m.has_current = true;
-  m.has_iaq = m.has_distance = m.has_lux = m.has_uv_lux = true;
-  m.temperature = m.relative_humidity = m.barometric_pressure = BIG;
-  m.gas_resistance = m.voltage = m.current = BIG;
-  m.distance = m.lux = m.uv_lux = BIG;
-  m.iaq = 65535;  // uint16 — only the floats hit the dtostrf bug
+  switch (telSub_++ % 4) {
+  case 0: {  // environment_metrics — ~15 %f on the RX log
+    t.which_variant = meshtastic_Telemetry_environment_metrics_tag;
+    meshtastic_EnvironmentMetrics &m = t.variant.environment_metrics;
+    m.has_temperature = m.has_relative_humidity = m.has_barometric_pressure = true;
+    m.has_gas_resistance = m.has_voltage = m.has_current = true;
+    m.has_iaq = m.has_distance = m.has_lux = m.has_uv_lux = true;
+    m.temperature = m.relative_humidity = m.barometric_pressure = BIG;
+    m.gas_resistance = m.voltage = m.current = BIG;
+    m.distance = m.lux = m.uv_lux = BIG;
+    m.iaq = 65535;  // uint16 — only the floats hit the bug
+    break; }
+  case 1: {  // air_quality_metrics — CO2/HCHO/PM float logging + render
+    t.which_variant = meshtastic_Telemetry_air_quality_metrics_tag;
+    meshtastic_AirQualityMetrics &m = t.variant.air_quality_metrics;
+    m.has_co2_temperature = m.has_co2_humidity = true;
+    m.has_form_formaldehyde = m.has_form_humidity = m.has_form_temperature = true;
+    m.has_pm_temperature = m.has_pm_humidity = m.has_pm_voc_idx = true;
+    m.co2_temperature = m.co2_humidity = BIG;
+    m.form_formaldehyde = m.form_humidity = m.form_temperature = BIG;
+    m.pm_temperature = m.pm_humidity = m.pm_voc_idx = BIG;
+    break; }
+  case 2: {  // power_metrics — ch1..ch3 voltage/current float logging
+    t.which_variant = meshtastic_Telemetry_power_metrics_tag;
+    meshtastic_PowerMetrics &m = t.variant.power_metrics;
+    m.has_ch1_voltage = m.has_ch1_current = true;
+    m.has_ch2_voltage = m.has_ch2_current = true;
+    m.has_ch3_voltage = m.has_ch3_current = true;
+    m.ch1_voltage = m.ch1_current = BIG;
+    m.ch2_voltage = m.ch2_current = BIG;
+    m.ch3_voltage = m.ch3_current = BIG;
+    break; }
+  default: {  // health_metrics — body temperature float logging
+    t.which_variant = meshtastic_Telemetry_health_metrics_tag;
+    meshtastic_HealthMetrics &m = t.variant.health_metrics;
+    m.has_temperature = true;
+    m.temperature = BIG;
+    break; }
+  }
   uint8_t pl[128];
   pb_ostream_t os = pb_ostream_from_buffer(pl, sizeof(pl));
   if (!pb_encode(&os, meshtastic_Telemetry_fields, &t)) return;
