@@ -36,22 +36,25 @@ and **want_response = true**. Three deliberate properties:
    never relayed, so the question "who's here?" can only travel one hop. No
    flood, no amplification, nobody beyond earshot knows we're asking.
 
-2. **want_response bypasses the 10-minute silence.** Nodes throttle their
-   *voluntary* NodeInfo broadcasts (≈10 min minimum interval), so passive
-   listening can wait ages for a quiet node. A request is answered **on
-   demand** — the reply path is not gated by the self-broadcast throttle.
-   Result: fresh introductions from every direct neighbor within one 10 s
-   cycle, instead of one-per-10-minutes per node.
+2. **want_response bypasses the ~10-minute voluntary-broadcast throttle — but
+   only ONCE per 12 hours per node.** Nodes don't volunteer NodeInfo often,
+   and a request *is* answered on demand. BUT current firmware suppresses
+   replies to a sender it already answered within **12 hours**
+   (`NodeInfoReplySuppressSeconds`, per-sender `lastNodeInfoSeen`), plus a
+   >40% channel-utilization block. So the beacon's real value is
+   **first-contact discovery**: a node entering direct range replies within
+   one 10 s cycle. Continuous re-confirmation does NOT come from the beacon —
+   it comes from the node's ordinary traffic caught by "any direct packet".
 
-3. **The reply is the proof.** A direct neighbor must answer with its own
+3. **The reply is the proof (of presence-at-first-contact).** A direct neighbor must answer with its own
    NodeInfo, and that answer arrives directly, seconds after our beacon. So:
    direct-only question out → fresh direct answer back = the node is *here,
    now* — not a stale NodeDB entry, not transit traffic. The reply is also a
    genuine direct-path RSSI measurement, which is exactly what BINGO (and DF)
    want to see.
 
-Net effect: fast, polite, active proximity discovery instead of passive
-waiting.
+Net effect: fast, polite, active FIRST-CONTACT discovery instead of passive
+waiting; "still here?" after that rides on passive direct frames.
 
 ### Honest caveat
 
