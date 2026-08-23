@@ -66,6 +66,21 @@ config-dependent; documented, not a tool.
   CVE-2024-47079 fix holds: `boundChannel = "gpio"` (packets only accepted
   on a channel NAMED gpio), module disabled by default, and a pin allowlist
   (`allow_undefined_pin_access` off by default). Config-gated on every axis.
+- **`NODENUM_BROADCAST_NO_LORA`**: dead — the TX path drops it ("Drop
+  no-LoRa pkt"); it's a phone-local broadcast marker with no special RX
+  properties. No stealth shaping available.
+- **`via_mqtt` flag**: dead for attack use — only drops packets when the
+  victim sets `config.lora.ignore_mqtt` (default off). (Operational note in
+  reverse: never set it on crafted packets destined for such nodes.)
+- **History-learned next-hops**: doesn't exist — `getNextHop` reads only
+  `node->next_hop` (the traceroute-written field); PacketHistory's
+  `relayed_by` records don't feed routing decisions. RoutePoison remains
+  the *only* next-hop steering vector.
+- **Duty-cycle starvation**: CONFIRMED, but it's a flood effect, not a new
+  tool — relay TX counts toward the victim's duty budget
+  (`logAirtime(TX_LOG)` on every transmit), so a sustained relayable flood
+  (Node Blast) silences EU_868 nodes for the rolling hour. Documented in
+  `docs/node-blast.md`.
 
 ## The MQTT multiplier (delivery, not a new class)
 

@@ -19,6 +19,19 @@ records each fake node in its NodeDB, and the NodeDB is bounded
   (Reply suppression on ≥ v2.7.17 applies per sender — rotating `from` ids
   get fresh answers; that's also why blasting fills their DBs.)
 
+## Side effect: duty-cycle starvation (a soft-DoS of its own)
+
+Every relay a victim performs is logged as TX airtime
+(`airTime->logAirtime(TX_LOG, …)` on every transmit, RadioLibInterface:519)
+and counts against its regional duty-cycle budget (`isTxAllowedAirUtil` —
+EU_868 limits by default). A sustained blast of *relayable* traffic
+(hops > 0) makes the victim spend its budget retransmitting until the limit
+trips — then its own NodeInfo/telemetry/messages get "Skip send" for the
+rest of the rolling hour. The blast is the delivery mechanism for this
+whether or not you care about the NodeDB poisoning; on EU meshes the
+starvation effect alone silences a node. (See also: `docs/routing-forgery.md`
+dead ends — channel-utilization politeness is the RX-side cousin.)
+
 ## Parameters
 
 Names list (one per line, ≤40 chars each, ≤64 entries — nanopb caps), short
