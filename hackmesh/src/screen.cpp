@@ -3278,9 +3278,14 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
       showBingo(rd32le(raw + 4), rssi);
       if (sdcapPresent()) {  // persistent BINGO history (one line per trigger)
         uint32_t from = rd32le(raw + 4);
-        char nm[40], ev[96];
+        char nm[40], ev[120];
         if (!nodeDbName(from, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)from);
-        snprintf(ev, sizeof(ev), "%lu  %s  %d dBm", (unsigned long)time(nullptr), nm, rssi);
+        GpsFix fx = gpsFix();  // where WE were when we heard them
+        if (fx.valid)
+          snprintf(ev, sizeof(ev), "%lu  %s  %d dBm  %.5f,%.5f",
+                   (unsigned long)time(nullptr), nm, rssi, fx.lat, fx.lon);
+        else
+          snprintf(ev, sizeof(ev), "%lu  %s  %d dBm", (unsigned long)time(nullptr), nm, rssi);
         sdcapLogEvent("/bingo.log", ev);
       }
     }
