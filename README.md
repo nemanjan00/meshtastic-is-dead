@@ -250,7 +250,7 @@ header-includes:
 
  * Tiny window → replay your capture from the start, all re-accepted → re-flooded
 
- * Bump `hop_limit` to max → each replay floods the whole mesh
+ * Bump `hop_limit` to max (7 — a 3-bit field) → each replay floods the whole mesh
 
  * Dedup is the only loop-breaker; 100+ in flight overruns it → re-accepted mid-flight
 
