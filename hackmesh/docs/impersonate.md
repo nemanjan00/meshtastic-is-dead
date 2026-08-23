@@ -35,6 +35,23 @@ The send is confirm-gated on-device.
    every relay in earshot amplifies the forged packet. XEdDSA packet signing
    (not in any release yet) is the intended fix.
 
+1b. **The covert channel (user-corrected variant): two malicious nodes talk
+   *over* a mesh they aren't part of at all.** They never need the mesh's
+   PSK — only its *identities*, which the plaintext 16-byte header broadcasts
+   for free. A and B listen, learn two known nodes X and Y, then A sends
+   "PKI-shaped" DMs: `from=X, to=Y, channel hash 0, encrypted payload`.
+   Relays can't decrypt PKI DMs anyway — they check `maybePKI` (encrypted ∧
+   channel 0 ∧ DM) plus from-OR-to known (`RoutingModule.cpp:12-20`) and
+   **flood it**. The real Y attempts PKI decrypt, fails, drops it —
+   indistinguishable from routine key-mismatch noise. B, listening
+   promiscuously, decrypts with the A–B shared key. The pair converses
+   uninterrupted over LOCAL_ONLY/KNOWN_ONLY infrastructure that should have
+   rejected them, while the borrowed nodes see only junk DMs they refuse.
+   **Executable today**: Impersonate with `to=Y`, channel hash `0x00`, and
+   the shared key; B's packet analyzer decrypts with the same key in its
+   keyring. (The payload is AES-CTR rather than true PKI AES-CCM — relays
+   never check, and the real Y's decrypt fails identically.)
+
 2. **Pubkey overwrite — GHSA-95pq (fw < 2.6.3).** A two-step spoofed NodeInfo
    (empty `public_key` clears the stored one, then a new key is stored)
    rewrites node X's publicKey in the victim's NodeDB. After that, PKI DMs
