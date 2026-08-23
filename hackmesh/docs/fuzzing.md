@@ -1,0 +1,57 @@
+# Fuzzing the Meshtastic router locally (attack regression tests)
+
+Meshtastic builds and runs on Linux (portduino, `pio run -e native`), and
+upstream ships a libFuzzer harness in `firmware/.clusterfuzzlite/` — but the
+OSS-Fuzz container scripts assume that container's toolchain (clang + libc++,
+llvm-ar, static glibc, /usr/lib paths). `scripts/fuzz-local.sh` replicates it
+on a normal box, **without touching the firmware submodule** (a git worktree +
+glue scripts in /tmp), so you can jump versions freely.
+
+## Usage
+
+```sh
+hackmesh/scripts/fuzz-local.sh            # fuzz-test the submodule's HEAD
+hackmesh/scripts/fuzz-local.sh v2.7.15    # ...or any tag/branch/commit
+```
+
+Each run: builds deps once (`/tmp/fuzzprefix`), checks the ref into
+`/tmp/fw-fuzz-<ref>`, builds a libFuzzer+ASan `meshtasticd`, then runs the
+attack corpus (`/tmp/corpus/*`) — one pass per packet. **An input that aborts
+the target = the attack lands on that version.** A crash artifact written by
+the fuzzer unserializes to the offending MeshPacket (decode with the web
+schema, inject to a real node over the serial bus for an on-air PoC).
+
+## The corpus = our attacks
+
+`scripts/gen_attack_corpus.mjs` serializes MeshPackets via the web dashboard's
+protobufjs schema (offline, no Python meshtastic lib needed):
+
+- `attack-trkill` — the C6 traceroute crash (empty RouteDiscovery +
+  want_response from an unknown source).
+- `attack-routing-wantresp` — GHSA-4q84-546j-3mf5 (Routing error +
+  want_response, broadcast).
+- `attack-nodeblast` — NodeInfo with a foreign MAC (poisoning primitive;
+  a *survive* control for the User path).
+- `control-text`, `control-self-nodeinfo` — must never crash.
+
+Add new attacks there when a tool gains one.
+
+## Results so far
+
+- **HEAD (2.8.0-pre)**: all five survive — incl. the routing want_response
+  case (27 ms deep in the reply path, consistent with the NULL-tolerant
+  `sendResponse` mitigation).
+- The C6 traceroute wedge is hardware-specific (watchdog on the reply path);
+  no native crash is expected — that's a hardware PoC, not a fuzzer case.
+
+## Notes / gotchas baked into the script
+
+- Upstream's `router_fuzzer.cpp` is **stale vs ≥2.8 HEAD** (touches
+  `NodeInfoLite.position`, removed in 94bb21ecc) — the script drops those two
+  lines in the worktree copy. (Good upstream PR fodder.)
+- PlatformIO's native builder force-selects gcc after pre: scripts; the post
+  script swaps to clang. gcc/g++ shims in /tmp/fuzzbin cover the rest.
+- libFuzzer main drives the firmware via `--redefine-sym=main=portduino_main`
+  (upstream post script, kept).
+- Screen code is excluded (`HAS_SCREEN=0`) — clang rejects GNU VLA
+  initializers in NotificationRenderer.cpp and the fuzzer doesn't need UI.
