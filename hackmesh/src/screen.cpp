@@ -214,12 +214,22 @@ static void IRAM_ATTR encISR() {
   else if (dir == DIR_CCW) encAccum++;
 }
 #endif
+static bool s_swallowRelease = false;  // long-press opened the quick menu: its
+                                       // keyup must not CLICK the focused tile
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   noInterrupts();
   int32_t d = encAccum;
   encAccum = 0;
   interrupts();
   bool press = digitalRead(ROTARY_PRESS) == LOW;
+  if (s_swallowRelease) {
+    if (!press) {  // the phantom keyup: keep reporting PRESSED so LVGL never
+      data->enc_diff = 0;  // sees the transition -> no CLICKED. Cleared on the
+      data->state = LV_INDEV_STATE_PRESSED;  // next real press (merges with the
+      return;            // phantom hold; tiles ignore LONG_PRESSED_REPEAT).
+    }
+    s_swallowRelease = false;  // a fresh press: drop the flag, handle normally
+  }
   if (bingoOverlay) {  // BINGO up: any wheel turn/press dismisses it; don't leak to the page
     if (d || press) bingoTryDismiss();
     data->enc_diff = 0;
@@ -1108,6 +1118,8 @@ static lv_obj_t *quickTile(lv_obj_t *card, const char *icon, const char *label, 
 // Quick menu - a top-layer OVERLAY (not a page), so it never tears down / stops
 // what's running underneath (e.g. an active DF sweep keeps going and you return
 // to it). Long-press again / tap outside / Backspace closes it.
+static void brightSliderCb(lv_event_t *e);
+static void volSliderCb(lv_event_t *e);
 static void openQuick(lv_event_t *) {
   if (s_modal) { modalClose(); return; }  // toggle: a second long-press closes it
   s_modal = lv_obj_create(lv_layer_top());
@@ -1180,6 +1192,26 @@ static void openQuick(lv_event_t *) {
     confirmModal(LV_SYMBOL_WARNING " Shut down?\nPowers the device off.",
                  [](lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); });
   });
+  // Sliders, Android quick-settings style: brightness + volume (encoder: press
+  // to enter edit, rotate to change, press to commit).
+  lv_obj_t *bl = lv_label_create(card);
+  lv_label_set_text(bl, "\U0001F506 Brightness");
+  lv_obj_t *bri = lv_slider_create(card);
+  lv_slider_set_range(bri, 5, 255);
+  lv_slider_set_value(bri, s_brightness, LV_ANIM_OFF);
+  lv_obj_set_width(bri, LV_PCT(100));
+  lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_add_flag(bri, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+  lv_group_add_obj(s_modalGroup, bri);
+  lv_obj_t *vl = lv_label_create(card);
+  lv_label_set_text(vl, "\U0001F50A Volume");
+  lv_obj_t *vol = lv_slider_create(card);
+  lv_slider_set_range(vol, 1, 100);
+  lv_slider_set_value(vol, audioVolume(), LV_ANIM_OFF);
+  lv_obj_set_width(vol, LV_PCT(100));
+  lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_add_flag(vol, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+  lv_group_add_obj(s_modalGroup, vol);
   modalBtn(card, LV_SYMBOL_CLOSE " Close", modalCancelCb);
   if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
@@ -3392,7 +3424,7 @@ void screenService() {
       if (!pressStart) pressStart = millis();
       else if (!fired && millis() - pressStart > 700) {
         fired = true;
-        if (!bingoOverlay) openQuick(nullptr);  // openQuick toggles (opens/closes)
+        if (!bingoOverlay) { openQuick(nullptr); s_swallowRelease = true; }  // swallow the keyup
       }
     } else { pressStart = 0; fired = false; }
   }
