@@ -56,6 +56,14 @@ and **want_response = true**. Three deliberate properties:
 Net effect: fast, polite, active FIRST-CONTACT discovery instead of passive
 waiting; "still here?" after that rides on passive direct frames.
 
+**The suppression composes with hop 0/0 in our favor.** The 12 h budget burns
+only on nodes that HEAR the beacon — and only direct neighbors ever do. A
+distant node never receives it, never replies, never gets suppressed: it
+stays "virgin" for us until it enters range, and then it is GUARANTEED to
+answer its first beacon. A relayed (mesh-wide) beacon would do the opposite —
+every node would spend its one reply while still far away and sit out the
+12 h window exactly when it finally got close.
+
 ### Honest caveat
 
 Directness is a header claim, not a proof — a crafted frame can claim 0/0
