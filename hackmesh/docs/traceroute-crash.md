@@ -29,6 +29,22 @@ real dump.
   CONTROL/END.
 - Web tab ("tr-crash") offers the same parameters via `POST /api/tools/trkill`.
 
+## Forensics (2026-08): crash confirmed on CURRENT official firmware
+
+The sample dump (`tools/crashdecode/samples/c6-traceroute-wdt.txt`) was
+reverse-pinned by address containment against official `debug-elfs-esp32c6`
+release zips:
+
+- victim: **M5Stack Unit C6L, official v2.7.26.54e0d8d** (Saved PC inside
+  `NetworkInterface::macAddress()` only in that version; 2.7.24/2.7.19 ruled
+  out by containment).
+- MEPC inside `vPortEnterCritical` + `TG0_WDT_HPSYS` reset => the CPU was
+  spinning on a lock when the **interrupt watchdog** fired.
+- RA inside `_dtoa_r` (dtoa.c) => it was stuck in a **`%f` printf** — matching
+  the reply path's float SNR logging (`printRoute` "%.2fdB"). The wedge is a
+  stdio/lock deadlock during float formatting on the single-core C6, not a
+  hop-logic loop.
+
 ## After the crash
 
 Grab the victim's serial dump and symbolize it with
