@@ -24,12 +24,16 @@ class TraceCrash : public Tool {
 
  private:
   void fireOne(uint32_t from);
+  void fireRouting(uint32_t from);
 
   PacketBus *bus_ = nullptr;
   bool active_ = false;
   uint32_t target_ = 0;
   uint32_t baseFrom_ = 0;
   bool randomFrom_ = true;  // from==0 => fresh random unknown id per packet
+  bool vecT_ = true;        // traceroute vector (classic; both unset => this one)
+  bool vecR_ = false;       // routing want_response assert (GHSA-4q84, old fw)
+  int cur_ = 0;             // round-robin over enabled vectors
   uint8_t channel_ = 0x08;
   uint8_t key_[32];
   size_t keyLen_ = 0;

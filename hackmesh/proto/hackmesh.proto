@@ -184,6 +184,13 @@ message TraceCrash {
   int32 count = 5;         // total packets, 0 = continuous
   uint32 interval_ms = 6;  // gap between packets (0 => 500 ms)
   bool stop = 7;
+  // Crash vectors (checkboxes on the UI; both unset = traceroute, the classic).
+  // With several enabled, the tool alternates one after another per packet.
+  bool traceroute = 8;     // Data{TRACEROUTE_APP, want_response}, empty RouteDiscovery
+                           // -> %f stdio-lock wedge (single-core, confirmed ESP32-C6)
+  bool routing = 9;        // Data{ROUTING_APP, Routing{error_reason=NO_RESPONSE},
+                           // want_response} -> allocReply assert(0) on fw before
+                           // dc100e4d3 (2025-03-16); broadcast works
 }
 
 // Actual logs — first-class, typed, not loose text frames.
