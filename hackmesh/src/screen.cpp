@@ -810,7 +810,7 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *taApSsid, *taApPass, *ddRadio, *ddHop;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
 static lv_obj_t *swBlWantResp;  // "want response" toggle - provoke NodeInfo replies
-static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText;
+static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText, *swImpWipe;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
 static uint32_t s_atkNode = 0;  // attack target stashed via Node DB "Use for attacks"
 // If s_atkNode is set, arm the attack page with it: select it in this dropdown
@@ -1377,6 +1377,7 @@ static void impSendConfirmed(lv_event_t *) {
   im.from = s_impFrom;  // 0 (no nodes) -> device picks a random spoofed id
   im.channel = (uint8_t)strtoul(lv_textarea_get_text(taImpChan), nullptr, 16);
   im.key.size = b64decode(lv_textarea_get_text(taImpKey), im.key.bytes, sizeof(im.key.bytes));
+  im.nodeinfo_wipe = lv_obj_has_state(swImpWipe, LV_STATE_CHECKED);
   strlcpy(im.text, lv_textarea_get_text(taImpText), sizeof(im.text));
   uint8_t buf[300];
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
@@ -1385,8 +1386,12 @@ static void impSendConfirmed(lv_event_t *) {
 }
 // Impersonate forges a message from another node - gate it behind a confirm.
 static void impSendCb(lv_event_t *) {
-  confirmModal(LV_SYMBOL_WARNING " Send as a spoofed node?\nTransmits a forged message onto the mesh.",
-               impSendConfirmed);
+  if (lv_obj_has_state(swImpWipe, LV_STATE_CHECKED))
+    confirmModal(LV_SYMBOL_WARNING " Identity-wipe this node?\nSends a NodeInfo AS the victim with a foreign MAC. On fw <= 2.7.4 the victim renumbers itself on next reboot — its id is abandoned.",
+                 impSendConfirmed);
+  else
+    confirmModal(LV_SYMBOL_WARNING " Send as a spoofed node?\nTransmits a forged message onto the mesh.",
+                 impSendConfirmed);
 }
 static void openImpersonate(lv_event_t *) {
   s_attackFocus = 1;  // "Impersonate" in Attack utils
@@ -1430,6 +1435,7 @@ static void openImpersonate(lv_event_t *) {
   taImpChan = txtField(page, "channel hash (hex)", "0x08");
   taImpKey = txtField(page, "key base64 (AQ==)", "AQ==");
   taImpText = txtField(page, "message", "");
+  swImpWipe = switchRow(page, "identity wipe (NodeInfo, fw<=2.7.4)", false, nullptr);
   addBtn(page, LV_SYMBOL_PLAY " Send", impSendCb);
   addBack(page, attackBackCb);
   lv_group_focus_obj(taImpText);

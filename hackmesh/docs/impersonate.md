@@ -65,8 +65,38 @@ from X → relays carry them, victim decrypts. You chat **as X**, through
   *encrypt* PKI DMs — hackmesh currently only does channel AES-CTR
   (`meshcrypto`). Until then the PKI-chat half is documented, not weaponized.
 
+## Identity wipe: forced renumber (fw ≤ 2.7.4)
+
+The `identity wipe` mode (switch on the page / checkbox on the tab) sends a
+NodeInfo **from the victim's own id** with a random foreign macaddr. On
+firmware ≤ 2.7.4 the victim's `NodeInfoModule::handleReceivedProtobuf` has no
+self guard, so `nodeDB->updateUser(victimId, ...)` plants the foreign mac (and
+names) in the victim's **own** NodeDB entry. On its next boot,
+`NodeDB::pickNewNodeNum()` finds an entry at its nodenum whose macaddr
+doesn't match its own — "Our desired nodenum is invalid or in use" — and
+**picks a new random id**. The victim's identity is gone; DMs to the old id
+die; the abandoned id is claimable.
+
+Version window (pinned by tag inspection, not guesswork):
+
+- **≤ 2.5.x**: vulnerable — no self guard in `updateFrom` either.
+- **2.6.0 – 2.7.4**: vulnerable — `updateFrom` gained a self guard in 2.6,
+  but `updateUser` is called by the module *directly*, bypassing it; the
+  module-level guard was still missing.
+- **≥ 2.7.5**: fixed — `NodeInfoModule` ignores packets "from our own node".
+
+**The full chain:** identity-wipe the victim → fire a crash vector (2 or 3
+work on everything < 2.6.2, inside the wipe window) to force the reboot → the
+victim comes back as a random stranger → **claim the abandoned id** (this
+tool, or Node DB → clone identity). Per the first-seen rule (previous
+section), nodes that never met the real victim also trust *your* first
+NodeInfo at that id — pubkey included. Complete identity theft: the mesh
+keeps talking to the old id, which is now you.
+
 ## Implementation pointers
 
-- `tools/impersonate/impersonate.cpp` — single packet via `meshSendPacket`.
-- Page: `src/screen.cpp` (`openImpersonate`); web tab: `impersonate` in
-  `web/app.js`.
+- `tools/impersonate/impersonate.cpp` — single packet via `meshSendPacket`;
+  `sendText` (forged text) and `sendNodeInfoWipe` (forced-renumber wipe).
+- Page: `src/screen.cpp` (`openImpersonate`, wipe switch + separate confirm);
+  web tab: `impersonate` in `web/app.js` (wipe checkbox, crafts the NodeInfo
+  client-side via `encodeData`).

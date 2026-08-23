@@ -152,6 +152,13 @@ message Impersonate {
   uint32 channel = 3;  // header channel hash byte (0 => 0x08 default)
   bytes key = 4;       // channel PSK (empty/1/16/32; empty => default)
   string text = 5;     // the message text
+  // Identity wipe: instead of text, send a NODEINFO from `from` with a random
+  // foreign macaddr. On fw <= 2.7.4 the victim's NodeInfoModule has no self
+  // guard, so the victim's OWN nodedb entry gets the foreign mac; on its next
+  // reboot pickNewNodeNum() sees the conflict and renumbers the victim — its
+  // old id is abandoned (and claimable). Chain with a crash vector to force
+  // the reboot. Fixed in v2.7.5 (module-level self guard).
+  bool nodeinfo_wipe = 6;
 }
 
 // node-blast command — the REST body (protobuf, not JSON). Cycles through a
