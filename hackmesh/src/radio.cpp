@@ -172,6 +172,28 @@ static int beginSelected(float freq, const Modem &m) {
 #endif
 }
 
+// TxDone as a REGISTER poll (not just the DIO1 edge): the LR1121 can hold DIO1
+// latched-high from a previous IRQ, in which case no new rising edge ever comes
+// and an edge-only wait would time out every TX. RadioLib's blocking transmit()
+// polled the register for the same reason.
+// RadioLib 7 unified the IRQ read as getIrqFlags() on all three families; the
+// TX_DONE bit position differs per chip.
+#ifdef HM_DUAL_RADIO
+static bool rTxDone() {
+  switch (s_active) {
+    case RADIO_EXT_SX: return extSx.getIrqFlags() & RADIOLIB_SX126X_IRQ_TX_DONE;
+    case RADIO_EXT_LR: return extLr.getIrqFlags() & RADIOLIB_LR11X0_IRQ_TX_DONE;
+    default:           return radio.getIrqFlags() & RADIOLIB_LR11X0_IRQ_TX_DONE;
+  }
+}
+#elif defined(HACKMESH_RADIO_LR1121)
+static bool rTxDone() { return radio.getIrqFlags() & RADIOLIB_LR11X0_IRQ_TX_DONE; }
+#elif defined(HACKMESH_RADIO_SX1262)
+static bool rTxDone() { return radio.getIrqFlags() & RADIOLIB_SX126X_IRQ_TX_DONE; }
+#else
+static bool rTxDone() { return radio.getIrqFlags() & RADIOLIB_SX127X_CLEAR_IRQ_FLAG_TX_DONE; }
+#endif
+
 static volatile bool rxFlag = false;
 static volatile bool txing = false;  // true across transmit()+re-arm
 static bool ready = false;
@@ -211,6 +233,7 @@ static void txTask(void *) {
     xSemaphoreTake(spiLock(), portMAX_DELAY);  // shared SPI bus (display/SD too)
     txing = true;   // gate onRx across TX + re-arm (shared DIO1 TxDone/RxDone)
     txDone = false;
+    s_lastTxMs = millis();  // top-bar TX indicator: lit FROM TX START (airtime visible)
     uint32_t t0 = millis();
     int tst = rStartTransmit(job.buf, job.len);
     xSemaphoreGive(spiLock());  // SPI is FREE during the airtime
@@ -219,10 +242,16 @@ static void txTask(void *) {
       logf("radio: startTransmit err %d", tst);
       continue;
     }
-    while (!txDone && millis() - t0 < 3000) vTaskDelay(pdMS_TO_TICKS(2));  // wait for TxDone
-    bool ok = txDone;
+    bool ok = false;
+    while (millis() - t0 < 3000) {
+      if (txDone) { ok = true; break; }  // DIO1 edge fast-path
+      xSemaphoreTake(spiLock(), portMAX_DELAY);
+      bool d = rTxDone();  // register poll: catches a latched/already-high DIO1
+      xSemaphoreGive(spiLock());
+      if (d) { ok = true; break; }
+      vTaskDelay(pdMS_TO_TICKS(2));
+    }
     uint32_t took = millis() - t0;
-    s_lastTxMs = millis();  // top-bar TX indicator
     // Re-arm RX. The LR11x0 needs its PREAMBLE LENGTH re-applied after a transmit
     // or RX silently fails — this is the real cause of "deaf after TX". Meshtastic's
     // LR11x0Interface::startReceive() does exactly this ("Solve RX ack fail after
