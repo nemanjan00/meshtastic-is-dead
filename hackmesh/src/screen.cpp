@@ -3468,16 +3468,18 @@ void screenService() {
     } else {
       snprintf(l, sizeof(l), "%d dBm  (%us ago)", r, (unsigned)(age / 1000));
       audioBegin();  // lazy init on first reading
-      // Gap follows the inverse-SQUARE law: P (linear) falls with d^2, so
-      // 1/sqrt(P) tracks actual distance. dBm is base-10: P = 10^(dBm/10) mW,
-      // hence gap_ms ~ 10^(-dBm/20). Rate is logarithmic in power (square wave
-      // of distance). The STRONG end must stay audible: -30 dBm ~32ms gap vs
-      // 0 dBm ~1ms -> nearly solid tone (floor 5ms, short 40ms blips keep the
-      // close range resolvable). Weak end clamps at 1.5s.
+      // Dual coding over the FULL -120..0 dBm range:
+      //  - PITCH: 4 octaves, log-spaced (150 Hz @ -120 -> 2400 Hz @ 0). Ears
+      //    resolve pitch logarithmically, so every ~10 dB is a clear step
+      //    (~4 semitones) everywhere, no dead zones.
+      //  - RATE: inverse-square urgency (gap ~ 10^(-dBm/20); P = 10^(dBm/10),
+      //    1/sqrt(P) ~ distance). Saturates at the ends - pitch resolves those.
+      int rr = r < -120 ? -120 : (r > 0 ? 0 : r);
+      int hz = (int)(150.0f * powf(2.0f, (rr + 120) * 4.0f / 120.0f));
       int off = (int)powf(10.0f, -r / 20.0f);
       if (off < 5) off = 5;
-      if (off > 1500) off = 1500;
-      audioPulseSquare(784, 40, (uint16_t)off);  // 784 Hz (G5) square-wave blips
+      if (off > 2000) off = 2000;
+      audioPulseSquare((uint16_t)hz, 40, (uint16_t)off);
       if (dfChart && dfSeries) {  // append the reading to the live trace
         lv_chart_set_next_value(dfChart, dfSeries, r);
         lv_chart_refresh(dfChart);
