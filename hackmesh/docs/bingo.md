@@ -29,11 +29,12 @@ A 3 s cooldown between alerts keeps a chatty neighbor from strobing it.
 
 ## Persistent history
 
-Every trigger appends one line to `/bingo.log` on the SD card
-(`epoch  node  rssi dBm  lat,lon` — our GPS position at the moment of the
-direct contact, when there's a fix; name resolved from the Node DB). The BINGO page
-lists the last 8 entries; the log is append-only and survives reboots — pull
-the card for the full trail. No-op on boards without a card slot.
+Every trigger appends one line to a 24-entry RAM ring AND to `/bingo.log`
+when a card is present (`epoch  node  rssi dBm  lat,lon` — our GPS position
+at the moment of the direct contact, when there's a fix; name resolved from
+the Node DB). The BINGO page lists the last 8 ring entries — works with no
+card (Heltec included); the SD log is append-only and survives reboots for
+the full trail.
 
 ## The beacon — why it is the way it is
 
