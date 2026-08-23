@@ -94,6 +94,23 @@ from X → relays carry them, victim decrypts. You chat **as X**, through
   *encrypt* PKI DMs — hackmesh currently only does channel AES-CTR
   (`meshcrypto`). Until then the PKI-chat half is documented, not weaponized.
 
+## Forged DMs vs the PKI downgrade fix (CVE-2025-53627)
+
+What happens to a channel-PSK (non-PKI) DM spoofed as a pubkey-having node
+depends sharply on the recipient's version:
+
+- **fw < 2.7.15**: accepted and displayed as a normal DM from the spoofed
+  node — no downgrade indication anywhere (device UI *or* phone apps, which
+  couldn't tell PKI from legacy at all). Full DM forgery; this tool does it
+  out of the box (channel-PSK text to the target).
+- **fw ≥ 2.7.15**: dropped at decode — `perhapsDecode` logs "Rejecting legacy
+  DM" and returns DECODE_FAILURE (Router.cpp:542). **But the check is narrow:**
+  only `TEXT_MESSAGE_APP` DMs to the node, and licensed-ham recipients are
+  exempt. Every other portnum (position, waypoint, admin probes, telemetry)
+  and every *broadcast* text still processes via channel crypto. So the
+  forgery surface shrank to "no fake texts on current fw" — the rest of the
+  DM-shaped game (and all broadcast spoofing) is unchanged.
+
 ## Replay: authenticity is not freshness (works on 2.8 signed packets too)
 
 Packet signing (XEdDSA, 2.8-era) proves a packet came from the key holder —
