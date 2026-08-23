@@ -56,6 +56,32 @@ forwarded. Every vulnerable neighbor in range goes down. Fixed by the same
 released in 2.6.2. Harness-verified: crashes v2.6.1, survives v2.6.2
 (`docs/fuzzing.md`).
 
+## Vector 5: packet-pool exhaustion — audit 2026-08 (no upstream fix, any version)
+
+Flood-assisted, unlike the single-packet vectors. The victim's static packet
+pool (46–70 entries on nRF52/RP2040/ESP32-without-PSRAM) returns NULL when
+drained, and every RX/relay/ack call site derefs the allocation unchecked
+(`RadioLibInterface:591` on first RX, `NextHopRouter:148/35` on relay,
+`Router:210` via `allocForSending` on ack/nak, `MeshService:114` on
+phone-forward, `NodeInfoModule:63` on changed-name NodeInfo). Two packet
+shapes alternate (4:1):
+
+- **PIN**: DM to a fake third party (`0xDEADBEEF`) with `next_hop` = the
+  victim's low id byte and hops left. The victim relays it and parks a
+  `PendingPacket` in its retransmission map (~4–12 s each), one per distinct
+  from/id — unique every tick. TX-queue and toPhone slots fill alongside.
+- **TRIGGER**: want_ack DM to the victim itself, forcing the ack path's
+  `allocAckNak → allocForSending → allocZeroed()` deref. Once the pool is
+  dry, every pin is also a trigger — the RX alloc derefs first.
+
+Uses the **target** field (unlike vectors 3/4) — it is the next-hop victim.
+Keep it running: this is probabilistic, not one-shot; time-to-kill depends on
+airtime preset and how busy the victim's phone link is. PSRAM/STM32WL targets
+abort on `assert(p)` under whole-heap exhaustion instead (much harder).
+Found by the 2026-08 code audit; no upstream fix exists — the hardening
+commits never touched the pool. This is the vector for **nRF52 screenless**
+(T1000-E's previously empty cell) on any firmware version.
+
 ## Usage
 
 - Target from the Node DB ("Use for attacks" prefill) or the dropdown; from
@@ -66,8 +92,8 @@ released in 2.6.2. Harness-verified: crashes v2.6.1, survives v2.6.2
   another per packet.
 - **Vectors 3 (union overflow) and 4 (telemetry) are broadcast-only** — the
   crash is on the victim's own rebroadcast/render/log path, so they ignore
-  the target field and hit every vulnerable node in range. Vectors 1 and 2
-  use the picked target.
+  the target field and hit every vulnerable node in range. Vectors 1, 2 and 5
+  use the picked target (5 needs it as the next-hop relay victim).
 - Interval default 500 ms; count 0 = continuous. Stop via the same page or
   CONTROL/END.
 - Web tab ("crash") offers the same parameters via `POST /api/tools/trkill`.
@@ -180,8 +206,19 @@ Notable finds:
 
 ## Bug-class taxonomy (2026-08): what's covered vs ruled out
 
-The four vectors map onto four crash *classes*; the rest of the taxonomy was
-swept and is empty for unauthorized single-packet RF crashes:
+The five vectors map onto five crash *classes*; the rest of the taxonomy was
+swept and is empty for unauthorized RF crashes. Coverage by version/platform:
+
+| vector | class | versions | platforms |
+|---|---|---|---|
+| 1 traceroute | deadlock/WDT wedge (`%f` stdio lock) | v2.5.0 → latest | single-core ESP32 (C6 confirmed) |
+| 2 routing | assertion failure | < 2.6.2 | all (shared router C++) |
+| 3 union overflow | memory corruption (type confusion) | < 2.6.2 | all |
+| 4 telemetry | stack overflow (dtostrf) + `%f` wedge | latest (fix 2.8-dev only) | nRF52/RP2040/STM32 (needs screen) + single-core ESP32 |
+| 5 pool exhaust | missing NULL checks under exhaustion | any (unfixed) | nRF52/RP2040/ESP32-no-PSRAM (incl. screenless) |
+
+Empty cells on latest firmware: **dual-core ESP32** (heap String, two cores
+absorb the wedge, PSRAM pool) — nothing yet. Everything else is covered.
 
 | class | status |
 |---|---|
@@ -194,7 +231,7 @@ swept and is empty for unauthorized single-packet RF crashes:
 | recursion → stack exhaustion | admin-gated only (`Channels::getKey`) |
 | NULL derefs | config-gated (SerialModule NMEA mode) or phone/API-side |
 | races (AirTime etc., `f5314148c`) | real but not deterministically craftable; needs threaded stress, not packets |
-| **missing NULL checks under pool/heap exhaustion** | **found by code audit (2026-08)**: `MemoryPool::alloc` returns NULL on static-pool exhaustion and RX/relay/ack call sites deref it (`RadioLibInterface.cpp:591`, `NextHopRouter.cpp:148/35`, `Router.cpp:210` via `allocForSending`, `MeshService.cpp:114` via `sendToPhone`, `NodeInfoModule.cpp:63`). Needs a sustained flood (~16 pinned relay retransmissions + full TX/toPhone queues) — flood-assisted, not single-packet; embedded static-pool targets (nRF52/RP2040/ESP32-no-PSRAM); PSRAM/STM32WL abort on `assert(p)` instead. Candidate vector, probabilistic. |
+| **missing NULL checks under pool/heap exhaustion** | **vector 5** (flood-assisted: pin retransmission entries until the static pool drains; nRF52/RP2040/ESP32-no-PSRAM, any version) |
 | heap/queue/nodedb exhaustion | flood-class soft DoS, not a crafted-packet crash |
 | app-side decode crashes | CVE-2026-42566 class — kills the *phone*, not the radio |
 
@@ -248,9 +285,10 @@ that's the bug-report workflow.
 
 - `tools/trkill/trkill.cpp` — vector round-robin in `tick()`, `fireOne()`
   (traceroute), `fireRouting()` (routing assert), `fireUnionOverflow()`
-  (CVE-2025-24797, via `MeshSendOpts.rawData` verbatim Data plaintext) and
+  (CVE-2025-24797, via `MeshSendOpts.rawData` verbatim Data plaintext),
   `fireTelemetryFloat()` (FLT_MAX metrics, cycling all four Telemetry
-  variants via upstream nanopb telemetry.pb.h).
+  variants) and `firePoolExhaust()` (pin/trigger flood, uses
+  `MeshSendOpts.nextHop`).
 - On-screen page + confirm gate + vector switches: `src/screen.cpp`
   (`openTrkill`, page titled "Crash").
 - Web tab: `tools/trkill/ui.js` (node-db picker fed by the shared registry).

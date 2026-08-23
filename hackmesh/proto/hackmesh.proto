@@ -199,6 +199,11 @@ message TraceCrash {
                               // renders via String(float)/dtostrf into char[33] ->
                               // overflow on nRF52/RP2040/STM32 (upstream #10862,
                               // fixed only on 2.8-dev). Broadcast; needs a screen
+  bool pool_exhaust = 12;  // flood-assisted: pin the victim's static packet pool
+                           // (DMs routed via next_hop=victim park retransmission
+                           // entries) until an RX/relay/ack allocCopy derefs NULL.
+                           // nRF52/RP2040/ESP32-no-PSRAM, any version (audit 2026-08);
+                           // uses target as the next-hop victim
 }
 
 // Actual logs — first-class, typed, not loose text frames.

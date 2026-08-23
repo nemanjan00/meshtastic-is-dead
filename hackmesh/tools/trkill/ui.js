@@ -29,6 +29,7 @@ const tk = state({
   vecRouting: false,
   vecUnion: false,
   vecTelemetry: false,
+  vecPool: false,
   running: false,
 });
 
@@ -64,6 +65,7 @@ async function start() {
     routing: !!tk.vecRouting,
     union_overflow: !!tk.vecUnion,
     telemetry_float: !!tk.vecTelemetry,
+    pool_exhaust: !!tk.vecPool,
   });
   tk.running = true;
 }
@@ -134,6 +136,10 @@ function view() {
     el("label", { class: "blast-row", title: "telemetry metrics at FLT_MAX — screen renders via dtostrf into char[33] and overflows on nRF52/RP2040/STM32 (upstream #10862, fixed only on 2.8-dev). Broadcast; victim needs a screen showing telemetry" }, [
       el("input", { type: "checkbox", bind: [tk, "vecTelemetry"] }),
       el("span", { class: "keylbl" }, "telemetry float (nRF52 scr / C6 %f)"),
+    ]),
+    el("label", { class: "blast-row", title: "flood-assisted: DMs routed via next_hop=victim park retransmission entries until the static packet pool drains and an RX/relay/ack alloc derefs NULL (audit 2026-08, no upstream fix). nRF52/RP2040/ESP32-no-PSRAM, any version. Needs the target set; keep it running" }, [
+      el("input", { type: "checkbox", bind: [tk, "vecPool"] }),
+      el("span", { class: "keylbl" }, "pool exhaust (nRF52/RP2040, flood)"),
     ]),
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (tk.running ? " on" : ""), onclick: start }, "start"),
