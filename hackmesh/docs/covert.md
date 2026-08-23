@@ -82,6 +82,14 @@ Select mode in Covert options: **off** = PKI-DM (no mesh key needed), **on** =
 stego telemetry (key field = the mesh channel PSK; from = picked node or
 random). In stego mode X/Y are optional — broadcast needs no pair.
 
+**Detection side:** a defensive parser sees straight through it.
+[protokai](https://github.com/nemanjan00/protokai) compiles the schema into
+Kaitai Struct specs whose parsers *keep* unknown fields as raw bytes — tag 99
+shows up as an `unknown_field` entry with the `CV` text intact (and the
+Kaitai Web IDE visualizes it with real field names). Same tool is the right
+post-mortem inspector for our own hostile captures (stray bytes, wrong wire
+types, tampered frames) that strict runtimes refuse to parse at all.
+
 ## Implementation pointers
 
 - `tools/covert/covert.{h,cpp}` — session (pair + key), TX via
