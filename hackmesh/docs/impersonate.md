@@ -103,6 +103,38 @@ invalidate the signature unless the scheme excludes the id from the signed
 blob (verify when 2.8 signing lands — verbatim replay is the safe mode
 there).
 
+### Scaling it: capture files, amplification, and the perpetual loop
+
+- **The recorder already exists**: microSD capture writes every RF frame
+  (with rssi/snr/geotag) to HMC1 files, and any saved file replays on-air at
+  500 ms/frame (`docs/sd-capture.md`). Record a busy mesh for hours, replay
+  later — at file scale, not 24-frame-ring scale.
+- **Replayed *requests* re-stimulate the mesh**: replay a want_response
+  NodeInfo/Position and every node answers *again*. A captured corpus of
+  request packets is a broadcast stimulus generator — free amplification,
+  and it doubles as feedstock for the pool-exhaustion crash vector (every
+  re-answered reply churns the victim's pool and PacketHistory).
+- **The loop is self-sustaining**: replaying fills PacketHistory just like
+  live traffic. With a corpus larger than the history capacity, by the time
+  you finish replaying it, the *first* packets you replayed have already
+  been evicted again — so the same file can be looped forever. No waiting
+  for expiry; the replay itself is the expiry.
+
+### The 2.8 downgrade angle + the permanent lockout
+
+Mixed meshes must interoperate, so 2.8 nodes will keep accepting *unsigned*
+traffic from pre-2.8 nodes (signing isn't in our tree to verify the exact
+policy — flag for bench) — and unsigned is what an attacker crafts without
+keys. So signing protects signed-node ↔ signed-node traffic, but the
+tamper/evict/key-swap game below the signing layer stays open. And the
+lockout is permanent once a key lands: since 2.6.3, `updateUser` refuses to
+overwrite an existing public key with a *different* one — "if the key
+doesn't match, don't update nodeDB at all". So if the attacker's key for X
+gets in first (first-seen, post-eviction, or post-wipe), **the real X's own
+NodeInfo is rejected from then on** — the real node cannot reclaim its
+identity short of a manual DB clear. Evict → respawn → the victim is
+locked out of their own name permanently.
+
 ## Identity wipe: forced renumber (fw ≤ 2.7.4)
 
 The `identity wipe` mode (switch on the page / checkbox on the tab) sends a
