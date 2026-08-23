@@ -114,9 +114,13 @@ static void es8311ApplyRoute() {  // ES8311 SYS9 (0x13) bit4 HPSW: 1=HP, 0=spk/l
 static void toneTask(void *) {
   const int N = 256;  // stereo frames per write
   static int16_t buf[N * 2];
-  const uint32_t bufMs = (uint32_t)(N * 1000 / SAMPLE_RATE);  // ~16 ms per write
+  // (per-buffer ms quantization removed — the pulse envelope is per-sample now)
   float phase = 0.0f;
-  uint32_t cyc = 0;  // ms position within the on/off pulse cycle
+  // Pulse envelope tracked in SAMPLES, not per-buffer: the old per-buffer check
+  // quantized the gap to ~16 ms steps (only a handful of audible rates). Per-
+  // sample makes the DF rate continuous/interpolated.
+  static uint32_t pulsePos = 0;
+  static uint32_t lastOn = 0, lastOff = 0;
   for (;;) {
     uint32_t hz = s_toneHz, onMs = s_onMs, offMs = s_offMs;
     if (s_melLen) {  // a melody overrides steady/pulse tones until it ends
@@ -128,24 +132,29 @@ static void toneTask(void *) {
       hz = s_melHz;
       onMs = offMs = 0;  // steady for the note's duration
     }
-    // Steady tone when on/off are 0; otherwise pulse: sound for onMs, silent for
-    // offMs (a rate-coded "beep" — see audioPulse()).
-    bool sound = (onMs == 0 && offMs == 0) ? (hz != 0) : ((cyc % (onMs + offMs)) < onMs);
-    cyc += bufMs;
-    if (!sound || hz == 0 || s_muted) {
-      memset(buf, 0, sizeof(buf));
-    } else {
-      float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
-      float amp = 70.0f * (float)s_vol;  // volume 1..100 -> 70..7000
-      bool sq = s_square;
-      for (int i = 0; i < N; i++) {
+    if (onMs != lastOn || offMs != lastOff) {  // rate changed -> start on a beep
+      lastOn = onMs;
+      lastOff = offMs;
+      pulsePos = 0;
+    }
+    bool steady = (onMs == 0 && offMs == 0);
+    uint32_t cycSamp = ((onMs + offMs) * SAMPLE_RATE) / 1000;
+    uint32_t onSamp = (onMs * SAMPLE_RATE) / 1000;
+    float inc = 2.0f * (float)M_PI * (float)hz / (float)SAMPLE_RATE;
+    float amp = 70.0f * (float)s_vol;  // volume 1..100 -> 70..7000
+    bool sq = s_square;
+    for (int i = 0; i < N; i++) {
+      bool on = steady || pulsePos < onSamp;
+      if (!steady && ++pulsePos >= cycSamp) pulsePos = 0;
+      int16_t smp = 0;
+      if (on && hz != 0 && !s_muted) {
         float w = sinf(phase);
-        int16_t s = (int16_t)((sq ? (w >= 0 ? 1.0f : -1.0f) : w) * amp);
+        smp = (int16_t)((sq ? (w >= 0 ? 1.0f : -1.0f) : w) * amp);
         phase += inc;
         if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
-        buf[2 * i] = s;
-        buf[2 * i + 1] = s;
       }
+      buf[2 * i] = smp;
+      buf[2 * i + 1] = smp;
     }
     s_i2s.write((uint8_t *)buf, sizeof(buf));  // blocks -> paces at the sample rate
   }
