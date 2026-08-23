@@ -38,6 +38,28 @@ against relay floods.
 Relay reach: the packet travels exactly as far as a real PKI DM between X
 and Y would — the whole point.
 
+## Variant: channel-PSK + custom portnum (mesh key known)
+
+The PKI shape is only needed when you DON'T have the mesh's channel key. If
+you do (public default, 1B-bruteforced, or shared), the simpler cloak works
+too: an ordinary channel-encrypted DM between the borrowed pair with an
+**unusual portnum**. The real Y decrypts it fine, but no module claims an
+unknown portnum (`MeshModule::callModules` dispatches by `wantPacket` — no
+takers, packet silently dropped; at most a benign phone notification). The
+peer with the same convention reads it.
+
+So there are two covert modes, by key situation:
+
+- **No mesh key** → this tool's PKI shape (channel hash 0, PRIVATE_APP+magic)
+  — relays flood it unread.
+- **Mesh key known** → plain channel-PSK DM with a changed portnum — and the
+  regular **Chat** tool already does exactly this (its portnum is
+  configurable): chat on port 42 and the mesh sees nothing but a DM that
+  goes nowhere.
+
+Both ride borrowed identities; both are invisible to the relayed mesh beyond
+"two known nodes exchanging DMs that fail to decode/use."
+
 ## Implementation pointers
 
 - `tools/covert/covert.{h,cpp}` — session (pair + key), TX via
