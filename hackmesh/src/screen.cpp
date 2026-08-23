@@ -98,6 +98,16 @@ static bool bingoDismiss = false;  // set by any UI input while the overlay is u
 static bool s_bingoOn = false;  // off by default
 static bool s_bingoBeacon = false;  // announce our NodeInfo every 10 s, hop 0/0
 static bool s_bingoAny = false;     // no RSSI threshold: every direct frame BINGOs
+// BINGO history lives in RAM first (no-SD boards too) AND appends to
+// /bingo.log when a card is present.
+#define BINGO_HIST 24
+static char s_bingoHist[BINGO_HIST][64];
+static int s_bingoHistHead = 0, s_bingoHistCount = 0;
+static void bingoHistAdd(const char *line) {
+  strlcpy(s_bingoHist[s_bingoHistHead], line, 64);
+  s_bingoHistHead = (s_bingoHistHead + 1) % BINGO_HIST;
+  if (s_bingoHistCount < BINGO_HIST) s_bingoHistCount++;
+}
 // Request a BINGO dismiss, but ignore input for the first 500 ms so a stray
 // trackball pulse / phantom touch can't kill the alert the instant it appears.
 static void bingoTryDismiss() {
@@ -2008,13 +2018,11 @@ static void openBingo(lv_event_t *) {
     s_bingoAny = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
   });
-  if (sdcapPresent()) {  // persistent history (newest last)
-    static char evs[8][64];
-    int ne = sdcapTail("/bingo.log", evs, 8);
-    if (ne) {
-      fieldLabel(page, "recent BINGOs (epoch  node  rssi)");
-      for (int i = 0; i < ne; i++) infoRow(page, evs[i]);
-    }
+  if (s_bingoHistCount) {  // persistent history (RAM ring; SD gets a copy)
+    fieldLabel(page, "recent BINGOs (epoch  node  rssi  pos)");
+    int start = s_bingoHistCount > 8 ? s_bingoHistCount - 8 : 0;
+    for (int i = start; i < s_bingoHistCount; i++)
+      infoRow(page, s_bingoHist[(s_bingoHistHead - s_bingoHistCount + i + BINGO_HIST) % BINGO_HIST]);
   }
   addBack(page, utilsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
@@ -3243,13 +3251,17 @@ static void showBingo(uint32_t from, int rssi) {
   lv_obj_clear_flag(bingoOverlay, LV_OBJ_FLAG_SCROLLABLE);
   char name[48];
   if (!nodeDbName(from, name, sizeof(name))) snprintf(name, sizeof(name), "!%08x", (unsigned)from);
-  // Whole splash in the big font (size 30, keeps Serbian glyphs in node names) so
-  // it's legible across the room - not just the title.
+  // The emblem over the title, scaled to fit the short landscape screen; big
+  // font (size 30, keeps Serbian glyphs in node names) - legible across a room.
+  lv_obj_t *img = lv_img_create(bingoOverlay);
+  lv_img_set_src(img, &hm_splash);
+  lv_img_set_zoom(img, 102);  // 40% (80x64) - full 200x160 doesn't fit 222px tall
+  lv_obj_align(img, LV_ALIGN_CENTER, 0, -68);
   lv_obj_t *title = lv_label_create(bingoOverlay);
   lv_label_set_text(title, "BINGO!");
   lv_obj_set_style_text_font(title, &hm_font_big, 0);
   lv_obj_set_style_text_color(title, lv_color_hex(0x282a36), 0);
-  lv_obj_align(title, LV_ALIGN_CENTER, 0, -56);
+  lv_obj_align(title, LV_ALIGN_CENTER, 0, -14);
   lv_obj_t *det = lv_label_create(bingoOverlay);
   char t[96];
   snprintf(t, sizeof(t), "are you\n%s?\n%d dBm", name, rssi);
@@ -3257,7 +3269,7 @@ static void showBingo(uint32_t from, int rssi) {
   lv_obj_set_style_text_font(det, &hm_font_big, 0);
   lv_obj_set_style_text_color(det, lv_color_hex(0x282a36), 0);
   lv_obj_set_style_text_align(det, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(det, LV_ALIGN_CENTER, 0, 24);
+  lv_obj_align(det, LV_ALIGN_CENTER, 0, 58);
   bingoUntil = millis() + 6000;
   s_bingoShownMs = millis();  // start the dismiss grace period
   bingoDismiss = false;       // clear any dismiss latched before this alert
@@ -3276,7 +3288,7 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
     if ((flags & 0x07) == ((flags >> 5) & 0x07) && millis() - lastBingo > 3000) {
       lastBingo = millis();
       showBingo(rd32le(raw + 4), rssi);
-      if (sdcapPresent()) {  // persistent BINGO history (one line per trigger)
+      {  // BINGO history: RAM ring always, SD append when a card is present
         uint32_t from = rd32le(raw + 4);
         char nm[40], ev[120];
         if (!nodeDbName(from, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)from);
@@ -3286,7 +3298,8 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
                    (unsigned long)time(nullptr), nm, rssi, fx.lat, fx.lon);
         else
           snprintf(ev, sizeof(ev), "%lu  %s  %d dBm", (unsigned long)time(nullptr), nm, rssi);
-        sdcapLogEvent("/bingo.log", ev);
+        bingoHistAdd(ev);
+        if (sdcapPresent()) sdcapLogEvent("/bingo.log", ev);
       }
     }
   }
