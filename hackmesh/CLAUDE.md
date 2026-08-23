@@ -296,7 +296,7 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
   sets, virtualized sidebar, WS reconnect backoff 1 s→10 s, 1-byte PSK
   bruteforce is a button (on demand only).
 - ~~On-screen UI mirrors the web UI~~ DONE: root menu = Utils (DF, BINGO,
-  Relay, Chat) / Attack utils (Node Blast, Impersonate, Traceroute Crash) /
+  Relay, Chat) / Attack utils (Node Blast, Impersonate, Crash) /
   Packets (real history: 24-frame ring, dupe-marked, upstream-schema decode,
   TX replay + id-shuffle re-encrypt + 1-byte bruteforce) / Log (logs-only) /
   Meshtastic settings (Radio, Channels, Keys, Node DB w/ per-node actions incl.
