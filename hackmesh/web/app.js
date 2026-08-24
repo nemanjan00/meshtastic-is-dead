@@ -933,17 +933,38 @@ effect(() => {
 });
 
 // --- tool: screen mirror -----------------------------------------------------
-// Polls /api/screen (raw RGB565, geometry in X-Width/X-Height) and paints it
-// to a canvas at ~2fps. Headless devices answer 404 -> note instead of canvas.
+// Polls /api/screen?half=1 (RLE16-compressed RGB565, dims in X-Width/X-Height)
+// and paints it to a canvas at ~5fps. Headless devices answer 404 -> note.
+// Frames are a couple KB now (half-res + RLE), so transfer is sub-100ms and the
+// poll interval — not the wire — sets the rate; self-paced so it can't pile up.
+// RLE16: token MSB set = run of (t&0x7f)+1 copies of the next LE uint16 pixel;
+// clear = (t)+1 literal LE uint16 pixels follow.
+function rle16Decode(buf, npix) {
+  const out = new Uint16Array(npix);
+  let o = 0;
+  for (let i = 0; i < buf.length && o < npix;) {
+    const t = buf[i++];
+    if (t & 0x80) {
+      const n = (t & 0x7f) + 1, v = buf[i] | (buf[i + 1] << 8);
+      i += 2;
+      out.fill(v, o, o + n);
+      o += n;
+    } else {
+      const n = t + 1;
+      for (let k = 0; k < n && o < npix; k++, o++, i += 2) out[o] = buf[i] | (buf[i + 1] << 8);
+    }
+  }
+  return out;
+}
 const scr = state({ err: false });
 let screenCv = null;  // canvas of the currently rendered tab (null once torn down)
 function screenTab() {
   screenCv = el("canvas", {
-    class: "screenview", width: 320, height: 240,
-    style: "image-rendering:pixelated;max-width:100%;border:1px solid #444;background:#000",
+    class: "screenview", width: 160, height: 120,
+    style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid #444;background:#000",
   });
   return el("div", {}, [
-    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~2 fps"),
+    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~5 fps"),
     screenCv,
     el("div", { class: "hint" }, () => (scr.err ? "no screen on this device" : "")),
   ]);
@@ -957,11 +978,12 @@ if (typeof document !== "undefined") {
     if (ui.tab !== "screen" || !screenCv || scrBusy) return;
     scrBusy = true;
     try {
-      const res = await fetch("/api/screen");
+      const res = await fetch("/api/screen?half=1");
       if (!res.ok) { scr.err = true; return; }
       const w = +res.headers.get("X-Width") || 0, h = +res.headers.get("X-Height") || 0;
-      const raw = new Uint16Array(await res.arrayBuffer());  // 565 LE (ESP32 native)
-      if (!w || !h || raw.length !== w * h) return;
+      const body = new Uint8Array(await res.arrayBuffer());
+      if (!w || !h) return;
+      const raw = rle16Decode(body, w * h);
       scr.err = false;
       if (screenCv.width !== w) screenCv.width = w;
       if (screenCv.height !== h) screenCv.height = h;
@@ -977,7 +999,7 @@ if (typeof document !== "undefined") {
       screenCv.getContext("2d").putImageData(img, 0, 0);
     } catch { /* device unreachable: keep the last frame */ }
     finally { scrBusy = false; }
-  }, 500);
+  }, 200);
 }
 
 // --- tool: settings (radio presets + WiFi) -----------------------------------

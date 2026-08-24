@@ -189,7 +189,12 @@ static void focusIdx(int i) {  // focus the i-th focusable row AFTER the header
 // Full-frame shadow in PSRAM for the web screen mirror (/api/screen): every
 // flushed rect is mirrored here, so the HTTP side can read a whole frame
 // without touching the display bus. Allocated in screenBegin (W*H*2 bytes).
+// s_shadowMux guards writes (flush) vs reads (snapshot); s_snap is the stable
+// copy actually served — streaming the LIVE shadow tore visibly mid-frame.
 static uint16_t *s_shadow = nullptr;
+static uint16_t *s_snap = nullptr;
+static uint8_t *s_rle = nullptr;  // RLE16-compressed wire frame (see screenShadowFrame)
+static SemaphoreHandle_t s_shadowMux = nullptr;
 static int s_shadowW = 0, s_shadowH = 0;
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
   int w = area->x2 - area->x1 + 1, h = area->y2 - area->y1 + 1;
@@ -200,9 +205,11 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
     gfx.endWrite();
     xSemaphoreGive(spiLock());
   }
-  if (s_shadow) {  // mirror the rect (native 565 LE; the swap above is display-only)
+  if (s_shadow && xSemaphoreTake(s_shadowMux, pdMS_TO_TICKS(10)) == pdTRUE) {
+    // mirror the rect (native 565 LE; the swap above is display-only)
     for (int y = 0; y < h; y++)
       memcpy(s_shadow + (area->y1 + y) * s_shadowW + area->x1, px + (size_t)y * w, (size_t)w * 2);
+    xSemaphoreGive(s_shadowMux);
   }
   lv_disp_flush_ready(drv);
 }
@@ -3161,10 +3168,21 @@ void screenBegin() {
   buf1 = (lv_color_t *)heap_caps_malloc(W * lines * sizeof(lv_color_t),
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!buf1) buf1 = (lv_color_t *)malloc(W * lines * sizeof(lv_color_t));
-  // Screen-mirror shadow for /api/screen (web dashboard live view).
+  // Screen-mirror buffers for /api/screen (web dashboard live view): shadow
+  // (flush target), snap (stable serve copy), rle (compressed wire frame).
   s_shadow = (uint16_t *)heap_caps_malloc((size_t)W * H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!s_shadow) s_shadow = (uint16_t *)malloc((size_t)W * H * 2);
-  if (s_shadow) { s_shadowW = W; s_shadowH = H; }
+  s_snap = (uint16_t *)heap_caps_malloc((size_t)W * H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  s_rle = (uint8_t *)heap_caps_malloc((size_t)W * H * 2 + (size_t)W * H * 2 / 128 + 16,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (s_shadow && s_snap && s_rle) {
+    s_shadowW = W; s_shadowH = H;
+    s_shadowMux = xSemaphoreCreateMutex();
+  } else {  // mirror is best-effort: run without it
+    if (s_shadow) { free(s_shadow); s_shadow = nullptr; }
+    if (s_snap) { free(s_snap); s_snap = nullptr; }
+    if (s_rle) { free(s_rle); s_rle = nullptr; }
+  }
 
   lv_init();
   lv_disp_draw_buf_init(&drawBuf, buf1, nullptr, W * lines);
@@ -4250,10 +4268,66 @@ void screenService() {
   }
 }
 
-const uint16_t *screenShadow(int *w, int *h) {
-  if (w) *w = s_shadowW;
-  if (h) *h = s_shadowH;
-  return s_shadow;
+// RLE16 (PackBits over uint16 pixels, LE): token MSB set = run of (t&0x7f)+1
+// copies of the following pixel; clear = (t)+1 literal pixels follow. Runs
+// shorter than 3 pixels stay literal (not worth the token). A UI screen is
+// mostly flat fills, so this takes a frame to a few KB (10x+); worst case is
+// literal passthrough (+0.8%).
+static size_t rle16Encode(const uint16_t *in, size_t n, uint8_t *out) {
+  size_t o = 0, i = 0;
+  while (i < n) {
+    size_t run = 1;
+    while (i + run < n && in[i + run] == in[i] && run < 128) run++;
+    if (run >= 3) {
+      out[o++] = 0x80 | (uint8_t)(run - 1);
+      out[o++] = (uint8_t)(in[i] & 0xff);
+      out[o++] = (uint8_t)(in[i] >> 8);
+      i += run;
+    } else {
+      size_t start = i, lit = 0;
+      while (i < n && lit < 128) {
+        size_t r = 1;
+        while (i + r < n && in[i + r] == in[i] && r < 128) r++;
+        if (r >= 3) break;
+        i += r; lit += r;
+      }
+      out[o++] = (uint8_t)(lit - 1);
+      memcpy(out + o, in + start, lit * 2);
+      o += lit * 2;
+    }
+  }
+  return o;
+}
+
+// Produce one wire frame for /api/screen: snapshot the shadow under the mutex
+// (a ~2 ms copy, so serving can't tear), optionally 2x box-downscale (4x less
+// data), then RLE16-compress into s_rle. The returned buffer is valid until
+// the next call. nullptr on failure (no screen / busy).
+const uint8_t *screenShadowFrame(int *w, int *h, bool half, size_t *len) {
+  if (!s_shadow) return nullptr;
+  if (xSemaphoreTake(s_shadowMux, pdMS_TO_TICKS(50)) != pdTRUE) return nullptr;
+  int ow, oh;
+  if (!half) {
+    memcpy(s_snap, s_shadow, (size_t)s_shadowW * s_shadowH * 2);
+    ow = s_shadowW; oh = s_shadowH;
+  } else {  // 2x2 box average in 565 channels
+    ow = s_shadowW / 2; oh = s_shadowH / 2;
+    for (int y = 0; y < oh; y++) {
+      const uint16_t *r0 = s_shadow + (size_t)(2 * y) * s_shadowW;
+      const uint16_t *r1 = r0 + s_shadowW;
+      uint16_t *dst = s_snap + (size_t)y * ow;
+      for (int x = 0; x < ow; x++) {
+        uint32_t r = 0, g = 0, b = 0;
+        const uint16_t px[4] = {r0[2 * x], r0[2 * x + 1], r1[2 * x], r1[2 * x + 1]};
+        for (int i = 0; i < 4; i++) { r += (px[i] >> 11) & 31; g += (px[i] >> 5) & 63; b += px[i] & 31; }
+        dst[x] = (uint16_t)(((r / 4) << 11) | ((g / 4) << 5) | (b / 4));
+      }
+    }
+  }
+  xSemaphoreGive(s_shadowMux);
+  *len = rle16Encode(s_snap, (size_t)ow * oh, s_rle);
+  *w = ow; *h = oh;
+  return s_rle;
 }
 
 }  // namespace hm

@@ -551,21 +551,20 @@ void setup() {
   server.on("/", HTTP_GET, handleRoot);
 
 #ifdef HAS_SCREEN
-  // Live screen mirror: the raw RGB565 frame (native uint16 LE) with the
-  // geometry in X-Width/X-Height headers. The dashboard polls this ~2fps and
-  // paints it to a canvas. Served straight from the shadow with a known
-  // Content-Length (no copy); a torn frame now and then beats locking the UI
-  // task for a whole-frame snapshot.
+  // Live screen mirror: one RLE16-compressed frame (X-Width/X-Height = pixel
+  // dims, X-Encoding: rle16), ?half=1 for a 2x-downscaled 4x-smaller frame.
+  // The dashboard polls this ~5fps and paints it to a canvas. Snapshot +
+  // compress happens up front, so the serve itself is tiny and can't tear.
   server.on("/api/screen", HTTP_GET, [](AsyncWebServerRequest *req) {
     int w = 0, h = 0;
-    const uint16_t *sh = hm::screenShadow(&w, &h);
-    if (!sh) { req->send(404, "text/plain", "no screen"); return; }
-    req->client()->setNoDelay(true);  // same as the gz page: else 150 KB trickles
-                                      // out one ack-clocked segment at a time (~5 s)
-    auto *resp = req->beginResponse(200, "application/octet-stream",
-                                    (const uint8_t *)sh, (size_t)w * h * 2);
+    size_t len = 0;
+    const uint8_t *fr = hm::screenShadowFrame(&w, &h, req->hasParam("half"), &len);
+    if (!fr) { req->send(404, "text/plain", "no screen"); return; }
+    req->client()->setNoDelay(true);  // same as the gz page: no ack-clocked trickle
+    auto *resp = req->beginResponse(200, "application/octet-stream", fr, len);
     resp->addHeader("X-Width", String(w));
     resp->addHeader("X-Height", String(h));
+    resp->addHeader("X-Encoding", "rle16");
     req->send(resp);
   });
 #endif

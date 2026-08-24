@@ -1,6 +1,7 @@
 #pragma once
 //
-#include <stdint.h>  // uint16_t (screenShadow)
+#include <stdint.h>  // uint8_t/uint16_t (screenShadowFrame)
+#include <stddef.h>  // size_t
 //
 // On-screen UI (LilyGo T-Pager: ST7796 + rotary encoder + TCA8418 keyboard).
 // A thin consumer of the same IN-ring seam as the web UI. Compiled only when
@@ -15,9 +16,10 @@ void screenPush(unsigned char kind, const char *text,  // 0 = RF, 1 = LOG
 void screenSetStatus(const char *text, bool warn = false);  // top status line (warn=red)
 void screenNotify(const char *text, bool warn = false);     // transient toast (auto-dismiss)
 void screenService();                                    // pump LVGL + inputs
-// Live screen mirror for the web dashboard (/api/screen): the last flushed
-// frame as native uint16 RGB565 (little-endian), w*h pixels. nullptr on
-// headless builds or alloc failure. Written by the UI task during flush, read
-// by the AsyncTCP task — a frame may tear mid-update; harmless at 2fps.
-const uint16_t *screenShadow(int *w, int *h);
+// Live screen mirror for the web dashboard (/api/screen). Produces one wire
+// frame: snapshot of the last flushed frame (stable, mutex-guarded — serving
+// can't tear), optionally 2x box-downscaled, RLE16-compressed (PackBits over
+// uint16 pixels, LE; see app.js for the decoder). *w/*h get the output dims,
+// *len the compressed size. nullptr on headless builds / busy / alloc failure.
+const uint8_t *screenShadowFrame(int *w, int *h, bool half, size_t *len);
 }  // namespace hm
