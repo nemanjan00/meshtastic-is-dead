@@ -135,6 +135,9 @@ static lv_style_t s_rowStyle;        // unified flat "row" look for buttons + me
 static lv_style_t s_focusStyle;      // clickable widgets: bold green border + fill
 static lv_style_t s_focusShadowStyle;  // quick-menu switches: green drop shadow
 static lv_style_t s_focusTextStyle;  // read-only rows: just green text (a scroll cursor)
+static lv_style_t s_focusKnobStyle;  // lv_switch knob: green ring (drawn last, ON and OFF)
+static lv_style_t s_tileOnStyle;     // quick tile ON tint (CHECKED state)
+static lv_style_t s_tileOffStyle;    // quick tile OFF look (default state)
 static void focusable(lv_obj_t *o) {
   lv_group_add_obj( group, o);  // spacing keeps the bulk sed off this one line
   lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // switches/sliders lack it by default
@@ -239,27 +242,18 @@ static void IRAM_ATTR encISR() {
 }
 #endif
 // Long-press toggles the quick menu mid-hold; the eventual keyup must not
-// CLICK whatever is focused. Phase machine: 1 = armed (opening hold may still
-// be down), 2 = keyup swallowed, lying "held" until a fresh press resumes.
-static uint8_t s_swallowPhase = 0;
+// CLICK whatever is focused. lv_indev_wait_release() (called where the
+// long-press fires, in screenService) makes LVGL ignore the indev while the
+// button stays down and skip the release edge entirely — no phantom CLICKED,
+// and the wheel works again the instant the button is up. (Replaces the old
+// "lie held" phase machine, which zeroed wheel diffs and ate the next press —
+// users read that as the wheel dying until reboot.)
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   noInterrupts();
   int32_t d = encAccum;
   encAccum = 0;
   interrupts();
   bool press = digitalRead(ROTARY_PRESS) == LOW;
-  if (s_swallowPhase == 1) {
-    if (press) { /* still the opening hold: report truthfully (below) */ }
-    else s_swallowPhase = 2;
-  }
-  if (s_swallowPhase == 2) {
-    if (!press) {  // the gap after the phantom keyup: LVGL never sees a release
-      data->enc_diff = 0;
-      data->state = LV_INDEV_STATE_PRESSED;  // -> no CLICKED. (Tiles/labels ignore
-      return;                                // the LONG_PRESSED_REPEATs this emits.)
-    }
-    s_swallowPhase = 0;  // a fresh press after the swallowed keyup: resume normal
-  }
   if (bingoOverlay) {  // BINGO up: any wheel turn/press dismisses it; don't leak to the page
     if (d || press) bingoTryDismiss();
     data->enc_diff = 0;
@@ -812,6 +806,9 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
   if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
   if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(sw);
+  // The track (main part) ring is covered by the indicator while ON — ring the
+  // knob too so the focus cue survives in both states.
+  lv_obj_add_style(sw, &s_focusKnobStyle, LV_PART_KNOB | LV_STATE_FOCUSED);
   return sw;
 }
 
@@ -1122,11 +1119,11 @@ static void lockCb(lv_event_t *) { modalClose(); lockNow(); }  // quick-menu but
 // A quick-settings tile (Android quick-settings style): rounded square, emoji
 // icon over a small label, green-tinted when its toggle is ON. Joins the
 // modal-only group (NOT the page group), like modalBtn().
-static void tileSetOn(lv_obj_t *b, bool on) {
-  lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1e3a24 : 0x343746), 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(on ? 0x50fa7b : 0x6272a4), 0);
-}
-static lv_obj_t *quickTile(lv_obj_t *card, const char *icon, const char *label, bool on, lv_event_cb_t cb) {
+// The ON/OFF look comes from SHARED state styles (s_tileOffStyle default +
+// s_tileOnStyle on CHECKED) — never local styles, which outrank the shared
+// focus ring and left OFF tiles with no visible focus cue. Toggle tiles are
+// CHECKABLE: a click flips CHECKED and LVGL repaints the tint by itself.
+static lv_obj_t *quickTile(lv_obj_t *card, const char *icon, const char *label, bool on, bool toggle, lv_event_cb_t cb) {
   lv_obj_t *b = lv_btn_create(card);
   lv_obj_set_size(b, 62, 62);
   lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
@@ -1134,9 +1131,12 @@ static lv_obj_t *quickTile(lv_obj_t *card, const char *icon, const char *label, 
   lv_obj_set_style_pad_all(b, 3, 0);
   lv_obj_set_style_pad_row(b, 1, 0);
   lv_obj_set_style_radius(b, 14, 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(b, 1, 0);
-  tileSetOn(b, on);
+  if (toggle) {
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CHECKABLE);
+    if (on) lv_obj_add_state(b, LV_STATE_CHECKED);
+  }
+  lv_obj_add_style(b, &s_tileOffStyle, 0);
+  lv_obj_add_style(b, &s_tileOnStyle, LV_STATE_CHECKED);  // after off: wins on conflict
   lv_obj_t *ic = lv_label_create(b);
   lv_label_set_text(ic, icon);
   lv_obj_t *lb = lv_label_create(b);
@@ -1202,32 +1202,28 @@ static void openQuick(lv_event_t *) {
   // object: focus the (harmless) title, NOT the first tile.
   lv_group_add_obj(s_modalGroup, ttl);
   lv_obj_set_style_outline_width(ttl, 0, LV_STATE_FOCUSED);
-  quickTile(grid, "\U0001F514", "BINGO", s_bingoOn, [](lv_event_t *e) {
+  quickTile(grid, "\U0001F514", "BINGO", s_bingoOn, true, [](lv_event_t *) {
     s_bingoOn = !s_bingoOn;
     bingoSave();
-    tileSetOn(lv_event_get_current_target(e), s_bingoOn);
   });
-  quickTile(grid, LV_SYMBOL_REFRESH, "Relay", relayActive(), [](lv_event_t *e) {
+  quickTile(grid, LV_SYMBOL_REFRESH, "Relay", relayActive(), true, [](lv_event_t *) {
     relaySetActive(!relayActive());
     relaySave();
-    tileSetOn(lv_event_get_current_target(e), relayActive());
   });
-  quickTile(grid, LV_SYMBOL_WIFI, "WiFi", s_wifiOn, [](lv_event_t *e) {
+  quickTile(grid, LV_SYMBOL_WIFI, "WiFi", s_wifiOn, true, [](lv_event_t *) {
     s_wifiOn = !s_wifiOn;
     wifiPost(s_wifiOn);
-    tileSetOn(lv_event_get_current_target(e), s_wifiOn);
   });
-  quickTile(grid, LV_SYMBOL_VOLUME_MAX, "Sound", !audioMuted(), [](lv_event_t *e) {
+  quickTile(grid, LV_SYMBOL_VOLUME_MAX, "Sound", !audioMuted(), true, [](lv_event_t *) {
     audioSetMute(!audioMuted());
-    tileSetOn(lv_event_get_current_target(e), !audioMuted());
   });
-  quickTile(grid, "\U0001F512", "Lock", false, lockCb);
-  quickTile(grid, LV_SYMBOL_REFRESH, "Reboot", false, [](lv_event_t *) {
+  quickTile(grid, "\U0001F512", "Lock", false, false, lockCb);
+  quickTile(grid, LV_SYMBOL_REFRESH, "Reboot", false, false, [](lv_event_t *) {
     modalClose();
     controlPostBody(CMD_REBOOT, nullptr, 0);
   });
   // Shutdown powers off - gate it like the System page's destructive actions.
-  quickTile(grid, LV_SYMBOL_POWER, "Shutdown", false, [](lv_event_t *) {
+  quickTile(grid, LV_SYMBOL_POWER, "Shutdown", false, false, [](lv_event_t *) {
     modalClose();
     confirmModal(LV_SYMBOL_WARNING " Shut down?\nPowers the device off.",
                  [](lv_event_t *) { controlPostBody(CMD_SHUTDOWN, nullptr, 0); });
@@ -3227,6 +3223,27 @@ void screenBegin() {
   lv_style_init(&s_focusTextStyle);
   lv_style_set_text_color(&s_focusTextStyle, lv_color_hex(0x50fa7b));
   lv_style_set_outline_width(&s_focusTextStyle, 0);
+  // lv_switch knob: the main-part focus ring sits UNDER the switch's indicator
+  // (a checked switch draws its opaque indicator over the whole track; the knob
+  // is drawn LAST, in both states) — ring the knob so focused switches show the
+  // cue whether ON or OFF.
+  lv_style_init(&s_focusKnobStyle);
+  lv_style_set_border_color(&s_focusKnobStyle, lv_color_hex(0x50fa7b));
+  lv_style_set_border_width(&s_focusKnobStyle, 3);
+  lv_style_set_border_opa(&s_focusKnobStyle, LV_OPA_COVER);
+  // Quick-tile state styles — SHARED, not local: local lv_obj_set_style_* always
+  // outranks shared styles, which is why the focus ring never showed on tiles.
+  // Add order decides conflicts: FOCUSED (added later, in quickTile) wins over
+  // the ON/OFF tints; ON tint wins over OFF.
+  lv_style_init(&s_tileOffStyle);
+  lv_style_set_bg_opa(&s_tileOffStyle, LV_OPA_COVER);
+  lv_style_set_bg_color(&s_tileOffStyle, lv_color_hex(0x343746));
+  lv_style_set_border_width(&s_tileOffStyle, 1);
+  lv_style_set_border_opa(&s_tileOffStyle, LV_OPA_COVER);
+  lv_style_set_border_color(&s_tileOffStyle, lv_color_hex(0x6272a4));
+  lv_style_init(&s_tileOnStyle);
+  lv_style_set_bg_color(&s_tileOnStyle, lv_color_hex(0x1e3a24));
+  lv_style_set_border_color(&s_tileOnStyle, lv_color_hex(0x50fa7b));
   static lv_indev_drv_t encDrv;
   lv_indev_drv_init(&encDrv);
   encDrv.type = LV_INDEV_TYPE_ENCODER;
@@ -4007,7 +4024,8 @@ void screenService() {
 #endif
   {  // LONG-press the wheel / trackball button (ROTARY_PRESS) -> quick menu.
     // A short press is still a normal select. openQuick() focuses a plain label
-    // first, so the eventual release can't fire one of its toggles.
+    // first, so the eventual release can't fire one of its toggles; and
+    // lv_indev_wait_release() makes LVGL drop the keyup edge altogether.
     static uint32_t pressStart = 0;
     static bool fired = false;
     bool down = digitalRead(ROTARY_PRESS) == LOW;
@@ -4015,7 +4033,10 @@ void screenService() {
       if (!pressStart) pressStart = millis();
       else if (!fired && millis() - pressStart > 700) {
         fired = true;
-        if (!bingoOverlay) { openQuick(nullptr); s_swallowPhase = 1; }  // swallow the keyup
+        if (!bingoOverlay) {
+          openQuick(nullptr);
+          if (s_encIndev) lv_indev_wait_release(s_encIndev);  // swallow the keyup
+        }
       }
     } else { pressStart = 0; fired = false; }
   }
