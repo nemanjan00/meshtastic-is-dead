@@ -933,10 +933,12 @@ effect(() => {
 });
 
 // --- tool: screen mirror -----------------------------------------------------
-// Polls /api/screen?half=1 (RLE16-compressed RGB565, dims in X-Width/X-Height)
+// Polls /api/screen (full-res RLE16-compressed RGB565, dims in X-Width/X-Height)
 // and paints it to a canvas at ~5fps. Headless devices answer 404 -> note.
-// Frames are a couple KB now (half-res + RLE), so transfer is sub-100ms and the
-// poll interval — not the wire — sets the rate; self-paced so it can't pile up.
+// RLE takes the ~150KB raw frame to a few KB (flat UI fills), so transfer is
+// sub-100ms and the poll interval — not the wire — sets the rate; self-paced so
+// it can't pile up. (Server also supports ?half=1 for a 4x-smaller downscaled
+// frame, unused here — full res looks sharp and RLE keeps it cheap.)
 // RLE16: token MSB set = run of (t&0x7f)+1 copies of the next LE uint16 pixel;
 // clear = (t)+1 literal LE uint16 pixels follow.
 function rle16Decode(buf, npix) {
@@ -960,7 +962,7 @@ const scr = state({ err: false });
 let screenCv = null;  // canvas of the currently rendered tab (null once torn down)
 function screenTab() {
   screenCv = el("canvas", {
-    class: "screenview", width: 160, height: 120,
+    class: "screenview", width: 320, height: 240,
     style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid #444;background:#000",
   });
   return el("div", {}, [
@@ -978,7 +980,7 @@ if (typeof document !== "undefined") {
     if (ui.tab !== "screen" || !screenCv || scrBusy) return;
     scrBusy = true;
     try {
-      const res = await fetch("/api/screen?half=1");
+      const res = await fetch("/api/screen");
       if (!res.ok) { scr.err = true; return; }
       const w = +res.headers.get("X-Width") || 0, h = +res.headers.get("X-Height") || 0;
       const body = new Uint8Array(await res.arrayBuffer());
