@@ -567,6 +567,28 @@ void setup() {
     resp->addHeader("X-Encoding", "rle16");
     req->send(resp);
   });
+
+  // Web "touchscreen": drive the on-screen LVGL UI from the mirror. Tap at
+  // (x,y) in mirror-frame pixels; the device replays it as a synthetic pointer
+  // click. Fire-and-forget (200, no body) — injection just parks intent for the
+  // UI task, so these return instantly and never block on the display.
+  server.on("/api/screen/tap", HTTP_POST, [](AsyncWebServerRequest *req) {
+    if (!req->hasParam("x") || !req->hasParam("y")) { req->send(400, "text/plain", "need x,y"); return; }
+    hm::screenInjectTap(req->getParam("x")->value().toInt(), req->getParam("y")->value().toInt());
+    req->send(200);
+  });
+
+  // Key inject: ?raw=<lvKey> for a verbatim LVGL keycode (arrows/nav), or
+  // ?c=<byte> for a keymap byte (printable / 8 BSP / 13 ENTER / 27 ESC) run
+  // through the same translation as a physical keypress.
+  server.on("/api/screen/key", HTTP_POST, [](AsyncWebServerRequest *req) {
+    if (req->hasParam("raw")) {
+      hm::screenInjectKey((uint32_t)req->getParam("raw")->value().toInt(), true);
+    } else if (req->hasParam("c")) {
+      hm::screenInjectKey((uint32_t)req->getParam("c")->value().toInt(), false);
+    } else { req->send(400, "text/plain", "need raw or c"); return; }
+    req->send(200);
+  });
 #endif
 
   // Control plane - protobuf bodies, executed on the loop task.

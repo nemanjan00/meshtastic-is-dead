@@ -960,13 +960,48 @@ function rle16Decode(buf, npix) {
 }
 const scr = state({ err: false });
 let screenCv = null;  // canvas of the currently rendered tab (null once torn down)
+// Remote "touchscreen": a click on the mirror maps back to device-frame pixels
+// (undo the CSS upscale via the element's rendered rect) and POSTs a tap; the
+// device replays it as a synthetic pointer click on the on-screen UI.
+function screenClick(e) {
+  const cv = screenCv;
+  if (!cv) return;
+  const r = cv.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const x = Math.round((e.clientX - r.left) * cv.width / r.width);
+  const y = Math.round((e.clientY - r.top) * cv.height / r.height);
+  const cx = Math.max(0, Math.min(cv.width - 1, x)), cy = Math.max(0, Math.min(cv.height - 1, y));
+  fetch(`/api/screen/tap?x=${cx}&y=${cy}`, { method: "POST" }).catch(() => {});
+}
+// Browser keys -> device keypad while the screen tab is focused. Arrows/Tab go
+// as verbatim LVGL keycodes (raw=); printable/Enter/Backspace/Esc go as keymap
+// bytes (c=) the device translates exactly like a physical press.
+const LV = { PREV: 11, NEXT: 9, LEFT: 20, RIGHT: 19 };  // LVGL v8 lv_key_t
+function screenKey(e) {
+  if (ui.tab !== "screen" || !screenCv) return;
+  const k = e.key;
+  let q = null;
+  if (k === "ArrowUp") q = "raw=" + LV.PREV;
+  else if (k === "ArrowDown") q = "raw=" + LV.NEXT;
+  else if (k === "ArrowLeft") q = "raw=" + LV.LEFT;
+  else if (k === "ArrowRight") q = "raw=" + LV.RIGHT;
+  else if (k === "Tab") q = "raw=" + LV.NEXT;
+  else if (k === "Enter") q = "c=13";
+  else if (k === "Backspace") q = "c=8";
+  else if (k === "Escape") q = "c=27";
+  else if (k.length === 1) q = "c=" + k.charCodeAt(0);
+  else return;
+  e.preventDefault();
+  fetch("/api/screen/key?" + q, { method: "POST" }).catch(() => {});
+}
 function screenTab() {
   screenCv = el("canvas", {
     class: "screenview", width: 320, height: 240,
-    style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid #444;background:#000",
+    style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid #444;background:#000;cursor:pointer;touch-action:none",
+    onclick: screenClick,
   });
   return el("div", {}, [
-    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~5 fps"),
+    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~5 fps · click to tap, keys drive it"),
     screenCv,
     el("div", { class: "hint" }, () => (scr.err ? "no screen on this device" : "")),
   ]);
@@ -976,6 +1011,7 @@ function screenTab() {
 // once the previous one finished, so slow frames can't pile up.
 let scrBusy = false;
 if (typeof document !== "undefined") {
+  window.addEventListener("keydown", screenKey);  // drives the device on the screen tab
   setInterval(async () => {
     if (ui.tab !== "screen" || !screenCv || scrBusy) return;
     scrBusy = true;

@@ -22,4 +22,12 @@ void screenService();                                    // pump LVGL + inputs
 // uint16 pixels, LE; see app.js for the decoder). *w/*h get the output dims,
 // *len the compressed size. nullptr on headless builds / busy / alloc failure.
 const uint8_t *screenShadowFrame(int *w, int *h, bool half, size_t *len);
+// Web remote control ("touchscreen" for the mirror). Called from the AsyncTCP
+// task; both just park intent for the LVGL indev read_cbs to drain on the UI
+// task. Tap x/y are in mirror-frame pixels (== the X-Width/X-Height headers).
+// screenInjectKey: raw=true -> code is an LVGL keycode used verbatim (arrows/
+// nav); raw=false -> code is a keymap byte (printable / 0x08 BSP / 0x0d ENTER /
+// 0x1b ESC) run through the same translation as a physical keypress.
+void screenInjectTap(int x, int y);
+void screenInjectKey(uint32_t code, bool raw);
 }  // namespace hm

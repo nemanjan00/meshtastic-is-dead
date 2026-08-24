@@ -407,11 +407,13 @@ static void updateModLbl() {  // reflect the latched keyboard modifier in the to
   if (!modLbl) return;
   lv_label_set_text(modLbl, kbMod == MOD_SYM ? "sym" : kbMod == MOD_SHIFT ? "CAP" : "");
 }
+static bool webKeyService(lv_indev_data_t *data);  // web-injected keys (defined below)
 #if defined(TDECK_KB_ADDR)
 // T-Deck: the keyboard MCU (I2C TDECK_KB_ADDR) returns one ASCII byte per
 // keypress (0 = none); shift/sym are resolved on the MCU, so no matrix/modifier
 // logic here.
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  if (webKeyService(data)) return;  // web-injected key takes idle cycles
   Wire.requestFrom((int)TDECK_KB_ADDR, 1);
   unsigned char c = Wire.available() ? Wire.read() : 0;
   if (c) {
@@ -440,6 +442,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
 #else
 static bool symDown = false, symChorded = false;  // yellow hold-chord vs tap-latch
 static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  if (webKeyService(data)) return;  // web-injected key takes idle cycles
   if (i2cRead(TCA8418_ADDR, 0x03) & 0x0F) {  // events pending in the FIFO
     uint8_t ev = i2cRead(TCA8418_ADDR, 0x04);
     bool down = ev & 0x80;
@@ -519,6 +522,82 @@ static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   }
 }
 #endif
+
+// ---- web remote control ("touchscreen" from the dashboard) ------------------
+// The web mirror (/api/screen) is paired with input injection so the browser
+// drives the same LVGL UI as the physical encoder/keypad. HTTP handlers run on
+// the AsyncTCP task; they only park intent in these portMUX-guarded slots. The
+// LVGL indev read_cbs (UI task, pumped by lv_timer_handler in screenService)
+// drain it — so injection crosses tasks/cores without ever calling LVGL off the
+// UI task. Registered on every board (a no-touch T-Pager gets a pointer too).
+
+// Tap -> synthetic pointer. A POST parks one (x,y); the read_cb replays it as a
+// press then a release at the same point, so LVGL hit-tests and CLICKs the
+// widget under it exactly like a real tap.
+static portMUX_TYPE s_tapMux = portMUX_INITIALIZER_UNLOCKED;
+static int16_t s_tapX = 0, s_tapY = 0, s_tapCurX = 0, s_tapCurY = 0;
+static uint8_t s_tapPhase = 0;  // 0 idle, 1 do-press (next: release)
+void screenInjectTap(int x, int y) {  // AsyncTCP task
+  portENTER_CRITICAL(&s_tapMux);
+  s_tapX = (int16_t)x; s_tapY = (int16_t)y; s_tapPhase = 1;
+  portEXIT_CRITICAL(&s_tapMux);
+}
+static void webPtrReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  portENTER_CRITICAL(&s_tapMux);
+  uint8_t phase = s_tapPhase;
+  if (phase == 1) { s_tapCurX = s_tapX; s_tapCurY = s_tapY; s_tapPhase = 2; }
+  else if (phase == 2) s_tapPhase = 0;
+  portEXIT_CRITICAL(&s_tapMux);
+  data->point.x = s_tapCurX;
+  data->point.y = s_tapCurY;
+  data->state = (phase == 1) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  if (phase == 1 && bingoOverlay) bingoTryDismiss();  // a tap also clears the overlay
+}
+
+// Keys -> the KEYPAD indev. A small ring holds pending keys; each is delivered
+// as one press->release cycle into the focused widget/group. Two channels: a
+// raw LVGL keycode (arrows/nav, used verbatim) or a keymap byte (printable /
+// Enter / Backspace / Esc) run through translateKey with the live typing
+// context — identical to a physical key, backReq/edit-mode and all.
+static portMUX_TYPE s_webKeyMux = portMUX_INITIALIZER_UNLOCKED;
+struct WebKey { uint32_t code; bool raw; };
+static WebKey s_webKeyQ[16];
+static uint8_t s_webKeyHead = 0, s_webKeyTail = 0;
+static uint32_t s_webKeyActive = 0;  // key mid press->release (0 = none)
+void screenInjectKey(uint32_t code, bool raw) {  // AsyncTCP task
+  portENTER_CRITICAL(&s_webKeyMux);
+  uint8_t n = (uint8_t)((s_webKeyHead + 1) & 15);
+  if (n != s_webKeyTail) { s_webKeyQ[s_webKeyHead] = {code, raw}; s_webKeyHead = n; }
+  portEXIT_CRITICAL(&s_webKeyMux);
+}
+// Deliver one queued web key. Returns true (and fills data) when it owns this
+// read cycle; false lets the physical keypad path run.
+static bool webKeyService(lv_indev_data_t *data) {
+  if (s_webKeyActive) {  // we reported PRESSED last cycle -> release it now
+    data->key = s_webKeyActive;
+    data->state = LV_INDEV_STATE_RELEASED;
+    s_webKeyActive = 0;
+    return true;
+  }
+  WebKey wk = {0, false};
+  portENTER_CRITICAL(&s_webKeyMux);
+  if (s_webKeyTail != s_webKeyHead) { wk = s_webKeyQ[s_webKeyTail]; s_webKeyTail = (uint8_t)((s_webKeyTail + 1) & 15); }
+  portEXIT_CRITICAL(&s_webKeyMux);
+  if (!wk.code && !wk.raw) return false;  // queue empty
+  if (bingoOverlay) { bingoTryDismiss(); return false; }  // swallow, just clear the overlay
+  uint32_t key = wk.code;
+  if (!wk.raw) {  // keymap byte -> same translation as a physical press
+    lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
+    bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
+    if (!typing && wk.code == 0x08) { backReq = true; return false; }  // Backspace = menu back
+    key = translateKey((unsigned char)wk.code, typing);
+  }
+  if (!key) return false;  // nothing to deliver (e.g. a no-op key)
+  data->key = key;
+  data->state = LV_INDEV_STATE_PRESSED;
+  s_webKeyActive = key;
+  return true;
+}
 
 // ---- commands: the SAME CmdTypes the web/serial front-ends post -------------
 // The C-side analog of client.js build.*: encode a message and post its CmdType.
@@ -3294,6 +3373,14 @@ void screenBegin() {
   touchDrv.read_cb = touchReadCb;
   lv_indev_drv_register(&touchDrv);
 #endif
+  // Web "touchscreen": taps from /api/screen/tap as a synthetic pointer. Its own
+  // indev so it coexists with the encoder/keypad (and GT911 where present) —
+  // gives even the no-touch T-Pager a tappable mirror on the dashboard.
+  static lv_indev_drv_t webPtrDrv;
+  lv_indev_drv_init(&webPtrDrv);
+  webPtrDrv.type = LV_INDEV_TYPE_POINTER;
+  webPtrDrv.read_cb = webPtrReadCb;
+  lv_indev_drv_register(&webPtrDrv);
 
   lv_obj_t *scr = lv_scr_act();
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x282a36), 0);
