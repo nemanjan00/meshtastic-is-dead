@@ -949,10 +949,13 @@ function screenTab() {
   ]);
 }
 // The fetch loop lives at module scope (no per-tab timer to leak): it just
-// no-ops unless the screen tab is open.
+// no-ops unless the screen tab is open. Self-paced: a new fetch only starts
+// once the previous one finished, so slow frames can't pile up.
+let scrBusy = false;
 if (typeof document !== "undefined") {
   setInterval(async () => {
-    if (ui.tab !== "screen" || !screenCv) return;
+    if (ui.tab !== "screen" || !screenCv || scrBusy) return;
+    scrBusy = true;
     try {
       const res = await fetch("/api/screen");
       if (!res.ok) { scr.err = true; return; }
@@ -973,6 +976,7 @@ if (typeof document !== "undefined") {
       }
       screenCv.getContext("2d").putImageData(img, 0, 0);
     } catch { /* device unreachable: keep the last frame */ }
+    finally { scrBusy = false; }
   }, 500);
 }
 
