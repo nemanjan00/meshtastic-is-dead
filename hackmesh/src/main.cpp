@@ -29,6 +29,7 @@
 #include "hackmesh.pb.h"
 #include "df.h"
 #include "sdcap.h"
+#include "screen.h"
 #include "relay.h"
 #include "hm_log.h"
 #include "nodedb.h"
@@ -548,6 +549,30 @@ void setup() {
 
   // Dashboard.
   server.on("/", HTTP_GET, handleRoot);
+
+#ifdef HAS_SCREEN
+  // Live screen mirror: the raw RGB565 frame (native uint16 LE) with the
+  // geometry in X-Width/X-Height headers. The dashboard polls this ~2fps and
+  // paints it to a canvas. Chunked straight from the shadow (no copy); a torn
+  // frame now and then beats locking the UI task for a whole-frame snapshot.
+  server.on("/api/screen", HTTP_GET, [](AsyncWebServerRequest *req) {
+    int w = 0, h = 0;
+    const uint16_t *sh = hm::screenShadow(&w, &h);
+    if (!sh) { req->send(404, "text/plain", "no screen"); return; }
+    const size_t total = (size_t)w * h * 2;
+    auto *resp = req->beginChunkedResponse(
+        "application/octet-stream",
+        [sh, total](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+          if (index >= total) return 0;
+          size_t n = total - index < maxLen ? total - index : maxLen;
+          memcpy(buf, (const uint8_t *)sh + index, n);
+          return n;
+        });
+    resp->addHeader("X-Width", String(w));
+    resp->addHeader("X-Height", String(h));
+    req->send(resp);
+  });
+#endif
 
   // Control plane - protobuf bodies, executed on the loop task.
   api.get("/api/config", [](Req &, Res &res) {

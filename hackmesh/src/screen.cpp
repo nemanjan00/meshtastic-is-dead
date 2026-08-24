@@ -186,6 +186,11 @@ static void focusIdx(int i) {  // focus the i-th focusable row AFTER the header
 }
 
 // ---- display flush (shared SPI bus - must hold spiLock) ----------------------
+// Full-frame shadow in PSRAM for the web screen mirror (/api/screen): every
+// flushed rect is mirrored here, so the HTTP side can read a whole frame
+// without touching the display bus. Allocated in screenBegin (W*H*2 bytes).
+static uint16_t *s_shadow = nullptr;
+static int s_shadowW = 0, s_shadowH = 0;
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
   int w = area->x2 - area->x1 + 1, h = area->y2 - area->y1 + 1;
   if (xSemaphoreTake(spiLock(), pdMS_TO_TICKS(100)) == pdTRUE) {
@@ -194,6 +199,10 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
     gfx.writePixels((uint16_t *)px, w * h, true);  // swap 565 for LVGL
     gfx.endWrite();
     xSemaphoreGive(spiLock());
+  }
+  if (s_shadow) {  // mirror the rect (native 565 LE; the swap above is display-only)
+    for (int y = 0; y < h; y++)
+      memcpy(s_shadow + (area->y1 + y) * s_shadowW + area->x1, px + (size_t)y * w, (size_t)w * 2);
   }
   lv_disp_flush_ready(drv);
 }
@@ -3152,6 +3161,10 @@ void screenBegin() {
   buf1 = (lv_color_t *)heap_caps_malloc(W * lines * sizeof(lv_color_t),
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!buf1) buf1 = (lv_color_t *)malloc(W * lines * sizeof(lv_color_t));
+  // Screen-mirror shadow for /api/screen (web dashboard live view).
+  s_shadow = (uint16_t *)heap_caps_malloc((size_t)W * H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!s_shadow) s_shadow = (uint16_t *)malloc((size_t)W * H * 2);
+  if (s_shadow) { s_shadowW = W; s_shadowH = H; }
 
   lv_init();
   lv_disp_draw_buf_init(&drawBuf, buf1, nullptr, W * lines);
@@ -4235,6 +4248,12 @@ void screenService() {
       }
     }
   }
+}
+
+const uint16_t *screenShadow(int *w, int *h) {
+  if (w) *w = s_shadowW;
+  if (h) *h = s_shadowH;
+  return s_shadow;
 }
 
 }  // namespace hm

@@ -932,6 +932,50 @@ effect(() => {
   if (c) c.scrollTop = c.scrollHeight;
 });
 
+// --- tool: screen mirror -----------------------------------------------------
+// Polls /api/screen (raw RGB565, geometry in X-Width/X-Height) and paints it
+// to a canvas at ~2fps. Headless devices answer 404 -> note instead of canvas.
+const scr = state({ err: false });
+let screenCv = null;  // canvas of the currently rendered tab (null once torn down)
+function screenTab() {
+  screenCv = el("canvas", {
+    class: "screenview", width: 320, height: 240,
+    style: "image-rendering:pixelated;max-width:100%;border:1px solid #444;background:#000",
+  });
+  return el("div", {}, [
+    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~2 fps"),
+    screenCv,
+    el("div", { class: "hint" }, () => (scr.err ? "no screen on this device" : "")),
+  ]);
+}
+// The fetch loop lives at module scope (no per-tab timer to leak): it just
+// no-ops unless the screen tab is open.
+if (typeof document !== "undefined") {
+  setInterval(async () => {
+    if (ui.tab !== "screen" || !screenCv) return;
+    try {
+      const res = await fetch("/api/screen");
+      if (!res.ok) { scr.err = true; return; }
+      const w = +res.headers.get("X-Width") || 0, h = +res.headers.get("X-Height") || 0;
+      const raw = new Uint16Array(await res.arrayBuffer());  // 565 LE (ESP32 native)
+      if (!w || !h || raw.length !== w * h) return;
+      scr.err = false;
+      if (screenCv.width !== w) screenCv.width = w;
+      if (screenCv.height !== h) screenCv.height = h;
+      const img = new ImageData(w, h);
+      const d = img.data;
+      for (let i = 0, o = 0; i < raw.length; i++, o += 4) {
+        const v = raw[i];
+        d[o] = ((v >> 11) & 31) * 255 / 31;
+        d[o + 1] = ((v >> 5) & 63) * 255 / 63;
+        d[o + 2] = (v & 31) * 255 / 31;
+        d[o + 3] = 255;
+      }
+      screenCv.getContext("2d").putImageData(img, 0, 0);
+    } catch { /* device unreachable: keep the last frame */ }
+  }, 500);
+}
+
 // --- tool: settings (radio presets + WiFi) -----------------------------------
 // Index order must match the C tables in include/presets.h.
 const REGIONS = ["EU_868", "EU_433", "US", "ANZ", "CN", "JP", "IN"];
@@ -1405,6 +1449,7 @@ const TABS = {
   collision: { label: "collision", view: collisionTab },
   settings: { label: "settings", view: settingsTab },
   gps: { label: "gps & rtc", view: gpsRtcTab },
+  screen: { label: "screen", view: screenTab },
   log: { label: "log", view: logTab },
 };
 
