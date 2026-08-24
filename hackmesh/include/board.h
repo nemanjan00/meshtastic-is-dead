@@ -59,6 +59,10 @@
 #define TDECK_BAT_ADC 4
 // microSD chip-select (shared SPI)
 #define SD_CS 39
+// other CS lines on the SD's SPI bus — sdcap deselects them before SD.begin
+// so none holds the bus low during card init (WRONG pins here clobber the bus:
+// on this board 38 = LORA_MISO, so the T-Pager's values broke SD + radio RX)
+#define SD_CO_CS_1 12  // ST7789 display CS (lgfx_tdeck.h pin_cs)
 
 // ---- Heltec Wireless Paper V2 -------------------------------------------------
 // ESP32-S3 + SX1262 + 2.13" e-ink. Headless (no LVGL screen); the e-ink runs a
@@ -135,6 +139,9 @@
 #define I2S_MCLK 10
 // microSD chip-select (shared FSPI bus)
 #define SD_CS 21
+// other CS lines on the SD's SPI bus — sdcap deselects them before SD.begin
+#define SD_CO_CS_1 38  // ST7796 display CS (lgfx_pager.h pin_cs)
+#define SD_CO_CS_2 39  // NFC CS
 
 // ---- generic ESP32-S3 devkit (fallback env) -------------------------------------
 // No peripherals pinned out: radio.cpp's own #ifndef defaults give it the SX1276

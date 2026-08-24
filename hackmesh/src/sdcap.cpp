@@ -64,14 +64,18 @@ void sdcapBegin(PacketBus &bus) {
   powerSdEnable(true);  // power the SD slot (XL9555 pin 12) BEFORE SD.begin, else
   delay(10);            // the card is unpowered and mount fails ("no SD")
   xSemaphoreTake(spiLock(), portMAX_DELAY);
-  // Deselect the other devices sharing FSPI so none holds the bus low during SD
-  // init (LilyGoLib does the same before SD.begin).
+  // Deselect the other devices sharing the bus so none holds it low during SD
+  // init (LilyGoLib does the same before SD.begin). Pins are per-board from
+  // board.h — hardcoding the T-Pager's here drove the T-Deck's MISO (38) as a
+  // GPIO output and every SD mount (and radio RX) died.
 #ifdef LORA_CS
   pinMode(LORA_CS, OUTPUT); digitalWrite(LORA_CS, HIGH);  // LoRa CS
 #endif
-#ifdef HAS_SCREEN
-  pinMode(38, OUTPUT); digitalWrite(38, HIGH);  // ST7796 CS
-  pinMode(39, OUTPUT); digitalWrite(39, HIGH);  // NFC CS
+#ifdef SD_CO_CS_1
+  pinMode(SD_CO_CS_1, OUTPUT); digitalWrite(SD_CO_CS_1, HIGH);  // display CS
+#endif
+#ifdef SD_CO_CS_2
+  pinMode(SD_CO_CS_2, OUTPUT); digitalWrite(SD_CO_CS_2, HIGH);  // NFC CS
 #endif
   pinMode(SD_CS, OUTPUT); digitalWrite(SD_CS, HIGH);
   for (int i = 0; i < 3 && !s_present; i++) {  // a couple of retries
