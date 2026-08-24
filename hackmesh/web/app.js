@@ -248,6 +248,34 @@ async function decodePacket(p, d, keys, gen) {
   if (!seen.nodes[nid]) seen.nodes = { ...seen.nodes, [nid]: 1 };
 }
 
+// Decode-at-ingest runs pure-JS AES on the MAIN THREAD — the dashboard is
+// served over plain HTTP from the device, so crypto.subtle (which would run
+// off-thread) is unavailable (see meshcrypto.js) — and an undecryptable frame
+// is tried against the WHOLE keyring. A burst (busy mesh, or the 128-frame
+// backfill on WS reconnect) would hog the main thread and freeze main-thread
+// rendering — most visibly the ~5fps screen mirror. So queue decodes and drain
+// one per macrotask, yielding between each so paints/fetches interleave. The
+// keyGen token still bails stale decodes after a key change.
+const decodeQ = [];
+let decodeDraining = false;
+const yieldTask =
+  typeof MessageChannel === "function"
+    ? () => new Promise((res) => { const ch = new MessageChannel(); ch.port1.onmessage = () => res(); ch.port2.postMessage(0); })
+    : () => new Promise((res) => setTimeout(res, 0));
+async function drainDecodeQ() {
+  decodeDraining = true;
+  while (decodeQ.length) {
+    const [p, d] = decodeQ.shift();
+    await decodePacket(p, d, keyring(), keyGen);
+    await yieldTask();  // let the mirror repaint / fetch loop run between packets
+  }
+  decodeDraining = false;
+}
+function enqueueDecode(p, d) {
+  decodeQ.push([p, d]);
+  if (!decodeDraining) drainDecodeQ();
+}
+
 // Batch ingest: a burst is one array reassign, not one per packet.
 let inbox = [];
 let flushScheduled = false;
@@ -284,7 +312,7 @@ export function addFrame(frame, meta) {
   inbox.push(p);
   if (ui.selectedId === null) ui.selectedId = p.id;
   scheduleFlush();
-  if (d.ok) decodePacket(p, d, keyring(), keyGen);
+  if (d.ok) enqueueDecode(p, d);  // queued + yielding so RX bursts don't freeze the UI/mirror
   return p;
 }
 
@@ -339,11 +367,14 @@ effect(() => {
   for (const id of Object.keys(dec)) delete dec[id];
   for (const id of Object.keys(nodes)) delete nodes[id];
   bumpNodes();
-  // Snapshot before the loop: correct by design, not by rAF timing — a packet
-  // arriving mid-loop (its own valid keyGen) won't perturb this iteration.
+  // Re-decode every packet against the new keyring — queued + yielding (same as
+  // ingest) so a big backlog re-decode doesn't freeze the UI/mirror. Clear any
+  // pending ingest decodes first: this loop re-enqueues them all anyway, and the
+  // drain reads the current keyGen so nothing decodes against a stale key set.
+  decodeQ.length = 0;
   for (const p of Array.from(byId.values())) {
     const d = dissect(p.payload);
-    if (d.ok) decodePacket(p, d, keys, keyGen);
+    if (d.ok) enqueueDecode(p, d);
   }
 });
 
