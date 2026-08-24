@@ -6,7 +6,7 @@
 #include <sys/time.h>
 #include <time.h>
 
-#include "board.h"  // I2C_SDA_PIN/I2C_SCL_PIN, KB_POWERON, BOARD_HAS_ADC_BATT
+#include "board.h"  // I2C_SDA_PIN/I2C_SCL_PIN, KB_POWERON, BOARD_HAS_ADC_BATT/XL9555/PMU/RTC
 #include "hm_log.h"
 
 namespace hm {
@@ -49,9 +49,15 @@ void powerSetTzMin(int32_t m) {
   if (p.begin("hm-tz", false)) { p.putInt("tz", m); p.end(); }
 }
 
-static uint8_t bcd2dec(uint8_t b) { return (b >> 4) * 10 + (b & 0x0f); }
+#if defined(BOARD_HAS_RTC)
+static uint8_t bcd2dec(uint8_t b) { return (b >> 4) * 10 + (b & 0x0f); }  // RTC-read only
+#endif
 static uint8_t dec2bcd(uint8_t d) { return ((d / 10) << 4) | (d % 10); }
 
+// i2cReadN is only called from chip probes (XL9555 / PMU / RTC); bqWord and
+// powerInitCharger only from BQxxxx paths. Guard their DEFINITIONS so boards
+// without those chips (T-Deck, Heltec) don't get unused-function warnings.
+#if defined(BOARD_HAS_XL9555) || defined(BOARD_HAS_PMU) || defined(BOARD_HAS_RTC)
 static bool i2cReadN(uint8_t addr, uint8_t reg, uint8_t *out, uint8_t n) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
@@ -60,12 +66,15 @@ static bool i2cReadN(uint8_t addr, uint8_t reg, uint8_t *out, uint8_t n) {
   for (uint8_t i = 0; i < n; i++) out[i] = Wire.read();
   return true;
 }
+#endif
 
+#if defined(BOARD_HAS_PMU)
 static uint16_t bqWord(uint8_t reg) {
   uint8_t b[2];
   if (!i2cReadN(BQ27220_ADDR, reg, b, 2)) return 0;
   return (uint16_t)b[0] | ((uint16_t)b[1] << 8);  // LSB first
 }
+#endif
 
 static void i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *data, uint8_t n) {
   Wire.beginTransmission(addr);
@@ -76,7 +85,10 @@ static void i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *data, uint8_t n) 
 
 // Drive one XL9555 output pin (read-modify-write: other rails/pins are left
 // exactly as they are — LoRa/keyboard/display run on their power-up defaults).
+// No-op on boards without the expander (T-Deck/Heltec) — probing it would just
+// NACK-spam the I2C error log.
 static void xlSetPin(uint8_t pin, bool on) {
+#if defined(BOARD_HAS_XL9555)
   const uint8_t cfgReg = pin < 8 ? XL9555_CFG0 : XL9555_CFG1;  // port0 (0..7) / port1 (8..15)
   const uint8_t outReg = pin < 8 ? XL9555_OUT0 : XL9555_OUT1;
   const uint8_t bit = pin & 7;
@@ -88,6 +100,9 @@ static void xlSetPin(uint8_t pin, bool on) {
   if (on) out |= (1 << bit);
   else out &= ~(1 << bit);
   i2cWrite(XL9555_ADDR, outReg, &out, 1);
+#else
+  (void)pin; (void)on;
+#endif
 }
 // Power the microSD slot via the XL9555 (pin 12). Must run before SD.begin(),
 // or the card is unpowered and SD.begin fails (the "no SD" bug). I2C, so call it
@@ -103,18 +118,23 @@ bool powerGpsEnabled() { return s_gpsPowered; }
 void powerAmpEnable(bool on) { xlSetPin(1, on); }  // XL9555 bit1 = ES8311 speaker/HP amp
 
 // Fire a short haptic buzz via the DRV2605 (waveform sequencer, effect 14).
+// T-Pager only — its driver is powered by the XL9555 haptic rail.
 void powerHaptic() {
+#if defined(BOARD_HAS_XL9555)
   uint8_t v;
   v = 0x00; i2cWrite(DRV2605_ADDR, 0x01, &v, 1);  // MODE: internal trigger (out of standby)
   v = 0x01; i2cWrite(DRV2605_ADDR, 0x03, &v, 1);  // LIBRARY 1 (ERM A)
   v = 14;   i2cWrite(DRV2605_ADDR, 0x04, &v, 1);  // WAVESEQ1 = effect 14 (strong buzz)
   v = 0x00; i2cWrite(DRV2605_ADDR, 0x05, &v, 1);  // WAVESEQ2 = end
   v = 0x01; i2cWrite(DRV2605_ADDR, 0x0C, &v, 1);  // GO
+#endif
 }
 
 // Configure the BQ25896 charger to the factory profile. Read-modify-write so we
-// only touch the fields we mean to and keep the chip's other/safety bits. No-op
-// if the chip doesn't ACK (e.g. Heltec, which has no BQ25896).
+// only touch the fields we mean to and keep the chip's other/safety bits.
+// Compiled only where the chip exists (BOARD_HAS_PMU) — probing an absent chip
+// spams the I2C NACK error log.
+#if defined(BOARD_HAS_PMU)
 static void powerInitCharger() {
   uint8_t v;
   if (!i2cReadN(BQ25896_ADDR, 0x0B, &v, 1)) return;  // REG0B status = probe; absent -> skip
@@ -147,6 +167,7 @@ static void powerInitCharger() {
   }
   logf("power: BQ25896 charger set (4.288V/704mA, ADC on, charge+BATFET on, WD off)");
 }
+#endif  // BOARD_HAS_PMU
 
 void powerBegin() {
 #ifdef KB_POWERON
@@ -160,11 +181,14 @@ void powerBegin() {
 #else
   Wire.begin();  // board has no I2C peripherals pinned out — core defaults
 #endif
-  powerInitCharger();
+#if defined(BOARD_HAS_PMU)
+  powerInitCharger();  // BQ25896 — probing a chip the board lacks = NACK spam
+#endif
   setenv("TZ", "UTC0", 1);  // device clock is UTC; timezone is a display concern
   tzset();
   Preferences pr;
   if (pr.begin("hm-tz", true)) { s_tzMin = pr.getInt("tz", 0); pr.end(); }
+#if defined(BOARD_HAS_RTC)
   uint8_t r[7];
   if (i2cReadN(PCF85063_ADDR, PCF85063_SECONDS, r, 7)) {
     s_rtcPresent = true;
@@ -183,6 +207,7 @@ void powerBegin() {
       }
     }
   }
+#endif  // BOARD_HAS_RTC
   bool gpsOn = true;  // restore the persisted GPS-rail choice (default on)
   { Preferences p; if (p.begin("hm-pwr", true)) { gpsOn = p.getBool("gps", true); p.end(); } }
   powerGpsEnable(gpsOn);       // power the GPS rail (XL9555) per saved preference
@@ -217,11 +242,13 @@ static void doPowerOff() {
   xlSetPin(EXP_GPS_EN, false);   // GPS rail off
   xlSetPin(EXP_DRV_EN, false);   // haptic driver rail off
   powerAmpEnable(false);         // audio amp off
+#if defined(BOARD_HAS_PMU)
   uint8_t v;
   if (i2cReadN(BQ25896_ADDR, 0x09, &v, 1)) {
     v = (uint8_t)((v | 0x20) & ~0x08);  // BATFET_DIS=1, BATFET_DLY=0
     i2cWrite(BQ25896_ADDR, 0x09, &v, 1);
   }
+#endif
 #ifdef KB_POWERON
   // Boards with a peripheral rail gate have no BQ25896 ship-mode — cut the whole
   // rail (powers display, radio, GPS, keyboard, speaker) so deep sleep is a real
@@ -249,6 +276,7 @@ bool powerRtcPresent() { return s_rtcPresent; }
 
 ChargerStatus powerChargerStatus() {
   ChargerStatus s = {};
+#if defined(BOARD_HAS_PMU)
   uint8_t r0b, r0c;
   if (i2cReadN(BQ25896_ADDR, 0x0B, &r0b, 1)) {  // REG0B system status
     s.present = true;
@@ -257,6 +285,7 @@ ChargerStatus powerChargerStatus() {
     s.powerGood = (r0b >> 2) & 0x01;
     if (i2cReadN(BQ25896_ADDR, 0x0C, &r0c, 1)) s.fault = r0c;  // REG0C fault flags
   }
+#endif
   return s;
 }
 
@@ -277,7 +306,7 @@ Power powerRead() {
   }
   s_lastPower = p;
   return p;
-#else
+#elif defined(BOARD_HAS_PMU)
   uint16_t mv = bqWord(0x08);  // Voltage (mV)
   if (mv) {
     p.present = true;
@@ -302,6 +331,10 @@ Power powerRead() {
     p.ttfMin = bqWord(0x18);               // TimeToFull  (min, 0xFFFF = N/A)
   }
   s_lastPower = p;  // cache for powerLast() (called from the web/AsyncTCP task)
+  return p;
+#else
+  // No gauge and no ADC divider (Heltec Paper, devkit): no battery telemetry —
+  // and no chips to probe, so don't NACK-spam the log trying.
   return p;
 #endif
 }

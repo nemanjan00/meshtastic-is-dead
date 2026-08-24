@@ -3117,7 +3117,8 @@ void screenBegin() {
   attachInterrupt(digitalPinToInterrupt(TB_LEFT), tbPrevISR, FALLING);
   attachInterrupt(digitalPinToInterrupt(TB_DOWN), tbNextISR, FALLING);
   attachInterrupt(digitalPinToInterrupt(TB_RIGHT), tbNextISR, FALLING);
-  Wire.begin(18, 8);  // T-Deck I2C: SDA 18, SCL 8 (keyboard MCU + GT911 touch)
+  // I2C (keyboard MCU + GT911 touch) is already begun by powerBegin() on the
+  // board.h pins — a second Wire.begin() here just logs "bus already initialized".
 #else
   pinMode(ROTARY_A, INPUT_PULLUP);
   pinMode(ROTARY_B, INPUT_PULLUP);
@@ -3127,7 +3128,7 @@ void screenBegin() {
   // fast turns don't drop quadrature edges.
   attachInterrupt(digitalPinToInterrupt(ROTARY_A), encISR, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ROTARY_B), encISR, CHANGE);
-  Wire.begin(3, 2);  // SDA 3, SCL 2
+  // I2C is already begun by powerBegin() on the board.h pins — don't re-begin.
 #endif
   kbBegin();
 

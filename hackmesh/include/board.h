@@ -120,7 +120,11 @@
 #define I2C_SDA_PIN 3
 #define I2C_SCL_PIN 2
 // XL9555 GPIO expander gates the peripheral rails (GPS / haptic / SD / amp)
+#define BOARD_HAS_XL9555 1    // expander present (probing it elsewhere = NACK spam)
 #define BOARD_HAS_GPS_GATE 1  // EXP_GPS_EN on the XL9555 = the UI's GPS toggle
+// power management: BQ25896 charger + BQ27220 fuel gauge, PCF85063 RTC
+#define BOARD_HAS_PMU 1
+#define BOARD_HAS_RTC 1
 // audio: ES8311 codec @ I2C 0x18, amp enable on XL9555 bit1
 #define BOARD_HAS_ES8311 1
 #define ES8311_ADDR 0x18
