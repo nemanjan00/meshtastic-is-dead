@@ -332,7 +332,12 @@ void radioBegin() {
     memcpy(j.buf, f.payload, j.len);
     if (xQueueSend(s_txq, &j, 0) != pdTRUE) logf("radio: TX queue full, frame dropped");
   });
-  xTaskCreatePinnedToCore(txTask, "radio_tx", 4096, nullptr, 1, nullptr, 1);  // core 1 (radio's); the airtime wait sleeps
+  // 8 KB stack (like the ui task): the TX-done logf() re-enters the bus, and its
+  // subscribers run on THIS task's stack — streamFrame's nanopb Envelope + 512 B
+  // encode buffer + AsyncWebSocket binaryAll (only when a ws client is attached)
+  // plus the UI ring copy overflowed the original 4 KB ("Stack canary watchpoint
+  // triggered (radio_tx)" right after "ws client connected").
+  xTaskCreatePinnedToCore(txTask, "radio_tx", 8192, nullptr, 1, nullptr, 1);  // core 1 (radio's); the airtime wait sleeps
 
 #ifdef HM_DUAL_RADIO
   const char *rn = s_active == RADIO_EXT_LR ? "ext LR1121" : s_active == RADIO_EXT_SX ? "ext SX1262" : "LR1121";
