@@ -88,6 +88,14 @@ config-dependent; documented, not a tool.
   (`logAirtime(TX_LOG)` on every transmit), so a sustained relayable flood
   (Node Blast) silences EU_868 nodes for the rolling hour. Documented in
   `docs/node-blast.md`.
+- **Removed-assert mining (forged-ACK crash / queue-flood crash)**: BOTH
+  falsified by the guard context. `assert(numErased == 1)` in
+  `stopRetransmission` (≤2.5.x) sits inside `if (findPendingPacket(key))` —
+  erase only runs on a hit, so a forged ACK for a non-pending id never
+  reaches it (harness-verified: `attack-forged-ack` survives v2.5.23).
+  `assert(toPhone*Queue.enqueue(...))` (≤2.6.2) is preceded by
+  drop-oldest-on-full in every one of the three call sites — unreachable.
+  Consistency asserts, not vulnerabilities.
 
 ## The MQTT multiplier (delivery, not a new class)
 

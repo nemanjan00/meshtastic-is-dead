@@ -61,6 +61,14 @@ const cases = {
     to: BROADCAST, from: UNKNOWN, id: 4,
     decoded: { portnum: 1, payload: new TextEncoder().encode("hello mesh") },
   },
+  // 4b) forged ACK — a text DM with a request_id the victim is NOT
+  //     retransmitting. On fw <= 2.5.x stopRetransmission() does
+  //     pending.erase(key) and asserts numErased == 1 -> crash. Fixed in the
+  //     2.6 next-hop rework.
+  "attack-forged-ack": {
+    to: 0x12345678, from: UNKNOWN, id: 0x60001,  // to = the fuzzer node (isToUs)
+    decoded: { portnum: 1, request_id: 0xdeadbeef, payload: new TextEncoder().encode("x") },
+  },
   // 5) control — our own id as from (self NodeInfo; the forced-renumber path).
   "control-self-nodeinfo": {
     to: BROADCAST, from: 0x12345678, id: 5,
