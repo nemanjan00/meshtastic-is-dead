@@ -91,14 +91,22 @@ void storeBegin() {
     seedIdentity();
     saveBlob("ident", hackmesh_Identity_fields, &g_identity);
   }
-  hackmesh_Config c;  // region + modem; absent on first boot -> keep defaults
-  if (loadBlob("cfg", hackmesh_Config_fields, &c)) configApply(c);
+  hackmesh_Config c = hackmesh_Config_init_zero;  // absent on first boot -> keep defaults
+  bool cok = loadBlob("cfg", hackmesh_Config_fields, &c);
+  logf("cfg boot-load: ok=%d len=%u modem=%u region=%u radio=%u hop=%u",
+       cok, (unsigned)prefs.getBytesLength("cfg"), c.modem, c.region, c.radio, c.hop);
+  if (cok) configApply(c);
 }
 
 void configSaveNVS() {
-  hackmesh_Config c;
+  hackmesh_Config c = hackmesh_Config_init_zero;
   configFill(&c);
   saveBlob("cfg", hackmesh_Config_fields, &c);
+  // DIAG: read straight back so we can see what actually landed in NVS.
+  hackmesh_Config v = hackmesh_Config_init_zero;
+  bool ok = loadBlob("cfg", hackmesh_Config_fields, &v);
+  logf("cfg save: modem=%u region=%u radio=%u -> nvs len=%u readback ok=%d modem=%u region=%u",
+       c.modem, c.region, c.radio, (unsigned)prefs.getBytesLength("cfg"), ok, v.modem, v.region);
 }
 
 void keysGet(hackmesh_Keys *out) { *out = g_keys; }
