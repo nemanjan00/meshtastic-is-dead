@@ -1019,9 +1019,23 @@ static void openLog(lv_event_t *) {
   for (uint32_t i = 0; i < n; i++) focusable(lv_obj_get_child(logList, i));
   lv_group_focus_obj(logBack);
 }
+// Capture each Radio dropdown's committed selection when it CHANGES (the idiom
+// every other dropdown in this file uses), not by reading get_selected at Apply
+// time — that read was returning a stale index for the first option (LongFast /
+// modem 0), so LongFast never made it into config and "didn't save". Seeded to
+// the live config in openRadio so an untouched dropdown applies its current
+// value.
+static uint8_t s_selRegion = 0, s_selModem = 0, s_selRadio = 0;
+static void radioSelCb(lv_event_t *e) {
+  lv_obj_t *dd = lv_event_get_target(e);
+  uint8_t sel = (uint8_t)lv_dropdown_get_selected(dd);
+  if (dd == ddRegion) s_selRegion = sel;
+  else if (dd == ddModem) s_selModem = sel;
+  else if (dd == ddRadio) s_selRadio = sel;
+}
 static void applyRadioCb(lv_event_t *) {
-  cmdConfig(lv_dropdown_get_selected(ddRegion), lv_dropdown_get_selected(ddModem),
-            lv_dropdown_get_selected(ddRadio), config.hop);  // keep current hop
+  logf("radio apply: region=%u modem=%u radio=%u", s_selRegion, s_selModem, s_selRadio);
+  cmdConfig(s_selRegion, s_selModem, s_selRadio, config.hop);  // keep current hop
   showMenu();
 }
 static void openRadio(lv_event_t *) {
@@ -1031,12 +1045,16 @@ static void openRadio(lv_event_t *) {
   ddRegion = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < REGION_COUNT; i++) { if (i) o += "\n"; o += REGIONS[i].name; } lv_dropdown_set_options(ddRegion, o.c_str()); }
   lv_dropdown_set_selected(ddRegion, config.region);
+  s_selRegion = config.region;  // seed: an untouched dropdown applies its current value
+  lv_obj_add_event_cb(ddRegion, radioSelCb, LV_EVENT_VALUE_CHANGED, NULL);
   fullWidth(ddRegion);
   focusable(ddRegion);
   fieldLabel(page, "modem preset");
   ddModem = lv_dropdown_create(page);
   { String o; for (uint8_t i = 0; i < MODEM_COUNT; i++) { if (i) o += "\n"; o += MODEMS[i].name; } lv_dropdown_set_options(ddModem, o.c_str()); }
   lv_dropdown_set_selected(ddModem, config.modem);
+  s_selModem = config.modem;
+  lv_obj_add_event_cb(ddModem, radioSelCb, LV_EVENT_VALUE_CHANGED, NULL);
   fullWidth(ddModem);
   focusable(ddModem);
   // Active radio: built-in LR1121, or an external module on the nRF24 header
@@ -1046,6 +1064,8 @@ static void openRadio(lv_event_t *) {
   ddRadio = lv_dropdown_create(page);
   lv_dropdown_set_options(ddRadio, "built-in\next LR1121\next SX1262");
   lv_dropdown_set_selected(ddRadio, config.radio);
+  s_selRadio = config.radio;
+  lv_obj_add_event_cb(ddRadio, radioSelCb, LV_EVENT_VALUE_CHANGED, NULL);
   fullWidth(ddRadio);
   focusable(ddRadio);
   addBtn(page, "Apply", applyRadioCb);
