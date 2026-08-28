@@ -1469,7 +1469,7 @@ function positionTab() {
     el("div", { class: "section-title" }, "POSITION SPOOF"),
     el("p", { class: "dim" }, "send a fake POSITION_APP as another node — poisons its location in every peer's NodeDB (works cross-channel via any bridge)"),
     nodeCombo(pos, "from", {
-      label: "spoof id from node db",
+      label: "spoof id from node db", rowClass: "keyrow", inputClass: "keyin",
       onPick: (hex, info) => {  // also prefill the channel + key this node talks on
         if (info && info.channel != null) pos.channel = "0x" + info.channel.toString(16).padStart(2, "0");
         if (info && info.key) pos.key = info.key;
@@ -1527,7 +1527,7 @@ function impersonateTab() {
     el("div", { class: "section-title" }, "IMPERSONATE"),
     el("p", { class: "dim" }, "send a text message spoofed as another node on a chosen channel — appears to come from that node in every peer's client"),
     nodeCombo(imp, "from", {
-      label: "spoof id from node db",
+      label: "spoof id from node db", rowClass: "keyrow", inputClass: "keyin",
       onPick: (hex, info) => {  // also prefill the channel + key this node talks on
         if (info && info.channel != null) imp.channel = "0x" + info.channel.toString(16).padStart(2, "0");
         if (info && info.key) imp.key = info.key;

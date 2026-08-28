@@ -18,6 +18,11 @@ const MAX_HITS = 60; // cap the dropdown so a big mesh can't render thousands of
 
 export function nodePicker(target, key, opts = {}) {
   const label = opts.label || "node from db";
+  // Match the ambient form styling: attack tools use blast-row/blast-in, the
+  // settings tabs (position/impersonate) use keyrow/keyin. Defaults suit the
+  // attack tools.
+  const rowClass = opts.rowClass || "blast-row";
+  const inputClass = opts.inputClass || "blast-in";
   const box = state({ q: "", open: false, picked: false });
 
   // Filter the registry by the query — matches short name, long name, or hex id
@@ -73,10 +78,10 @@ export function nodePicker(target, key, opts = {}) {
   return el(
     "div",
     { class: "nodepick" },
-    el("div", { class: "blast-row" }, [
+    el("div", { class: rowClass }, [
       el("span", { class: "keylbl" }, label),
       el("input", {
-        class: "blast-in",
+        class: inputClass,
         placeholder: "type a name or !id…",
         spellcheck: "false",
         bind: [box, "q"],
