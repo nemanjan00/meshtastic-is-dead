@@ -34,10 +34,14 @@ const appJs = result.outputFiles[0].text;
 // 2. Pull qrp's stylesheet straight from the installed package.
 const qrpCss = readFileSync(require.resolve("@nemanjan00/qrp/qrp.css"), "utf8");
 
-// 3. Assemble the self-contained page.
+// 3. Assemble the self-contained page. Use a REPLACEMENT FUNCTION, not a string:
+// String.prototype.replace treats $$, $&, $`, $', $n in a *string* replacement
+// as special patterns, so a minified bundle containing e.g. `$&=65535` would get
+// silently corrupted into the matched placeholder. A function replacer is taken
+// verbatim — no $-substitution.
 let html = readFileSync("dashboard.template.html", "utf8");
-html = html.replace("/*__QRP_CSS__*/", qrpCss);
-html = html.replace("/*__APP_JS__*/", appJs);
+html = html.replace("/*__QRP_CSS__*/", () => qrpCss);
+html = html.replace("/*__APP_JS__*/", () => appJs);
 
 // 3b. Also drop the assembled page to disk for local browser preview
 // (open dashboard.html directly and use the "sample" button offline).
