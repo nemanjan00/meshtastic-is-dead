@@ -56,7 +56,7 @@ async function start() {
   const key = tk.key ? Uint8Array.from(atob(tk.key), (c) => c.charCodeAt(0)) : new Uint8Array(0);
   await api.traceCrash({
     target,
-    from: (parseInt(tk.from, 16) || 0) >>> 0,
+    from: (parseInt(String(tk.from).replace(/^!/, ""), 16) || 0) >>> 0,  // tolerate a picked "!id"
     channel: tk.channel | 0,
     key,
     count: tk.count | 0,
@@ -86,6 +86,8 @@ function view() {
       el("span", { class: "keylbl" }, "from hex"),
       el("input", { class: "blast-in sm", placeholder: "random", bind: [tk, "from"] }),
     ]),
+    // Optionally spoof the source as a real mesh node (empty = random unknown).
+    nodePicker(tk, "from", { label: "spoof source from node db" }),
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "interval ms"),
       el("input", { class: "blast-in sm", bind: [tk, "interval"] }),
