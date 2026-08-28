@@ -5,6 +5,7 @@
 
 import { state, el } from "@nemanjan00/qrp";
 import { http } from "../../web/src/client.js";
+import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
 
 const api = http(""); // same-origin
 
@@ -44,7 +45,7 @@ async function start() {
   await api.nodeBlast({
     names,
     short_name: nb.short,
-    from: (parseInt(nb.from, 16) || 0) >>> 0,
+    from: (parseInt(String(nb.from).replace(/^!/, ""), 16) || 0) >>> 0,  // tolerate a picked "!id"
     interval_ms: nb.interval | 0,
     count: 0,
     channel: nb.channel | 0,
@@ -72,6 +73,8 @@ function view() {
       el("span", { class: "keylbl" }, "base id hex"),
       el("input", { class: "blast-in sm", placeholder: "random", bind: [nb, "from"] }),
     ]),
+    // Spoof an EXISTING node's id: pick it from the mesh instead of typing hex.
+    nodePicker(nb, "from", { label: "spoof id from node db" }),
     el("div", {}, () => el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel"),
       el("select", { class: "blast-in", onchange: (e) => pickChannel(+e.target.value) }, [

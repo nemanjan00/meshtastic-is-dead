@@ -138,6 +138,13 @@ button{font-family:inherit;font-size:.9rem}
 .blast-row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
 .blast-in{background:var(--bg2);color:var(--fg);border:1px solid var(--line);padding:.15rem .4rem;font-family:inherit;font-size:.82rem}
 .blast-in.sm{width:96px}
+/* searchable node-db picker (typeahead combobox) */
+.nodepick{position:relative}
+.nodepick .blast-in{flex:1;min-width:0}
+.nodepick-list{position:absolute;z-index:20;left:0;right:0;max-height:200px;overflow-y:auto;background:var(--bg2);border:1px solid var(--dim)}
+.nodepick-item{padding:.25rem .5rem;cursor:pointer;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nodepick-item:hover{background:var(--sel);color:var(--cyan)}
+.nodepick-empty{padding:.25rem .5rem;font-size:.8rem}
 .btn.go.on{background:var(--green);color:var(--bg)}
 .blast-stat{color:var(--dim)}
 .blast-stat.on{color:var(--green)}
