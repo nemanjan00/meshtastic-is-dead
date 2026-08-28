@@ -3,9 +3,10 @@
 // a tab. Uses the shared client lib to talk to the device (same commands as
 // serial/display).
 
-import { state, el } from "@nemanjan00/qrp";
+import { state, el, when } from "@nemanjan00/qrp";
 import { api } from "../../web/src/client.js";  // shared transport (HTTP or USB serial)
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
+import { pref } from "../../web/app.js";  // Simplified/Advanced mode (import cycle safe — render-time)
 
 
 const nb = state({
@@ -82,12 +83,13 @@ function view() {
       ]),
       el("button", { class: "btn", onclick: loadPicker, title: "reload channels" }, "↻"),
     ])),
-    el("div", { class: "blast-row" }, [
+    // Advanced only: the channel dropdown above already prefills hash + key.
+    when(() => pref.advanced, () => el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel hash"),
       el("input", { class: "blast-in sm", bind: [nb, "channel"] }),
       el("span", { class: "keylbl" }, "key (base64)"),
       el("input", { class: "blast-in", bind: [nb, "key"] }),
-    ]),
+    ])),
     el("label", { class: "blast-row", title: "set Data.want_response so hearing nodes reply with their own NodeInfo — harvest the mesh" }, [
       el("input", { type: "checkbox", bind: [nb, "wantResp"] }),
       el("span", { class: "keylbl" }, "want response (make nodes reply)"),

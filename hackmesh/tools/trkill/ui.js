@@ -12,9 +12,10 @@
 //  - telemetry: metrics at FLT_MAX overflow dtostrf's char[33] on the OLED
 //    render path (nRF52/RP2040/STM32; upstream #10862, fixed only on 2.8-dev).
 
-import { state, el } from "@nemanjan00/qrp";
+import { state, el, when } from "@nemanjan00/qrp";
 import { api } from "../../web/src/client.js";  // shared transport (HTTP or USB serial)
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
+import { pref } from "../../web/app.js";  // Simplified/Advanced mode (import cycle safe — render-time)
 
 
 const tk = state({
@@ -101,12 +102,13 @@ function view() {
       ]),
       el("button", { class: "btn", onclick: loadPicker, title: "reload channels" }, "↻"),
     ])),
-    el("div", { class: "blast-row" }, [
+    // Advanced only: the channel dropdown above already prefills hash + key.
+    when(() => pref.advanced, () => el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel hash"),
       el("input", { class: "blast-in sm", bind: [tk, "channel"] }),
       el("span", { class: "keylbl" }, "key (base64)"),
       el("input", { class: "blast-in", bind: [tk, "key"] }),
-    ]),
+    ])),
     el("div", { class: "section-title" }, "CRASH VECTORS (several on = alternate per packet)"),
     el("label", { class: "blast-row", title: "minimal traceroute request from an unknown source — %f reply logging wedges single-core nodes (confirmed ESP32-C6), v2.5.0+" }, [
       el("input", { type: "checkbox", bind: [tk, "vecTraceroute"] }),

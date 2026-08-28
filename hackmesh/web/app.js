@@ -98,6 +98,11 @@ function pollStatus() {
 // Key + channel store (mirrors the device NVS), fed by the WS keys/channels
 // envelopes; edited in Settings and pushed back via setKeys/setChannels.
 const store = state({ keys: [], channels: [] });
+// UI mode: Simplified (default) hides the raw channel hash + key on attack/tool
+// pages — the channel dropdown is enough; Advanced re-shows them. Persisted in
+// localStorage, exported so the tool modules can react to it too.
+const pref = state({ advanced: (() => { try { return localStorage.getItem("hm-advanced") === "1"; } catch { return false; } })() });
+function setAdvanced(on) { pref.advanced = !!on; try { localStorage.setItem("hm-advanced", on ? "1" : "0"); } catch { /* quota */ } }
 const b64enc = (u8) => btoa(String.fromCharCode(...u8));
 const b64dec = (s) => { try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return null; } };
 
@@ -333,6 +338,7 @@ const selected = () => byId.get(ui.selectedId) || null;
 const portnumOf = (p) => (dec[p.id] ? dec[p.id].data && dec[p.id].data.portnum : undefined);
 
 export { ui };
+export { pref }; // Simplified/Advanced mode — tool modules hide hash/key on it
 export { nodes, nodesMeta, nodeChan }; // node registry + channel memory for tool UIs (attack pickers)
 export { Envelope, NodeBlast } from "./src/meshschema.js"; // re-export for headless tests
 
@@ -1267,6 +1273,11 @@ function networkingTab() {
 
 function settingsTab() {
   return el("div", { class: "settings" }, [
+    el("div", { class: "section-title" }, "MODE"),
+    el("label", { class: "keyrow", title: "Advanced shows raw channel hash + key on attack/tool pages; Simplified hides them (the channel dropdown is enough)" }, [
+      el("input", { type: "checkbox", checked: () => pref.advanced, onchange: (e) => setAdvanced(e.target.checked) }),
+      el("span", { class: "keylbl" }, "Advanced mode (show channel hash + key)"),
+    ]),
     el("div", { class: "section-title" }, "RADIO"),
     el("div", { class: "keyrow" }, [
       el("span", { class: "keylbl" }, "region"),
@@ -1531,7 +1542,7 @@ function positionTab() {
     row("latitude", "lat"), row("longitude", "lon"), row("altitude (m)", "alt"),
     el("button", { class: "btn", onclick: () => { pos.lat = (Math.random() * 180 - 90).toFixed(4); pos.lon = (Math.random() * 360 - 180).toFixed(4); } }, "randomize location"),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "channel"), channelPicker((ch, key) => { pos.channel = ch; pos.key = key; })]),
-    row("channel hash (hex)", "channel"), row("key (base64)", "key"),
+    when(() => pref.advanced, () => el("div", {}, [row("channel hash (hex)", "channel"), row("key (base64)", "key")])),
     el("button", { class: "btn go", onclick: sendPosition }, "send position"),
     el("p", { class: "todo" }, () => pos.status || "—"),
   ]);
@@ -1588,8 +1599,7 @@ function impersonateTab() {
     row("spoof id (hex)", "from", "e.g. da56f678"),
     row("to (hex, blank = bcast)", "to", "broadcast"),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "channel"), channelPicker((ch, key) => { imp.channel = ch; imp.key = key; })]),
-    row("channel hash (hex)", "channel"),
-    row("key (base64)", "key"),
+    when(() => pref.advanced, () => el("div", {}, [row("channel hash (hex)", "channel"), row("key (base64)", "key")])),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "message"), el("input", { class: "keyin", spellcheck: "false", bind: [imp, "text"] })]),
     el("label", { class: "keyrow", title: "send a NodeInfo AS the victim with a random foreign MAC — on fw <= 2.7.4 the victim's own db takes it, and pickNewNodeNum() renumbers it on next reboot (chain with a crash vector to force the reboot). Fixed in v2.7.5" }, [
       el("input", { type: "checkbox", bind: [imp, "wipe"] }),

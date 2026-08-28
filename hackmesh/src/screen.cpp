@@ -330,6 +330,9 @@ static const unsigned char kbMap[31][3] = {
 
 // Backlight level, persisted in NVS so it survives reboots.
 static uint8_t s_brightness = 200;
+// UI mode: Simplified (default) hides raw channel hash + key on attack/tool
+// pages — the channel dropdown is enough. Advanced re-shows them. Persisted.
+static bool s_advanced = false;
 static void brightnessLoad() {
   Preferences p;
   if (p.begin("hm-scr", true)) {
@@ -338,10 +341,15 @@ static void brightnessLoad() {
     s_bingoThresh = p.getInt("bingoT", -50);
     s_bingoBeacon = p.getBool("bingoB", false);
     s_bingoAny = p.getBool("bingoA", false);
+    s_advanced = p.getBool("adv", false);
     bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
     relaySetActive(rel);  // apply after end() - relay.cpp owns the state
   }
+}
+static void advancedSave() {
+  Preferences p;
+  if (p.begin("hm-scr", false)) { p.putBool("adv", s_advanced); p.end(); }
 }
 static void brightnessSave() {
   Preferences p;
@@ -1387,6 +1395,24 @@ static lv_obj_t *txtField(lv_obj_t *parent, const char *label, const char *val) 
   focusable(t);
   return t;
 }
+// Advanced-only field: identical, but in Simplified mode (default) the label and
+// input are hidden (LVGL skips hidden objects in layout + focus) — the channel
+// dropdown above still prefills this field and Apply still reads it. Used for the
+// raw channel hash / key on attack + tool pages.
+static lv_obj_t *txtFieldAdv(lv_obj_t *parent, const char *label, const char *val) {
+  lv_obj_t *lbl = fieldLabel(parent, label);
+  lv_obj_t *t = lv_textarea_create(parent);
+  lv_textarea_set_one_line(t, true);
+  lv_textarea_set_text(t, val);
+  fullWidth(t);
+  if (s_advanced) {
+    focusable(t);
+  } else {
+    lv_obj_add_flag(t, LV_OBJ_FLAG_HIDDEN);
+    if (lbl) lv_obj_add_flag(lbl, LV_OBJ_FLAG_HIDDEN);
+  }
+  return t;
+}
 static void blastStopCb(lv_event_t *) { cmdNodeBlast(true); }
 static void blastStartConfirmed(lv_event_t *) {
   static hackmesh_NodeBlast nb;  // ~2.6 KB - keep off the 8 KB UI-task stack (reboot-on-start)
@@ -1467,8 +1493,8 @@ static void openBlast(lv_event_t *) {
   fullWidth(ddBlChan);
   lv_obj_add_event_cb(ddBlChan, blChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddBlChan);
-  taBlChan = txtField(page, "channel hash (hex)", "0x08");
-  taBlKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taBlChan = txtFieldAdv(page, "channel hash (hex)", "0x08");
+  taBlKey = txtFieldAdv(page, "key base64 (AQ==)", "AQ==");
   swBlWantResp = switchRow(page, "want response (make nodes reply)", false, nullptr);
   blastStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start blast", blastStartCb);
   blastStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", blastStopCb);
@@ -1552,8 +1578,8 @@ static void openImpersonate(lv_event_t *) {
   fullWidth(ddImpChan);
   lv_obj_add_event_cb(ddImpChan, impChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddImpChan);
-  taImpChan = txtField(page, "channel hash (hex)", "0x08");
-  taImpKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taImpChan = txtFieldAdv(page, "channel hash (hex)", "0x08");
+  taImpKey = txtFieldAdv(page, "key base64 (AQ==)", "AQ==");
   taImpText = txtField(page, "message", "");
   swImpWipe = switchRow(page, "identity wipe (NodeInfo, fw<=2.7.4)", false, nullptr);
   addBtn(page, LV_SYMBOL_PLAY " Send", impSendCb);
@@ -1655,8 +1681,8 @@ static void openGhostAck(lv_event_t *) {
       if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
     lv_textarea_set_text(taGaKey, b64);
   }, LV_EVENT_VALUE_CHANGED, NULL);
-  taGaChan = txtField(page, "channel hash (hex)", "0x08");
-  taGaKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taGaChan = txtFieldAdv(page, "channel hash (hex)", "0x08");
+  taGaKey = txtFieldAdv(page, "key base64 (AQ==)", "AQ==");
   addBtn(page, LV_SYMBOL_PLAY " Start ghost", gaStartCb);
   addBtn(page, LV_SYMBOL_STOP " Stop", gaStopCb);
   addBack(page, attackBackCb);
@@ -1768,8 +1794,8 @@ static void openRoutePoison(lv_event_t *) {
       if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, b64, sizeof(b64)); break; }
     lv_textarea_set_text(taRpKey, b64);
   }, LV_EVENT_VALUE_CHANGED, NULL);
-  taRpChan = txtField(page, "channel hash (hex)", "0x08");
-  taRpKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taRpChan = txtFieldAdv(page, "channel hash (hex)", "0x08");
+  taRpKey = txtFieldAdv(page, "key base64 (AQ==)", "AQ==");
   addBtn(page, LV_SYMBOL_PLAY " Start poison", rpStartCb);
   addBtn(page, LV_SYMBOL_STOP " Stop", rpStopCb);
   addBack(page, attackBackCb);
@@ -1926,8 +1952,8 @@ static void openTrkill(lv_event_t *) {
   fullWidth(ddTkChan);
   lv_obj_add_event_cb(ddTkChan, tkChanPickCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(ddTkChan);
-  taTkChan = txtField(page, "channel hash (hex)", "0x08");
-  taTkKey = txtField(page, "key base64 (AQ==)", "AQ==");
+  taTkChan = txtFieldAdv(page, "channel hash (hex)", "0x08");
+  taTkKey = txtFieldAdv(page, "key base64 (AQ==)", "AQ==");
   fieldLabel(page, "crash vectors (alternate if several on)");
   swTkTraceroute = switchRow(page, "traceroute (%f wedge, C6)", true, nullptr);
   swTkRouting = switchRow(page, "routing assert (fw < 2025-03-16)", false, nullptr);
@@ -2118,8 +2144,8 @@ static void openChatOptions(lv_event_t *) {
   char h[8], pn[8];
   snprintf(h, sizeof(h), "0x%02X", (unsigned)s_chatChan);
   snprintf(pn, sizeof(pn), "%u", (unsigned)s_chatPort);
-  taChatChan = txtField(page, "channel hash (hex)", h);
-  taChatKey = txtField(page, "key base64 (AQ==)", s_chatKeyB64);
+  taChatChan = txtFieldAdv(page, "channel hash (hex)", h);
+  taChatKey = txtFieldAdv(page, "key base64 (AQ==)", s_chatKeyB64);
   taChatPort = numField(page, "portnum (1 = text)", pn);
   addBtn(page, LV_SYMBOL_OK " Apply & Listen", chatApplyCb);
   addBtn(page, LV_SYMBOL_UPLOAD " Announce NodeInfo", chatAnnounceCb);
@@ -2509,7 +2535,7 @@ static void fmtLocalTime(char *out, size_t cap) {
   strftime(out, cap, "%Y-%m-%d %H:%M:%S", &t);
 }
 static void openTime(lv_event_t *) {
-  s_setFocus = 1;  // "GPS/Time" in the Settings menu
+  s_setFocus = 3;  // "GPS & Time" in the Settings menu
   page = newPage("GPS / Time");
   char l[64];
   fieldLabel(page, "local time");
@@ -2714,7 +2740,7 @@ static void capStartCb(lv_event_t *) {
   openSdCap(nullptr);  // rebuild to reflect the new state
 }
 static void openSdCap(lv_event_t *) {
-  s_setFocus = 3;  // "microSD" in the Settings submenu
+  s_setFocus = 4;  // "Storage" in the Settings menu
   page = newPage("microSD");
   char l[48];
   if (!sdcapPresent()) {
@@ -3059,10 +3085,10 @@ static void meterRow(lv_obj_t *parent, const char *caption, int pct, lv_color_t 
 static void openSystem(lv_event_t *);
 static void sysBackCb(lv_event_t *) { openSystem(nullptr); }
 static int s_sysFocus = 0;
-// System > Resources - live usage meters + charger ground truth.
+// Settings > System > Device info - live usage meters + charger ground truth.
 static void openSysRes(lv_event_t *) {
   s_sysFocus = 0;
-  page = newPage("Resources");
+  page = newPage("Device info");
   char l[96];
   { uint32_t freeKb = ESP.getFreeHeap() / 1024, totKb = ESP.getHeapSize() / 1024;
     uint32_t usedKb = totKb - freeKb;
@@ -3097,13 +3123,31 @@ static void openSysRes(lv_event_t *) {
   }
   addBack(page, sysBackCb);
 }
-// System > Controls - keyboard/audio/screen.
-static void openSysCtl(lv_event_t *) {
-  s_sysFocus = 1;
-  page = newPage("Controls");
+// Settings > Display - brightness, keyboard light, touch calibration.
+static void openDisplay(lv_event_t *) {
+  s_setFocus = 1;  // "Display" in the Settings menu
+  page = newPage("Display");
+  // Screen brightness 5..255 backlight - applies live.
+  s_brightLbl = fieldLabel(page, "");
+  lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", s_brightness);
+  lv_obj_t *bri = lv_slider_create(page);
+  lv_slider_set_range(bri, 5, 255);
+  lv_slider_set_value(bri, s_brightness, LV_ANIM_OFF);
+  lv_obj_set_width(bri, LV_PCT(100));  // slider: full width but NOT the card row style
+  lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(bri);
 #if defined(KB_BL_PIN)
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
 #endif
+#if defined(BOARD_HAS_GT911)
+  addBtn(page, "Calibrate touch", doTouchCalibrate);
+#endif
+  addBack(page, settingsBackCb);
+}
+// Settings > Sound - mute, output routing, volume.
+static void openSound(lv_event_t *) {
+  s_setFocus = 2;  // "Sound" in the Settings menu
+  page = newPage("Sound");
   // Mute the DF tone / speaker (T-Deck plays to its speaker; T-Pager to headphones).
   switchRow(page, "Mute audio", audioMuted(), [](lv_event_t *e) {
     audioSetMute(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
@@ -3116,15 +3160,6 @@ static void openSysCtl(lv_event_t *) {
     if (p.begin("hm-scr", false)) { p.putBool("spk", on); p.end(); }
   });
 #endif
-  // Screen brightness 5..255 backlight - applies live.
-  s_brightLbl = fieldLabel(page, "");
-  lv_label_set_text_fmt(s_brightLbl, "Brightness: %d", s_brightness);
-  lv_obj_t *bri = lv_slider_create(page);
-  lv_slider_set_range(bri, 5, 255);
-  lv_slider_set_value(bri, s_brightness, LV_ANIM_OFF);
-  lv_obj_set_width(bri, LV_PCT(100));  // slider: full width but NOT the card row style
-  lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
-  focusable(bri);
   // Volume 1..100 - beeps a test tone at the new level on every change.
   s_volLbl = fieldLabel(page, "");
   lv_label_set_text_fmt(s_volLbl, "Volume: %d", audioVolume());
@@ -3134,40 +3169,42 @@ static void openSysCtl(lv_event_t *) {
   lv_obj_set_width(vol, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(vol, volSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(vol);
-  addBack(page, sysBackCb);
+  addBack(page, settingsBackCb);
 }
-// System > Maintenance - destructive / device-lifecycle actions.
-static void openSysMnt(lv_event_t *) {
-  s_sysFocus = 2;
-  page = newPage("Maintenance");
-#if defined(BOARD_HAS_GT911)
-  addBtn(page, "Calibrate touch", doTouchCalibrate);
-#endif
+// Settings > System - device info, UI mode, NVS backup/restore, power. Flat: the
+// power actions used to sit 4 levels deep (Settings>System>Maintenance>Shutdown).
+static void openSystem(lv_event_t *) {
+  s_setFocus = 5;  // "System" in the Settings menu
+  page = newPage("System");
+  addBtn(page, "Device info", openSysRes);
+  // Simplified (default) hides raw channel hash + key on attack/tool pages.
+  switchRow(page, "Advanced mode", s_advanced, [](lv_event_t *e) {
+    s_advanced = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    advancedSave();
+  });
   addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
   addBtn(page, "Restore NVS from SD", [](lv_event_t *) { controlPostBody(CMD_NVS_RESTORE, nullptr, 0); });
-  addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Return to Launcher", returnToLauncherCb);
+  addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
-  addBack(page, sysBackCb);
-}
-static void openSystem(lv_event_t *) {
-  s_setFocus = 2;  // "System" in the Settings menu
-  page = newListPage("System");
-  listItem(page, LV_SYMBOL_LIST, "Resources", openSysRes);
-  listItem(page, LV_SYMBOL_SETTINGS, "Controls", openSysCtl);
-  listItem(page, LV_SYMBOL_WARNING, "Maintenance", openSysMnt);
-  listBack(page, settingsBackCb);
-  focusIdx(s_sysFocus);
+  addBack(page, settingsBackCb);
 }
 
 // Settings submenu - device-level config: networking, GPS/time, system.
+static void openDisplay(lv_event_t *);
+static void openSound(lv_event_t *);
+static void openSystem(lv_event_t *);
+// Android-style Settings hub: one list of categories, each a leaf page. (The
+// Meshtastic radio/keys/channels config stays its own root item.)
 static void openSettings(lv_event_t *) {
   s_rootFocus = 5;  // "Settings" in the root menu
   page = newListPage("Settings");
-  listItem(page, LV_SYMBOL_WIFI, "Networking", openNetworking);
-  listItem(page, LV_SYMBOL_GPS, "GPS/Time", openTime);
+  listItem(page, LV_SYMBOL_WIFI, "Network", openNetworking);
+  listItem(page, LV_SYMBOL_IMAGE, "Display", openDisplay);
+  listItem(page, LV_SYMBOL_AUDIO, "Sound", openSound);
+  listItem(page, LV_SYMBOL_GPS, "GPS & Time", openTime);
+  listItem(page, LV_SYMBOL_SD_CARD, "Storage", openSdCap);
   listItem(page, LV_SYMBOL_SETTINGS, "System", openSystem);
-  listItem(page, LV_SYMBOL_SD_CARD, "microSD", openSdCap);
   listBack(page, onBack);
   focusIdx(s_setFocus);
 }
