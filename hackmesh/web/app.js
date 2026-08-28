@@ -527,7 +527,15 @@ let wsReconnect = false; // first connect gets the RF backfill; reconnects skip 
 let wsSock = null;
 function connect() {
   if (wsStop) return;  // USB mode owns the transport
-  const ws = new WebSocket(`ws://${location.host}/ws${wsReconnect ? "?reconnect=1" : ""}`);
+  // Match the page origin's scheme: a hosted HTTPS copy (render.com) must use
+  // wss:// — a ws:// from https is mixed-content and throws. It won't reach the
+  // http-only device anyway; that's expected (use the USB button there). Wrapped
+  // so a failed construct can't break page load.
+  let ws;
+  try {
+    const scheme = (typeof location !== "undefined" && location.protocol === "https:") ? "wss" : "ws";
+    ws = new WebSocket(`${scheme}://${location.host}/ws${wsReconnect ? "?reconnect=1" : ""}`);
+  } catch { ui.status = "no WiFi link (use USB)"; return; }
   wsSock = ws;
   wsReconnect = true; // every later connect() (from onclose) is a reconnect
   ws.binaryType = "arraybuffer";

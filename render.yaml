@@ -1,0 +1,15 @@
+# Render.com Blueprint — hosts the hackmesh dashboard as a static site over HTTPS
+# so it can drive the node via USB Web Serial with no WiFi (conference demo).
+#
+# The page is fully self-contained (CSS + JS inlined) at dist/index.html; there
+# is no runtime backend here — in WiFi mode the dashboard talks to the device at
+# 192.168.4.1, and over this hosted copy you use the "USB" button (Web Serial,
+# which HTTPS satisfies). See hackmesh/web/build.js and CLAUDE.md.
+services:
+  - type: web
+    name: hackmesh-dashboard
+    runtime: static
+    # protobufs is a submodule that `npm run proto` (pbjs) reads; init it first.
+    buildCommand: git submodule update --init protobufs && cd hackmesh/web && npm ci && npm run build
+    staticPublishPath: hackmesh/web/dist
+    pullRequestPreviewsEnabled: false

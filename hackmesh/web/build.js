@@ -9,7 +9,7 @@
 // Run: npm run build   (from web/)
 
 import { build } from "esbuild";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 
@@ -47,6 +47,12 @@ html = html.replace("/*__APP_JS__*/", () => appJs);
 // (open dashboard.html directly and use the "sample" button offline).
 writeFileSync("dashboard.html", html);
 
+// 3c. Standalone static site for hosting (render.com): the SAME self-contained
+// page, un-gzipped, as dist/index.html. Served over HTTPS it drives the node via
+// USB Web Serial with no WiFi (see render.yaml). This is the deploy artifact.
+mkdirSync("dist", { recursive: true });
+writeFileSync("dist/index.html", html);
+
 // 4. gzip and emit the C header.
 const gz = gzipSync(Buffer.from(html, "utf8"), { level: 9 });
 
@@ -66,3 +72,4 @@ writeFileSync(HEADER_OUT, out);
 console.log(
   `dashboard: ${html.length} B html -> ${gz.length} B gzipped -> ${HEADER_OUT}`
 );
+console.log(`static site: dist/index.html (${html.length} B, un-gzipped)`);
