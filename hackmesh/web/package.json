@@ -5,7 +5,7 @@
   "description": "qrp dashboard for hackmesh, bundled + gzipped into a PROGMEM header",
   "type": "module",
   "scripts": {
-    "proto": "pbjs -t json --keep-case -p ../../protobufs -p ../proto -o src/generated/meshtastic.json meshtastic/mesh.proto meshtastic/mqtt.proto meshtastic/portnums.proto meshtastic/telemetry.proto hackmesh.proto",
+    "proto": "node -e \"require('fs').mkdirSync('src/generated',{recursive:true})\" && pbjs -t json --keep-case -p ../../protobufs -p ../proto -o src/generated/meshtastic.json meshtastic/mesh.proto meshtastic/mqtt.proto meshtastic/portnums.proto meshtastic/telemetry.proto hackmesh.proto",
     "prebuild": "npm run proto",
     "build": "node build.js"
   },
