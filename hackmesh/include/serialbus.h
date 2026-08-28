@@ -20,11 +20,24 @@ class SerialBus {
   void begin(PacketBus &bus);
   void poll(); // call from loop(): parse inbound frames -> bus
 
+  // Serial dashboard stream: after a CMD_HELLO the host wants the SAME typed
+  // Envelopes the WebSocket sends. sendEnvelope frames one out (0xCE 0xCA | 4 |
+  // len | bytes); streamOn() gates it so we don't waste USB bandwidth encoding
+  // for nobody until a serial dashboard says hello. All serial writes happen on
+  // the loop task (bus subscriber + control handler), so they never interleave.
+  void sendEnvelope(const uint8_t *buf, uint16_t len);
+  void enableStream() { streamOn_ = true; }
+  bool streamOn() const { return streamOn_; }
+  // Screen mirror over serial: 0xCE 0xCA | 5 | len | [w:2LE][h:2LE][rle16 bytes].
+  // Sent on demand in reply to CMD_SCREEN_REQ (loop task).
+  void sendScreen(uint16_t w, uint16_t h, const uint8_t *rle, uint16_t len);
+
  private:
   void onFrame(const Frame &f); // bus subscriber: frame outbound
 
   PacketBus *bus_ = nullptr;
   bool echoGuard_ = false; // don't re-emit a frame we just injected from serial
+  bool streamOn_ = false;  // serial Envelope stream armed by CMD_HELLO
 
   // inbound parser state machine
   uint8_t st_ = 0;

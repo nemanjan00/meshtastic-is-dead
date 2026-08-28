@@ -26,7 +26,13 @@ enum CmdType : uint8_t {
   CMD_COVERT,       // body: hackmesh_Covert — covert chat over foreign infra
   CMD_GHOSTACK,     // body: hackmesh_GhostAck — forged delivery confirmations
   CMD_ROUTEPOISON,  // body: hackmesh_RoutePoison — forged traceroute next_hops
-  CMD_SQUAT         // body: hackmesh_Squat — preemptive dedup poisoning
+  CMD_SQUAT,        // body: hackmesh_Squat — preemptive dedup poisoning
+  CMD_HELLO,        // no body — serial dashboard handshake: enable the serial
+                    // Envelope stream + dump full state (the WS-greeting equiv)
+  CMD_SCREEN_REQ,   // body: 1 byte (half flag) — reply one screen frame on serial
+                    // (0xCE 0xCA | 5 | len | [w:2LE][h:2LE][rle16]); HAS_SCREEN only
+  CMD_SCREEN_TAP,   // body: [x:2LE][y:2LE] — inject a pointer tap (HAS_SCREEN)
+  CMD_SCREEN_KEY    // body: [raw:1][code:4LE] — inject a key (HAS_SCREEN)
 };
 
 struct Command {

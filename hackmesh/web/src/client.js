@@ -12,7 +12,10 @@ import { Config, NodeBlast, TraceCrash, Keys, Channels, Frame, Envelope, WifiCon
 // Must match the C CmdType enum order (control.h).
 export const CMD = {
   SET_CONFIG: 0, TX_FRAME: 1, NODEBLAST: 2, SET_CHANNELS: 3, SET_KEYS: 4,
-  REBOOT: 5, SHUTDOWN: 6, SET_WIFI: 7, SET_TIME: 8,
+  REBOOT: 5, SHUTDOWN: 6, SET_WIFI: 7, SET_TIME: 8, SD_FORMAT: 9, IMPERSONATE: 10,
+  NODEDB_CLEAR: 11, SET_IDENTITY: 12, CHAT: 13, NVS_BACKUP: 14, NVS_RESTORE: 15,
+  WIFI_ENABLE: 16, TRACECRASH: 17, COVERT: 18, GHOSTACK: 19, ROUTEPOISON: 20,
+  SQUAT: 21, HELLO: 22, SCREEN_REQ: 23, SCREEN_TAP: 24, SCREEN_KEY: 25,
 };
 
 // --- protobuf command bodies -------------------------------------------------
@@ -79,9 +82,117 @@ export function http(base = "") {
     getChannels: () => send("GET", "/api/channels").then((r) => r.arrayBuffer()).then((b) => Channels.decode(new Uint8Array(b))),
     getWifi: () => send("GET", "/api/wifi").then((r) => r.arrayBuffer()).then((b) => WifiConfig.decode(new Uint8Array(b))),
     getWifiStatus: () => send("GET", "/api/wifi/status").then((r) => r.arrayBuffer()).then((b) => WifiStatus.decode(new Uint8Array(b))),
+    getNodeDb: () => send("GET", "/api/nodedb").then((r) => r.arrayBuffer()).then((b) => Envelope.decode(new Uint8Array(b)).node_db || { nodes: [] }),
     scanWifi: () => send("GET", "/api/wifi/scan").then((r) => r.json()),
+    // Screen mirror control. On HTTP the mirror image is a GET (kept in app.js);
+    // these are the input pokes + (serial-only) frame request.
+    screenTap: (x, y) => send("POST", `/api/screen/tap?x=${x}&y=${y}`),
+    screenKey: (code, raw) => send("POST", `/api/screen/key?${raw ? "raw" : "c"}=${code}`),
+    requestScreen: () => {}, // HTTP fetches the image directly (app.js); no-op here
   };
 }
+
+// x,y as [x:2LE][y:2LE]; key as [raw:1][code:4LE] — matches the C handlers.
+const u16le = (x, y) => new Uint8Array([x & 0xff, (x >> 8) & 0xff, y & 0xff, (y >> 8) & 0xff]);
+const keyBody = (code, raw) => new Uint8Array([raw ? 1 : 0, code & 0xff, (code >> 8) & 0xff, (code >> 16) & 0xff, (code >> 24) & 0xff]);
+
+// --- Web Serial transport ----------------------------------------------------
+// Same client interface as http(), but every command goes out as a 0xCECA frame
+// and inbound state/frames arrive as typed Envelopes (dir 4) + screen frames
+// (dir 5). GETs are answered from state cached off the CMD_HELLO dump, so the
+// dashboard and tools work unchanged over USB with no WiFi. Chromium + recent
+// Firefox; needs a secure origin (https / localhost).
+
+// Parse device->host serial frames. dir 4 = Envelope, dir 5 = screen
+// ([w:2LE][h:2LE][rle16]); RF (1/2) + command (3) are ignored here.
+function serialFramer({ onEnvelope, onScreen }) {
+  let st = 0, dir = 0, len = 0, got = 0, buf = null;
+  return (bytes) => {
+    for (const b of bytes) {
+      if (st === 0) st = b === 0xce ? 1 : 0;
+      else if (st === 1) st = b === 0xca ? 2 : b === 0xce ? 1 : 0;
+      else if (st === 2) { dir = b; st = 3; }
+      else if (st === 3) { len = b; st = 4; }
+      else if (st === 4) { len |= b << 8; got = 0; buf = new Uint8Array(len); st = len ? 5 : 0; }
+      else if (st === 5) {
+        buf[got++] = b;
+        if (got >= len) {
+          if (dir === 4) { try { onEnvelope(Envelope.decode(buf)); } catch { /* resync */ } }
+          else if (dir === 5 && buf.length >= 4 && onScreen) {
+            onScreen(buf[0] | (buf[1] << 8), buf[2] | (buf[3] << 8), buf.subarray(4));
+          }
+          st = 0;
+        }
+      }
+    }
+  };
+}
+
+export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
+  const port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200, bufferSize: 1 << 16 });
+  try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch { /* HWCDC wants DTR to emit */ }
+
+  const writer = port.writable.getWriter();
+  const send = (u8) => writer.write(u8);
+  const cmd = (t, body) => send(serial.command(t, body));
+
+  const cache = {}; // state cached from the HELLO Envelope dump, for the GETs
+  const framer = serialFramer({
+    onEnvelope: (env) => {
+      if (env.config) cache.config = env.config;
+      else if (env.keys) cache.keys = env.keys;
+      else if (env.channels) cache.channels = env.channels;
+      else if (env.wifi) cache.wifi = env.wifi;
+      else if (env.wifi_status) cache.wifiStatus = env.wifi_status;
+      else if (env.node_db) cache.nodeDb = env.node_db;
+      onEnvelope && onEnvelope(env);
+    },
+    onScreen,
+  });
+
+  (async () => { // reader pump
+    const reader = port.readable.getReader();
+    try { for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) framer(value); } }
+    catch { /* unplugged */ } finally { try { reader.releaseLock(); } catch {} onClose && onClose(); }
+  })();
+
+  const client = {
+    setConfig: (o) => cmd(CMD.SET_CONFIG, build.config(o)),
+    setKeys: (o) => cmd(CMD.SET_KEYS, build.keys(o)),
+    setChannels: (o) => cmd(CMD.SET_CHANNELS, build.channels(o)),
+    setWifi: (o) => cmd(CMD.SET_WIFI, build.wifi(o)),
+    setTime: (o) => cmd(CMD.SET_TIME, build.setTime(o)),
+    nodeBlast: (o) => cmd(CMD.NODEBLAST, build.nodeBlast(o)),
+    traceCrash: (o) => cmd(CMD.TRACECRASH, build.traceCrash(o)),
+    tx: (payload) => cmd(CMD.TX_FRAME, build.txFrame(payload)),
+    reboot: () => cmd(CMD.REBOOT),
+    shutdown: () => cmd(CMD.SHUTDOWN),
+    // GETs answered from the cached HELLO dump (no request/response on serial).
+    getConfig: async () => cache.config || {},
+    getKeys: async () => cache.keys || { keys: [] },
+    getChannels: async () => cache.channels || { channels: [] },
+    getWifi: async () => cache.wifi || {},
+    getWifiStatus: async () => cache.wifiStatus || {},
+    getNodeDb: async () => cache.nodeDb || { nodes: [] },
+    scanWifi: async () => ({ networks: [] }), // no WiFi scan over serial
+    requestScreen: (half) => cmd(CMD.SCREEN_REQ, new Uint8Array([half ? 1 : 0])),
+    screenTap: (x, y) => cmd(CMD.SCREEN_TAP, u16le(x, y)),
+    screenKey: (code, raw) => cmd(CMD.SCREEN_KEY, keyBody(code, raw)),
+    hello: () => cmd(CMD.HELLO),
+    close: async () => { try { writer.releaseLock(); } catch {} try { await port.close(); } catch {} },
+    isSerial: true,
+  };
+  await client.hello(); // arm the stream + pull full state
+  return client;
+}
+
+// --- swappable active transport ----------------------------------------------
+// The dashboard + tools talk to `api`; it forwards to whichever client is live
+// (HTTP same-origin by default, the serial client once USB is connected).
+let _active = http("");
+export function setActiveClient(c) { _active = c || http(""); }
+export const api = new Proxy({}, { get: (_t, prop) => (...args) => _active[prop](...args) });
 
 // --- WS stream ---------------------------------------------------------------
 // on(env) receives decoded hackmesh.Envelope (frame | config | log | channels | keys).

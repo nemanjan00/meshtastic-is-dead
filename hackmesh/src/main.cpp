@@ -67,9 +67,11 @@ static RoutePoison routePoison;
 static Squat squat;
 static TraceCrash traceCrash;
 
-// --- WebSocket: forward each bus event as a typed Envelope -------------------
+// --- WebSocket + serial: forward each bus event as a typed Envelope ----------
 static void streamFrame(const Frame &f) {
-  if (ws.count() == 0) return;
+  // Build once, fan out to whoever's listening: WS clients and/or a serial
+  // dashboard (armed by CMD_HELLO). Skip the encode entirely when nobody is.
+  if (ws.count() == 0 && !serialBus.streamOn()) return;
 
   hackmesh_Envelope env = hackmesh_Envelope_init_zero;
   if (f.kind == Frame::RF) {
@@ -106,7 +108,10 @@ static void streamFrame(const Frame &f) {
 
   uint8_t buf[512];  // a max 256B payload encodes to ~305B; headroom so encode never fails
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
-  if (pb_encode(&os, hackmesh_Envelope_fields, &env)) ws.binaryAll(buf, os.bytes_written);
+  if (pb_encode(&os, hackmesh_Envelope_fields, &env)) {
+    if (ws.count()) ws.binaryAll(buf, os.bytes_written);
+    if (serialBus.streamOn()) serialBus.sendEnvelope(buf, os.bytes_written);
+  }
 }
 
 // --- RF backfill ring: keep the last N RF frames in RAM so a web client that
@@ -346,7 +351,27 @@ static void broadcast(EnvEncoder enc) {
   uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
   if (!buf) return;
   size_t n = enc(buf, cap);
-  if (n) ws.binaryAll(buf, n);
+  if (n) {
+    if (ws.count()) ws.binaryAll(buf, n);
+    if (serialBus.streamOn()) serialBus.sendEnvelope(buf, (uint16_t)n);  // keep serial in sync
+  }
+  free(buf);
+}
+
+// Serial dashboard handshake (CMD_HELLO): the serial equivalent of the WS
+// connect greeting — arm the serial Envelope stream, then dump full state
+// (config/channels/keys/wifi/gps/nodedb) so a USB-only client comes up populated
+// exactly like a WiFi one. Live frames then flow via streamFrame(). (RF history
+// backfill stays an HTTP-only nicety; serial shows traffic from HELLO onward.)
+static void serialHello() {
+  serialBus.enableStream();
+  const size_t cap = 80 * 1024;  // nodedb envelope can be large (streamed nodes)
+  uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+  if (!buf) return;
+  for (EnvEncoder enc : kStateEncoders) {
+    size_t n = enc(buf, cap);
+    if (n) serialBus.sendEnvelope(buf, (uint16_t)n);
+  }
   free(buf);
 }
 
@@ -460,6 +485,28 @@ static void drainCommands() {
       case CMD_SD_FORMAT:
         sdcapFormat();  // unconditional FAT32 format (UI already confirmed); WDT-safe
         break;
+      case CMD_HELLO:
+        serialHello();  // serial dashboard connected: stream + full-state dump
+        break;
+#ifdef HAS_SCREEN
+      case CMD_SCREEN_REQ: {  // serial screen mirror: reply one RLE16 frame
+        int w = 0, h = 0;
+        size_t len = 0;
+        const uint8_t *fr = hm::screenShadowFrame(&w, &h, c.len >= 1 && c.data[0], &len);
+        if (fr && len + 4 <= 0xffff) serialBus.sendScreen((uint16_t)w, (uint16_t)h, fr, (uint16_t)len);
+        break;
+      }
+      case CMD_SCREEN_TAP:
+        if (c.len >= 4)
+          hm::screenInjectTap(c.data[0] | (c.data[1] << 8), c.data[2] | (c.data[3] << 8));
+        break;
+      case CMD_SCREEN_KEY:
+        if (c.len >= 5)
+          hm::screenInjectKey((uint32_t)c.data[1] | ((uint32_t)c.data[2] << 8) |
+                                  ((uint32_t)c.data[3] << 16) | ((uint32_t)c.data[4] << 24),
+                              c.data[0] != 0);
+        break;
+#endif
       case CMD_SET_CHANNELS: {
         hackmesh_Channels ch = hackmesh_Channels_init_zero;
         pb_istream_t is = pb_istream_from_buffer(c.data, c.len);
@@ -703,6 +750,17 @@ void setup() {
     }
     res.proto(page, total);  // empty body => end of history
     free(page);
+  });
+  // NodeDB over reliable HTTP (the WS node_db push was timing-fragile on connect).
+  // Returns one Envelope{node_db}; the web pulls this on load + on refresh. (The
+  // serial dashboard gets the same via the CMD_HELLO dump instead.)
+  api.get("/api/nodedb", [](Req &, Res &res) {
+    const size_t cap = 80 * 1024;  // up to ~57 KB at 1000 nodes
+    uint8_t *buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (!buf) { res.proto(nullptr, 0); return; }
+    size_t n = encodeNodeDbEnvelope(buf, cap);
+    res.proto(buf, n);
+    free(buf);
   });
   // WiFi scan: async + poll. First call kicks off a background scan and returns
   // {"scanning":true}; poll until it returns {"networks":[{ssid,rssi},...]}.

@@ -4,10 +4,9 @@
 // serial/display).
 
 import { state, el } from "@nemanjan00/qrp";
-import { http } from "../../web/src/client.js";
+import { api } from "../../web/src/client.js";  // shared transport (HTTP or USB serial)
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
 
-const api = http(""); // same-origin
 
 const nb = state({
   names:

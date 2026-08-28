@@ -18,6 +18,24 @@ void SerialBus::begin(PacketBus &bus) {
   bus.subscribe([this](const Frame &f) { onFrame(f); });
 }
 
+// Frame a typed Envelope out for the serial dashboard: 0xCE 0xCA | 4 | len | bytes.
+// dir 4 is distinct from RF (1/2) and command (3), so host framers pick their own
+// channel and ignore the rest. Called on the loop task only (see header).
+void SerialBus::sendEnvelope(const uint8_t *buf, uint16_t len) {
+  uint8_t hdr[5] = {MAGIC0, MAGIC1, 4, (uint8_t)(len & 0xff), (uint8_t)((len >> 8) & 0xff)};
+  Serial.write(hdr, sizeof(hdr));
+  if (len) Serial.write(buf, len);
+}
+
+void SerialBus::sendScreen(uint16_t w, uint16_t h, const uint8_t *rle, uint16_t len) {
+  uint16_t total = 4 + len;  // [w:2][h:2][rle]
+  uint8_t hdr[5] = {MAGIC0, MAGIC1, 5, (uint8_t)(total & 0xff), (uint8_t)((total >> 8) & 0xff)};
+  uint8_t dims[4] = {(uint8_t)(w & 0xff), (uint8_t)(w >> 8), (uint8_t)(h & 0xff), (uint8_t)(h >> 8)};
+  Serial.write(hdr, sizeof(hdr));
+  Serial.write(dims, sizeof(dims));
+  if (len) Serial.write(rle, len);
+}
+
 void SerialBus::onFrame(const Frame &f) {
   if (echoGuard_) return; // don't echo a frame we just injected from serial
   uint8_t hdr[5] = {

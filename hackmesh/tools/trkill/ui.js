@@ -13,10 +13,9 @@
 //    render path (nRF52/RP2040/STM32; upstream #10862, fixed only on 2.8-dev).
 
 import { state, el } from "@nemanjan00/qrp";
-import { http } from "../../web/src/client.js";
+import { api } from "../../web/src/client.js";  // shared transport (HTTP or USB serial)
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
 
-const api = http(""); // same-origin
 
 const tk = state({
   target: "",   // victim node id (hex) — must be a real node

@@ -24,7 +24,7 @@ import { hexView } from "./src/hexview.js";
 import { decrypt, encrypt, channelHash } from "./src/meshcrypto.js";
 import { decodeData, encodeData, hiddenFields, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
-import { http } from "./src/client.js";
+import { http, api, openSerial, setActiveClient } from "./src/client.js";
 import { nodePicker as nodeCombo } from "./src/nodepicker.js";  // searchable node-db typeahead
 import nodeBlastTool from "../tools/node_blast/ui.js";
 import trkillTool from "../tools/trkill/ui.js";
@@ -424,93 +424,128 @@ async function loadHistory() {
   }
 }
 
+// Mirror the device's NodeDB (authoritative, no browser-side merge). Fed by the
+// WS/serial node_db envelope AND the HTTP GET (web pulls it over HTTP since the
+// WS push was timing-fragile on connect).
+function applyNodeDb(msg) {
+  if (!msg) return;
+  for (const k of Object.keys(nodes)) delete nodes[k];
+  (msg.nodes || []).forEach((n) => {
+    nodes[n.num >>> 0] = { long: n.long_name || "", short: n.short_name || "" };
+  });
+  bumpNodes(); // refresh the Node-DB list
+}
+
+// The single Envelope dispatch — shared by the WiFi WebSocket and the USB serial
+// transport, so both drive identical state.
+function handleEnvelope(env) {
+  if (env.frame) {
+    const f = env.frame;
+    addFrame({
+      direction: f.direction,
+      timestampMs: f.timestamp_ms,
+      payload: f.payload,
+      rssi: f.rssi, snr: f.snr, frequency: f.frequency, preset: f.preset,
+      lat: f.lat, lon: f.lon, // receiver geotag at capture (0 if no fix)
+      // Prefer the device's RTC capture time; fall back to browser arrival.
+    }, { at: f.epoch > 1600000000 ? f.epoch * 1000 : Date.now() });
+  } else if (env.config) {
+    ui.region = env.config.region;
+    ui.modem = env.config.modem;
+  } else if (env.wifi) {
+    const w = env.wifi;
+    const MODENUM = { WIFI_MODE_AP: 0, WIFI_MODE_STA: 1, WIFI_MODE_APSTA: 2 };
+    net.mode = typeof w.mode === "number" ? w.mode : (MODENUM[w.mode] ?? 0);
+    net.ap_ssid = w.ap_ssid || ""; net.ap_pass = w.ap_pass || "";
+    net.sta_ssid = w.sta_ssid || ""; net.sta_pass = w.sta_pass || "";
+  } else if (env.wifi_status) {
+    const s = env.wifi_status;
+    const STATES = {
+      0: "AP only", 1: "connecting", 2: "connected", 3: "join failed → AP",
+      WIFI_STATE_AP_ONLY: "AP only", WIFI_STATE_CONNECTING: "connecting",
+      WIFI_STATE_CONNECTED: "connected", WIFI_STATE_FAILED: "join failed → AP",
+    };
+    net.st_state = STATES[s.state] ?? String(s.state ?? "");
+    net.st_ssid = s.sta_ssid || ""; net.st_ip = s.sta_ip || "";
+    net.ap_ip = s.ap_ip || ""; net.gw = s.gateway || ""; net.dns = s.dns || ""; net.rssi = s.rssi || 0;
+  } else if (env.keys) {
+    store.keys = (env.keys.keys || []).map((k) => ({ id: k.id, name: k.name || "", psk: k.psk || new Uint8Array(0) }));
+  } else if (env.channels) {
+    store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
+  } else if (env.node_db) {
+    applyNodeDb(env.node_db); // serial transport feeds node_db here; web also pulls over HTTP
+  } else if (env.gps_rtc) {
+    const g = env.gps_rtc;
+    gps.present = !!g.gps_present; gps.fix = !!g.gps_fix;
+    gps.lat = g.lat || 0; gps.lon = g.lon || 0; gps.sats = g.sats || 0;
+    gps.timeValid = !!g.gps_time_valid; gps.rtcPresent = !!g.rtc_present;
+    gps.epoch = g.epoch || 0; gps.tz = g.tz_offset_min || 0;
+  } else if (env.log) {
+    const l = env.log;
+    ui.logs = [...ui.logs.slice(-499), { id: ++logSeq, epoch: l.epoch || 0, ms: l.timestamp_ms || 0, lvl: typeof l.level === "number" ? l.level : 0, text: l.text || "" }];
+  }
+}
+
+// Transport: WiFi (WebSocket + same-origin HTTP, the default) or USB serial.
+const conn = state({ serial: false });
+let wsStop = false;  // set when USB takes over, so the WS stops reconnecting
+
+// Pull the NodeDB over HTTP (the WS push was timing-fragile). Works in both
+// modes: in USB mode api.getNodeDb() returns the cached HELLO dump.
+async function refreshNodeDb() { try { applyNodeDb(await api.getNodeDb()); } catch { /* offline */ } }
+
+// USB serial: load the page from anywhere (e.g. render.com over HTTPS) and drive
+// the node over the cable — no WiFi. One-way switch for the session (reload to go
+// back to WiFi). Must be triggered by this click (Web Serial needs a gesture).
+async function connectSerial() {
+  if (conn.serial) return;
+  if (!navigator.serial) { ui.status = "no Web Serial (use Chrome/Edge/recent Firefox over HTTPS)"; return; }
+  try {
+    ui.status = "usb: opening…";
+    wsStop = true;
+    if (wsSock) { try { wsSock.close(); } catch {} }
+    const sc = await openSerial({
+      onEnvelope: handleEnvelope,
+      onScreen: paintScreenFrame,
+      onClose: () => { conn.serial = false; ui.status = "usb closed"; },
+    });
+    setActiveClient(sc);
+    conn.serial = true;
+    ui.status = "usb connected";
+    pushBrowserTime();      // seed the device clock
+    refreshNodeDb();        // getNodeDb() now reads the HELLO cache
+  } catch (e) {
+    wsStop = false;         // user cancelled / failed → let WiFi carry on
+    ui.status = "usb: " + (e && e.message ? e.message : e);
+  }
+}
+
 // Exponential backoff (1s → 10s cap): a rebooting ESP32-S3 shouldn't face a 1 Hz
 // reconnect storm from a constrained device. Reset on a successful open.
 let reconnectDelay = 1000;
 let wsReconnect = false; // first connect gets the RF backfill; reconnects skip it
+let wsSock = null;
 function connect() {
+  if (wsStop) return;  // USB mode owns the transport
   const ws = new WebSocket(`ws://${location.host}/ws${wsReconnect ? "?reconnect=1" : ""}`);
+  wsSock = ws;
   wsReconnect = true; // every later connect() (from onclose) is a reconnect
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
     ui.status = "connected";
     reconnectDelay = 1000;
     pushBrowserTime();  // seed the device clock from the browser (once per load)
+    refreshNodeDb();    // NodeDB over HTTP (reliable), not the WS push
   };
   ws.onclose = () => {
+    if (wsStop) return;
     ui.status = "disconnected";
     setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 10000);
   };
   ws.onmessage = (e) => {
     if (typeof e.data === "string") return; // typed Envelopes only
-    try {
-      const env = Envelope.decode(new Uint8Array(e.data));
-      if (env.frame) {
-        const f = env.frame;
-        addFrame({
-          direction: f.direction,
-          timestampMs: f.timestamp_ms,
-          payload: f.payload,
-          rssi: f.rssi,
-          snr: f.snr,
-          frequency: f.frequency,
-          preset: f.preset,
-          lat: f.lat,   // receiver geotag at capture (0 if no fix) — for GPX export
-          lon: f.lon,
-        // Prefer the device's RTC capture time (epoch seconds) so backfilled/
-        // replayed frames show when they were HEARD, not when we received them.
-        // Fall back to browser arrival if the device has no valid clock.
-        }, { at: f.epoch > 1600000000 ? f.epoch * 1000 : Date.now() });
-      } else if (env.config) {
-        ui.region = env.config.region;
-        ui.modem = env.config.modem;
-      } else if (env.wifi) {
-        const w = env.wifi;
-        const MODENUM = { WIFI_MODE_AP: 0, WIFI_MODE_STA: 1, WIFI_MODE_APSTA: 2 };
-        net.mode = typeof w.mode === "number" ? w.mode : (MODENUM[w.mode] ?? 0);
-        net.ap_ssid = w.ap_ssid || "";
-        net.ap_pass = w.ap_pass || "";
-        net.sta_ssid = w.sta_ssid || "";
-        net.sta_pass = w.sta_pass || "";
-      } else if (env.wifi_status) {
-        const s = env.wifi_status;
-        // enum may decode as a number (browser) or name (some paths) — normalize.
-        const STATES = {
-          0: "AP only", 1: "connecting", 2: "connected", 3: "join failed → AP",
-          WIFI_STATE_AP_ONLY: "AP only", WIFI_STATE_CONNECTING: "connecting",
-          WIFI_STATE_CONNECTED: "connected", WIFI_STATE_FAILED: "join failed → AP",
-        };
-        net.st_state = STATES[s.state] ?? String(s.state ?? "");
-        net.st_ssid = s.sta_ssid || "";
-        net.st_ip = s.sta_ip || "";
-        net.ap_ip = s.ap_ip || "";
-        net.gw = s.gateway || "";
-        net.dns = s.dns || "";
-        net.rssi = s.rssi || 0;
-      } else if (env.keys) {
-        store.keys = (env.keys.keys || []).map((k) => ({ id: k.id, name: k.name || "", psk: k.psk || new Uint8Array(0) }));
-      } else if (env.channels) {
-        store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
-      } else if (env.node_db) {
-        for (const k of Object.keys(nodes)) delete nodes[k];  // mirror the device exactly (no merge)
-        (env.node_db.nodes || []).forEach((n) => {
-          nodes[n.num >>> 0] = { long: n.long_name || "", short: n.short_name || "" };
-        });
-        bumpNodes();  // refresh the Node-DB list
-      } else if (env.gps_rtc) {
-        const g = env.gps_rtc;
-        gps.present = !!g.gps_present; gps.fix = !!g.gps_fix;
-        gps.lat = g.lat || 0; gps.lon = g.lon || 0; gps.sats = g.sats || 0;
-        gps.timeValid = !!g.gps_time_valid; gps.rtcPresent = !!g.rtc_present;
-        gps.epoch = g.epoch || 0; gps.tz = g.tz_offset_min || 0;
-      } else if (env.log) {
-        const l = env.log;
-        ui.logs = [...ui.logs.slice(-499), { id: ++logSeq, epoch: l.epoch || 0, ms: l.timestamp_ms || 0, lvl: typeof l.level === "number" ? l.level : 0, text: l.text || "" }];
-      }
-    } catch {
-      /* malformed envelope: ignore */
-    }
+    try { handleEnvelope(Envelope.decode(new Uint8Array(e.data))); } catch { /* malformed: ignore */ }
   };
 }
 // Browser only (headless tests skip). Defer the WS until the page has finished
@@ -864,7 +899,7 @@ async function replayTx() {
   if (!bytes.length) { editor.status = "empty"; return; }
   if (bytes.length > 256) { editor.status = "too long (>256 B)"; return; }
   try {
-    await http("").tx(bytes);
+    await api.tx(bytes);
     editor.status = `sent ${bytes.length} B ✓`;
   } catch (e) {
     editor.status = "tx failed: " + (e && e.status ? e.status : e);
@@ -1015,7 +1050,7 @@ function screenClick(e) {
   const x = Math.round((e.clientX - r.left) * cv.width / r.width);
   const y = Math.round((e.clientY - r.top) * cv.height / r.height);
   const cx = Math.max(0, Math.min(cv.width - 1, x)), cy = Math.max(0, Math.min(cv.height - 1, y));
-  fetch(`/api/screen/tap?x=${cx}&y=${cy}`, { method: "POST" }).catch(() => {});
+  Promise.resolve(api.screenTap(cx, cy)).catch(() => {});  // HTTP POST or serial cmd
 }
 // Browser keys -> device keypad while the screen tab is focused. Arrows/Tab go
 // as verbatim LVGL keycodes (raw=); printable/Enter/Backspace/Esc go as keymap
@@ -1024,19 +1059,19 @@ const LV = { PREV: 11, NEXT: 9, LEFT: 20, RIGHT: 19 };  // LVGL v8 lv_key_t
 function screenKey(e) {
   if (ui.tab !== "screen" || !screenCv) return;
   const k = e.key;
-  let q = null;
-  if (k === "ArrowUp") q = "raw=" + LV.PREV;
-  else if (k === "ArrowDown") q = "raw=" + LV.NEXT;
-  else if (k === "ArrowLeft") q = "raw=" + LV.LEFT;
-  else if (k === "ArrowRight") q = "raw=" + LV.RIGHT;
-  else if (k === "Tab") q = "raw=" + LV.NEXT;
-  else if (k === "Enter") q = "c=13";
-  else if (k === "Backspace") q = "c=8";
-  else if (k === "Escape") q = "c=27";
-  else if (k.length === 1) q = "c=" + k.charCodeAt(0);
+  let code, raw = false;
+  if (k === "ArrowUp") { code = LV.PREV; raw = true; }
+  else if (k === "ArrowDown") { code = LV.NEXT; raw = true; }
+  else if (k === "ArrowLeft") { code = LV.LEFT; raw = true; }
+  else if (k === "ArrowRight") { code = LV.RIGHT; raw = true; }
+  else if (k === "Tab") { code = LV.NEXT; raw = true; }
+  else if (k === "Enter") code = 13;
+  else if (k === "Backspace") code = 8;
+  else if (k === "Escape") code = 27;
+  else if (k.length === 1) code = k.charCodeAt(0);
   else return;
   e.preventDefault();
-  fetch("/api/screen/key?" + q, { method: "POST" }).catch(() => {});
+  Promise.resolve(api.screenKey(code, raw)).catch(() => {});  // HTTP POST or serial cmd
 }
 function screenTab() {
   screenCv = el("canvas", {
@@ -1053,6 +1088,25 @@ function screenTab() {
 // The fetch loop lives at module scope (no per-tab timer to leak): it just
 // no-ops unless the screen tab is open. Self-paced: a new fetch only starts
 // once the previous one finished, so slow frames can't pile up.
+// Paint one decoded RLE16 frame (dims + compressed bytes) onto the canvas. Shared
+// by the HTTP fetch path and the serial onScreen callback.
+function paintScreenFrame(w, h, rleBytes) {
+  if (!screenCv || !w || !h) return;
+  const raw = rle16Decode(rleBytes, w * h);
+  scr.err = false;
+  if (screenCv.width !== w) screenCv.width = w;
+  if (screenCv.height !== h) screenCv.height = h;
+  const img = new ImageData(w, h);
+  const d = img.data;
+  for (let i = 0, o = 0; i < raw.length; i++, o += 4) {
+    const v = raw[i];
+    d[o] = ((v >> 11) & 31) * 255 / 31;
+    d[o + 1] = ((v >> 5) & 63) * 255 / 63;
+    d[o + 2] = (v & 31) * 255 / 31;
+    d[o + 3] = 255;
+  }
+  screenCv.getContext("2d").putImageData(img, 0, 0);
+}
 let scrBusy = false;
 if (typeof document !== "undefined") {
   window.addEventListener("keydown", screenKey);  // drives the device on the screen tab
@@ -1060,25 +1114,15 @@ if (typeof document !== "undefined") {
     if (ui.tab !== "screen" || !screenCv || scrBusy) return;
     scrBusy = true;
     try {
+      if (conn.serial) {
+        api.requestScreen(false);  // serial: device replies with a frame -> paintScreenFrame (onScreen)
+        return;
+      }
       const res = await fetch("/api/screen");
       if (!res.ok) { scr.err = true; return; }
       const w = +res.headers.get("X-Width") || 0, h = +res.headers.get("X-Height") || 0;
       const body = new Uint8Array(await res.arrayBuffer());
-      if (!w || !h) return;
-      const raw = rle16Decode(body, w * h);
-      scr.err = false;
-      if (screenCv.width !== w) screenCv.width = w;
-      if (screenCv.height !== h) screenCv.height = h;
-      const img = new ImageData(w, h);
-      const d = img.data;
-      for (let i = 0, o = 0; i < raw.length; i++, o += 4) {
-        const v = raw[i];
-        d[o] = ((v >> 11) & 31) * 255 / 31;
-        d[o + 1] = ((v >> 5) & 63) * 255 / 63;
-        d[o + 2] = (v & 31) * 255 / 31;
-        d[o + 3] = 255;
-      }
-      screenCv.getContext("2d").putImageData(img, 0, 0);
+      paintScreenFrame(w, h, body);
     } catch { /* device unreachable: keep the last frame */ }
     finally { scrBusy = false; }
   }, 200);
@@ -1090,10 +1134,10 @@ const REGIONS = ["EU_868", "EU_433", "US", "ANZ", "CN", "JP", "IN"];
 const MODEMS = ["LongFast", "LongSlow", "MediumSlow", "MediumFast", "ShortSlow", "ShortFast", "ShortTurbo"];
 
 async function saveRadio() {
-  await http("").setConfig({ region: ui.region | 0, modem: ui.modem | 0 });
+  await api.setConfig({ region: ui.region | 0, modem: ui.modem | 0 });
 }
 async function saveWifi() {
-  await http("").setWifi({
+  await api.setWifi({
     mode: net.mode, ap_ssid: net.ap_ssid, ap_pass: net.ap_pass,
     sta_ssid: net.sta_ssid, sta_pass: net.sta_pass,
   });
@@ -1110,7 +1154,7 @@ function scanWifi() {
   net.scanResults = [];
   const poll = () => {
     if (gen !== scanGen) return; // superseded
-    http("").scanWifi().then((res) => {
+    api.scanWifi().then((res) => {
       if (gen !== scanGen) return;
       if (res && res.scanning) {
         setTimeout(poll, 1000);
@@ -1128,8 +1172,8 @@ function scanWifi() {
 // immutable list edits so a reassign re-renders (and never orphans a bound input)
 // immutable update of element i in store[arr] (reassign re-renders; never orphans a bound input)
 const updAt = (arr, i, patch) => (store[arr] = store[arr].map((x, j) => (j === i ? { ...x, ...patch } : x)));
-const saveKeys = () => http("").setKeys({ keys: store.keys.map((k) => ({ id: k.id, name: k.name, psk: k.psk })) });
-const saveChannels = () => http("").setChannels({ channels: store.channels.map((c) => ({ name: c.name, hash: c.hash, key_id: c.key_id })) });
+const saveKeys = () => api.setKeys({ keys: store.keys.map((k) => ({ id: k.id, name: k.name, psk: k.psk })) });
+const saveChannels = () => api.setChannels({ channels: store.channels.map((c) => ({ name: c.name, hash: c.hash, key_id: c.key_id })) });
 
 function statusGrid() {
   const rows = [
@@ -1243,11 +1287,11 @@ function pushBrowserTime() {
   if (timePushed) return;
   timePushed = true;
   const tz = -new Date().getTimezoneOffset();
-  http("").setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true }).catch(() => {});
+  api.setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true }).catch(() => {});
 }
 function syncBrowser() {
   const tz = -new Date().getTimezoneOffset();
-  http("").setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true });
+  api.setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true });
 }
 function applyManualTime() {
   if (!timeform.dt) return;
@@ -1255,7 +1299,7 @@ function applyManualTime() {
   const wallMs = Date.parse(timeform.dt + ":00Z"); // datetime-local read as device-LOCAL wall time
   if (isNaN(wallMs)) return;
   const epoch = Math.floor(wallMs / 1000) - tz * 60; // local = utc + tz  ->  utc = local - tz
-  http("").setTime({ epoch, tz_offset_min: tz, set_clock: true, set_tz: true });
+  api.setTime({ epoch, tz_offset_min: tz, set_clock: true, set_tz: true });
 }
 const isoShort = (ms) => new Date(ms).toISOString().replace("T", " ").replace(/\..+/, "");
 const fmtUtc = (e) => (e ? isoShort(e * 1000) + " UTC" : "—");
@@ -1456,7 +1500,7 @@ async function sendPosition() {
     pkt[12] = 0x63;                     // flags: hop_limit 3, hop_start 3
     pkt[13] = (parseInt(pos.channel, 16) || 0) & 0xff;  // channel hash (hex)
     pkt.set(ct, 16);
-    await http("").tx(pkt);
+    await api.tx(pkt);
     pos.status = `sent ${pkt.length} B ✓`;
   } catch (e) { pos.status = "failed: " + (e.message || e); }
 }
@@ -1514,7 +1558,7 @@ async function sendImpersonate() {
     pkt[12] = 0x63;               // flags: hop_limit 3, hop_start 3
     pkt[13] = (parseInt(imp.channel, 16) || 0) & 0xff;  // channel hash
     pkt.set(ct, 16);
-    await http("").tx(pkt);
+    await api.tx(pkt);
     imp.status = `sent ${pkt.length} B ✓`;
   } catch (e) { imp.status = "failed: " + (e.message || e); }
 }
@@ -1598,6 +1642,9 @@ if (root)
         // radio activity in the last ~2s (poll cadence)
         el("span", { class: () => { const t = sys.txAgo >= 0 && sys.txAgo < 2000, r = sys.rxAgo >= 0 && sys.rxAgo < 2000; return "sysind" + (t ? " warn" : r ? " on" : ""); } },
           () => (sys.txAgo >= 0 && sys.txAgo < 2000) ? "▲TX" : (sys.rxAgo >= 0 && sys.rxAgo < 2000) ? "▼RX" : "· rf"),
+        el("button", { class: () => "btn xs" + (conn.serial ? " on" : ""), onclick: connectSerial,
+          title: "drive the node over USB serial (no WiFi) — Chrome/Edge/recent Firefox, HTTPS" },
+          () => (conn.serial ? "● USB" : "USB")),
         el("span", { class: () => "link link-" + ui.status }, () => "● " + ui.status),
       ]),
     ]),
