@@ -62,9 +62,17 @@ export function nodePicker(target, key, opts = {}) {
       if (opts.chanField && info.channel != null) target[opts.chanField] = info.channel;
       if (opts.keyField && info.key) target[opts.keyField] = info.key;
     }
+    // Escape hatch for callers whose channel/key aren't plain numeric fields
+    // (e.g. a "0x08" hex-string channel) — they format it themselves.
+    if (opts.onPick) opts.onPick(h.hex, info);
   }
 
-  return el("div", { class: "nodepick" }, [
+  // NB: the reactive dropdown is a DIRECT child arg, not an element of a child
+  // array — qrp only treats a top-level function child as reactive; a function
+  // inside a child array is flattened and stringified (renders as source text).
+  return el(
+    "div",
+    { class: "nodepick" },
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, label),
       el("input", {
@@ -93,5 +101,5 @@ export function nodePicker(target, key, opts = {}) {
         list.map((h) => el("div", { class: "nodepick-item", onclick: () => pick(h) }, h.text)),
       );
     },
-  ]);
+  );
 }

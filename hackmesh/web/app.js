@@ -25,6 +25,7 @@ import { decrypt, encrypt, channelHash } from "./src/meshcrypto.js";
 import { decodeData, encodeData, hiddenFields, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
 import { http } from "./src/client.js";
+import { nodePicker as nodeCombo } from "./src/nodepicker.js";  // searchable node-db typeahead
 import nodeBlastTool from "../tools/node_blast/ui.js";
 import trkillTool from "../tools/trkill/ui.js";
 
@@ -1420,15 +1421,6 @@ function collisionTab() {
   ]);
 }
 
-// <select> of known nodes (from the persisted `nodes` registry) -> onpick(hexId).
-// Options are a thunk so the list stays current as NodeInfo arrives.
-function nodePicker(onpick) {
-  return el("select", { class: "keyin", onchange: (e) => { if (e.target.value) onpick((e.target.value >>> 0).toString(16)); } }, () => [
-    el("option", { value: "" }, "pick from node db…"),
-    ...Object.keys(nodes).map((id) => el("option", { value: id }, (nodes[id].short || nodes[id].long || "?") + " " + nodeIdStr(id))),
-  ]);
-}
-
 // <select> of configured channels -> onpick(hashHex, keyB64), prefilling both.
 function channelPicker(onpick) {
   return el("select", { class: "keyin", onchange: (e) => {
@@ -1445,7 +1437,7 @@ function channelPicker(onpick) {
 // Position spoof — craft a POSITION_APP as another node (from = spoofed) and TX.
 const pos = state({ from: "", lat: "45.2500", lon: "19.8300", alt: "100", channel: "0x08", key: "AQ==", status: "" });
 async function sendPosition() {
-  const from = (parseInt(pos.from, 16) || 0) >>> 0;
+  const from = (parseInt(String(pos.from).replace(/^!/, ""), 16) || 0) >>> 0;  // tolerate a picked "!id"
   if (!from) { pos.status = "need target id (hex)"; return; }
   const plain = encodeData({ portnum: "POSITION_APP", payload: {
     latitude_i: Math.round(parseFloat(pos.lat) * 1e7),
@@ -1476,7 +1468,13 @@ function positionTab() {
   return el("div", { class: "settings" }, [
     el("div", { class: "section-title" }, "POSITION SPOOF"),
     el("p", { class: "dim" }, "send a fake POSITION_APP as another node — poisons its location in every peer's NodeDB (works cross-channel via any bridge)"),
-    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "node db"), nodePicker((hex) => (pos.from = hex))]),
+    nodeCombo(pos, "from", {
+      label: "spoof id from node db",
+      onPick: (hex, info) => {  // also prefill the channel + key this node talks on
+        if (info && info.channel != null) pos.channel = "0x" + info.channel.toString(16).padStart(2, "0");
+        if (info && info.key) pos.key = info.key;
+      },
+    }),
     row("target id (hex)", "from", "e.g. da56f678"),
     row("latitude", "lat"), row("longitude", "lon"), row("altitude (m)", "alt"),
     el("button", { class: "btn", onclick: () => { pos.lat = (Math.random() * 180 - 90).toFixed(4); pos.lon = (Math.random() * 360 - 180).toFixed(4); } }, "randomize location"),
@@ -1493,7 +1491,7 @@ function positionTab() {
 // identity wipe, fw <= 2.7.4 — see docs/impersonate.md).
 const imp = state({ from: "", to: "", text: "hello mesh", channel: "0x08", key: "AQ==", wipe: false, status: "" });
 async function sendImpersonate() {
-  const from = (parseInt(imp.from, 16) || 0) >>> 0;
+  const from = (parseInt(String(imp.from).replace(/^!/, ""), 16) || 0) >>> 0;  // tolerate a picked "!id"
   if (!from) { imp.status = "need spoof id (hex) — pick a node"; return; }
   if (!imp.wipe && !imp.text) { imp.status = "empty message"; return; }
   const to = imp.to ? (parseInt(imp.to, 16) >>> 0) : 0xffffffff;
@@ -1528,7 +1526,13 @@ function impersonateTab() {
   return el("div", { class: "settings" }, [
     el("div", { class: "section-title" }, "IMPERSONATE"),
     el("p", { class: "dim" }, "send a text message spoofed as another node on a chosen channel — appears to come from that node in every peer's client"),
-    el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "node db"), nodePicker((hex) => (imp.from = hex))]),
+    nodeCombo(imp, "from", {
+      label: "spoof id from node db",
+      onPick: (hex, info) => {  // also prefill the channel + key this node talks on
+        if (info && info.channel != null) imp.channel = "0x" + info.channel.toString(16).padStart(2, "0");
+        if (info && info.key) imp.key = info.key;
+      },
+    }),
     row("spoof id (hex)", "from", "e.g. da56f678"),
     row("to (hex, blank = bcast)", "to", "broadcast"),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "channel"), channelPicker((ch, key) => { imp.channel = ch; imp.key = key; })]),
