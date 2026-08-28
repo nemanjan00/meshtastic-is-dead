@@ -11,7 +11,7 @@
 //   -> reads/writes tk.target as a hex string ("!1a2b3c4d").
 
 import { state, el } from "@nemanjan00/qrp";
-import { nodes, nodesMeta } from "../app.js"; // shared registry (import cycle is safe — used at render time)
+import { nodes, nodesMeta, nodeChan } from "../app.js"; // shared registry (import cycle is safe — used at render time)
 
 const idHex = (id) => "!" + (id >>> 0).toString(16).padStart(8, "0");
 const MAX_HITS = 60; // cap the dropdown so a big mesh can't render thousands of rows
@@ -55,6 +55,13 @@ export function nodePicker(target, key, opts = {}) {
     box.q = h.pick;
     box.picked = true;
     box.open = false;
+    // Prefill the channel (and key, if we've ever decrypted this node) it talks
+    // on, so the attack lands on the right channel without a second lookup.
+    const info = nodeChan[parseInt(h.hex.slice(1), 16) >>> 0];
+    if (info) {
+      if (opts.chanField && info.channel != null) target[opts.chanField] = info.channel;
+      if (opts.keyField && info.key) target[opts.keyField] = info.key;
+    }
   }
 
   return el("div", { class: "nodepick" }, [

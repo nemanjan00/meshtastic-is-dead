@@ -164,6 +164,16 @@ const nodes = state({}); // fromId -> { long, short }
 // enumeration, so the Node-DB list subscribes to this instead (bumped on change).
 const nodesMeta = state({ rev: 0 });
 const bumpNodes = () => nodesMeta.rev++;
+// Per-node channel memory for the attack-tool picker: the channel hash a node
+// was last heard on (from the frame header — always present, even undecrypted)
+// plus the key that decrypted it once we match one. Plain object, read only at
+// pick time, so it needs no reactivity.
+const nodeChan = {}; // fromId -> { channel: hash, key?: base64 }
+function noteNodeChan(from, channel, key) {
+  const nc = nodeChan[from >>> 0] || (nodeChan[from >>> 0] = {});
+  if (channel != null) nc.channel = channel;
+  if (key) nc.key = key;
+}
 const seen = state({ portnums: {}, nodes: {}, channels: {} }); // distinct value sets for dropdowns
 const view = state({ list: [] }); // the filtered, newest-first view the list renders
 const byId = new Map(); // id -> packet (O(1) selection)
@@ -238,6 +248,7 @@ async function decodePacket(p, d, keys, gen) {
   }
   if (!result) result = fallback || { mode: "enc" }; // "enc" = no key decrypted at all
   dec[p.id] = result;
+  if (result.key) noteNodeChan(hv(d, "from"), hv(d, "channel"), result.key);  // remember the working key
   const pn = result.data && typeof result.data.portnum === "string" ? result.data.portnum : null;
   if (pn) {
     if (!seen.portnums[pn]) seen.portnums = { ...seen.portnums, [pn]: 1 };
@@ -309,6 +320,7 @@ export function addFrame(frame, meta) {
     ? { ok: true, from: hv(d, "from"), to: hv(d, "to"), channel: hv(d, "channel") }
     : { ok: false };
   if (p.hdr.ok && !seen.channels[p.hdr.channel]) seen.channels = { ...seen.channels, [p.hdr.channel]: 1 };
+  if (p.hdr.ok) noteNodeChan(p.hdr.from, p.hdr.channel);  // remember this node's channel
   inbox.push(p);
   if (ui.selectedId === null) ui.selectedId = p.id;
   scheduleFlush();
@@ -320,7 +332,7 @@ const selected = () => byId.get(ui.selectedId) || null;
 const portnumOf = (p) => (dec[p.id] ? dec[p.id].data && dec[p.id].data.portnum : undefined);
 
 export { ui };
-export { nodes, nodesMeta }; // node registry for tool UIs (e.g. trkill target picker)
+export { nodes, nodesMeta, nodeChan }; // node registry + channel memory for tool UIs (attack pickers)
 export { Envelope, NodeBlast } from "./src/meshschema.js"; // re-export for headless tests
 
 // --- filtering: ONE derived pass -> tracked view.list (newest-first) ----------

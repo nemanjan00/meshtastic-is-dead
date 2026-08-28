@@ -74,7 +74,7 @@ function view() {
       el("input", { class: "blast-in sm", placeholder: "random", bind: [nb, "from"] }),
     ]),
     // Spoof an EXISTING node's id: pick it from the mesh instead of typing hex.
-    nodePicker(nb, "from", { label: "spoof id from node db" }),
+    nodePicker(nb, "from", { label: "spoof id from node db", chanField: "channel", keyField: "key" }),
     el("div", {}, () => el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel"),
       el("select", { class: "blast-in", onchange: (e) => pickChannel(+e.target.value) }, [

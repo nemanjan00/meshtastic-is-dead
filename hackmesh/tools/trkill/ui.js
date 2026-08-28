@@ -79,7 +79,7 @@ function view() {
   return el("div", { class: "blast" }, [
     el("div", { class: "section-title" }, "CRASH"),
     el("p", { class: "dim" }, "DoS via known crash vectors — watchdog/assert-reboots the victim while running (pick vectors below)"),
-    nodePicker(tk, "target", { label: "victim from node db" }),
+    nodePicker(tk, "target", { label: "victim from node db", chanField: "channel", keyField: "key" }),
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "target node hex"),
       el("input", { class: "blast-in", placeholder: "!1234abcd", spellcheck: "false", bind: [tk, "target"] }),
@@ -87,7 +87,7 @@ function view() {
       el("input", { class: "blast-in sm", placeholder: "random", bind: [tk, "from"] }),
     ]),
     // Optionally spoof the source as a real mesh node (empty = random unknown).
-    nodePicker(tk, "from", { label: "spoof source from node db" }),
+    nodePicker(tk, "from", { label: "spoof source from node db", chanField: "channel", keyField: "key" }),
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "interval ms"),
       el("input", { class: "blast-in sm", bind: [tk, "interval"] }),
