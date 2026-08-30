@@ -307,6 +307,17 @@ message GpsRtc {
   sint32 tz_offset_min = 9;  // display timezone offset (persisted)
 }
 
+// microSD capture/replay status for the dashboard (HTTP GET /api/sd + serial
+// HELLO/stream). `captures` is newline-joined filenames (avoids a repeated field).
+message SdStatus {
+  bool present = 1;
+  bool capturing = 2;
+  bool replaying = 3;
+  uint32 count = 4;      // frames in the current/last capture
+  string last = 5;       // most recent capture filename
+  string captures = 6;   // previous captures, newline-separated (newest first)
+}
+
 // Set the clock and/or the display timezone (CMD_SET_TIME).
 message SetTime {
   uint32 epoch = 1;          // UTC seconds
@@ -339,5 +350,6 @@ message Envelope {
     WifiStatus wifi_status = 7;
     GpsRtc gps_rtc = 8;
     NodeDb node_db = 9;
+    SdStatus sd_status = 10;
   }
 }

@@ -38,3 +38,5 @@ hackmesh.WifiStatus.dns max_size:16
 hackmesh.NodeInfo.long_name max_size:40
 hackmesh.NodeInfo.short_name max_size:8
 hackmesh.NodeDb.nodes type:FT_CALLBACK
+hackmesh.SdStatus.last max_size:40
+hackmesh.SdStatus.captures max_size:544

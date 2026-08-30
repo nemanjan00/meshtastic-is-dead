@@ -16,6 +16,7 @@ export const CMD = {
   NODEDB_CLEAR: 11, SET_IDENTITY: 12, CHAT: 13, NVS_BACKUP: 14, NVS_RESTORE: 15,
   WIFI_ENABLE: 16, TRACECRASH: 17, COVERT: 18, GHOSTACK: 19, ROUTEPOISON: 20,
   SQUAT: 21, HELLO: 22, SCREEN_REQ: 23, SCREEN_TAP: 24, SCREEN_KEY: 25,
+  SD_CAPTURE: 26, SD_REPLAY: 27,
 };
 
 // --- protobuf command bodies -------------------------------------------------
@@ -83,6 +84,10 @@ export function http(base = "") {
     getWifi: () => send("GET", "/api/wifi").then((r) => r.arrayBuffer()).then((b) => WifiConfig.decode(new Uint8Array(b))),
     getWifiStatus: () => send("GET", "/api/wifi/status").then((r) => r.arrayBuffer()).then((b) => WifiStatus.decode(new Uint8Array(b))),
     getNodeDb: () => send("GET", "/api/nodedb").then((r) => r.arrayBuffer()).then((b) => Envelope.decode(new Uint8Array(b)).node_db || { nodes: [] }),
+    getSd: () => send("GET", "/api/sd").then((r) => r.arrayBuffer()).then((b) => Envelope.decode(new Uint8Array(b)).sd_status || {}),
+    sdCapture: (on) => send("POST", `/api/sd/capture?on=${on ? 1 : 0}`),
+    sdReplay: (name) => send("POST", `/api/sd/replay?name=${encodeURIComponent(name || "")}`),
+    sdFormat: () => send("POST", "/api/sd/format"),
     scanWifi: () => send("GET", "/api/wifi/scan").then((r) => r.json()),
     // Screen mirror control. On HTTP the mirror image is a GET (kept in app.js);
     // these are the input pokes + (serial-only) frame request.
@@ -146,6 +151,7 @@ export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
       else if (env.wifi) cache.wifi = env.wifi;
       else if (env.wifi_status) cache.wifiStatus = env.wifi_status;
       else if (env.node_db) cache.nodeDb = env.node_db;
+      else if (env.sd_status) cache.sd = env.sd_status;
       onEnvelope && onEnvelope(env);
     },
     onScreen,
@@ -175,6 +181,10 @@ export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
     getWifi: async () => cache.wifi || {},
     getWifiStatus: async () => cache.wifiStatus || {},
     getNodeDb: async () => cache.nodeDb || { nodes: [] },
+    getSd: async () => cache.sd || {},
+    sdCapture: (on) => cmd(CMD.SD_CAPTURE, new Uint8Array([on ? 1 : 0])),
+    sdReplay: (name) => cmd(CMD.SD_REPLAY, new TextEncoder().encode(name || "")),
+    sdFormat: () => cmd(CMD.SD_FORMAT),
     scanWifi: async () => ({ networks: [] }), // no WiFi scan over serial
     requestScreen: (half) => cmd(CMD.SCREEN_REQ, new Uint8Array([half ? 1 : 0])),
     screenTap: (x, y) => cmd(CMD.SCREEN_TAP, u16le(x, y)),

@@ -32,7 +32,9 @@ enum CmdType : uint8_t {
   CMD_SCREEN_REQ,   // body: 1 byte (half flag) — reply one screen frame on serial
                     // (0xCE 0xCA | 5 | len | [w:2LE][h:2LE][rle16]); HAS_SCREEN only
   CMD_SCREEN_TAP,   // body: [x:2LE][y:2LE] — inject a pointer tap (HAS_SCREEN)
-  CMD_SCREEN_KEY    // body: [raw:1][code:4LE] — inject a key (HAS_SCREEN)
+  CMD_SCREEN_KEY,   // body: [raw:1][code:4LE] — inject a key (HAS_SCREEN)
+  CMD_SD_CAPTURE,   // body: 1 byte (1 = start capture, 0 = stop) — microSD RF capture
+  CMD_SD_REPLAY     // body: filename (or empty = replay last) — re-TX a capture on-air
 };
 
 struct Command {

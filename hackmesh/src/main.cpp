@@ -343,6 +343,31 @@ static size_t encodeNodeDbEnvelope(uint8_t *buf, size_t cap) {
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
 
+static size_t encodeSdStatusEnvelope(uint8_t *buf, size_t cap) {
+  hackmesh_Envelope env = hackmesh_Envelope_init_zero;
+  env.which_msg = hackmesh_Envelope_sd_status_tag;
+  hackmesh_SdStatus &s = env.msg.sd_status;
+  s.present = sdcapPresent();
+  s.capturing = sdcapCapturing();
+  s.replaying = sdcapReplaying();
+  s.count = sdcapCount();
+  strlcpy(s.last, sdcapLastFile(), sizeof(s.last));
+  if (s.present) {  // newline-joined capture list (newest first)
+    char caps[16][32];
+    int nc = sdcapList(caps, 16);
+    size_t o = 0;
+    for (int i = 0; i < nc; i++) {
+      size_t l = strlen(caps[i]);
+      if (o + l + 1 >= sizeof(s.captures)) break;
+      memcpy(s.captures + o, caps[i], l); o += l;
+      s.captures[o++] = '\n';
+    }
+    s.captures[o] = 0;
+  }
+  pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+  return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
+}
+
 static volatile int s_wsConn = 0, s_wsDisc = 0;  // WS connect/disconnect churn (debug)
 
 using EnvEncoder = size_t (*)(uint8_t *, size_t);
@@ -351,7 +376,7 @@ using EnvEncoder = size_t (*)(uint8_t *, size_t);
 static EnvEncoder const kStateEncoders[] = {
     encodeConfigEnvelope, encodeChannelsEnvelope, encodeKeysEnvelope,
     encodeWifiEnvelope, encodeWifiStatusEnvelope, encodeGpsRtcEnvelope,
-    encodeNodeDbEnvelope,
+    encodeNodeDbEnvelope, encodeSdStatusEnvelope,
 };
 
 // NodeDb streams its nodes (callback), so a full 1000-node envelope can reach
@@ -498,7 +523,20 @@ static void drainCommands() {
         break;
       case CMD_SD_FORMAT:
         sdcapFormat();  // unconditional FAT32 format (UI already confirmed); WDT-safe
+        broadcast(encodeSdStatusEnvelope);
         break;
+      case CMD_SD_CAPTURE:
+        if (c.len >= 1 && c.data[0]) sdcapStartCapture();
+        else sdcapStopCapture();
+        broadcast(encodeSdStatusEnvelope);
+        break;
+      case CMD_SD_REPLAY: {  // filename in body, or empty = replay last
+        char name[40] = "";
+        if (c.len) { size_t n = c.len < sizeof(name) - 1 ? c.len : sizeof(name) - 1; memcpy(name, c.data, n); name[n] = 0; }
+        if (name[0]) sdcapReplay(name); else sdcapReplayLast();
+        broadcast(encodeSdStatusEnvelope);
+        break;
+      }
       case CMD_HELLO:
         serialHello();  // serial dashboard connected: stream + full-state dump
         break;
@@ -817,6 +855,23 @@ void setup() {
   api.post("/api/sd/format", [](Req &, Res &res) {
     controlPostBody(CMD_SD_FORMAT, nullptr, 0);  // UNCONDITIONAL wipe+FAT32; web must confirm first
     res.status(202, "formatting");
+  });
+  // microSD status + capture list — one Envelope{sd_status} so the web (this GET)
+  // and the serial dashboard (HELLO/stream) decode it the same way.
+  api.get("/api/sd", [](Req &, Res &res) {
+    uint8_t buf[768];  // last(40) + captures(544) + flags/count + overhead
+    size_t n = encodeSdStatusEnvelope(buf, sizeof(buf));
+    res.proto(buf, n);
+  });
+  api.post("/api/sd/capture", [](Req &req, Res &res) {
+    uint8_t on = req.query("on").toInt() ? 1 : 0;
+    controlPostBody(CMD_SD_CAPTURE, &on, 1);
+    res.status(202, on ? "capturing" : "stopped");
+  });
+  api.post("/api/sd/replay", [](Req &req, Res &res) {
+    String n = req.query("name");  // empty = replay last
+    controlPostBody(CMD_SD_REPLAY, (const uint8_t *)n.c_str(), n.length());
+    res.status(202, "replaying");
   });
   api.post("/api/reboot", [](Req &, Res &res) {
     controlPostBody(CMD_REBOOT, nullptr, 0);

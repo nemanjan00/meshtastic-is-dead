@@ -103,6 +103,15 @@ const store = state({ keys: [], channels: [] });
 // localStorage, exported so the tool modules can react to it too.
 const pref = state({ advanced: (() => { try { return localStorage.getItem("hm-advanced") === "1"; } catch { return false; } })() });
 function setAdvanced(on) { pref.advanced = !!on; try { localStorage.setItem("hm-advanced", on ? "1" : "0"); } catch { /* quota */ } }
+// microSD capture/replay status — fed by the sd_status Envelope (WS + serial) and
+// the HTTP GET; drives the microSD tab. captures = newline-joined -> array.
+const sd = state({ present: false, capturing: false, replaying: false, count: 0, last: "", captures: [] });
+function applySd(s) {
+  if (!s) return;
+  sd.present = !!s.present; sd.capturing = !!s.capturing; sd.replaying = !!s.replaying;
+  sd.count = s.count || 0; sd.last = s.last || "";
+  sd.captures = (s.captures || "").split("\n").filter(Boolean);
+}
 const b64enc = (u8) => btoa(String.fromCharCode(...u8));
 const b64dec = (s) => { try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return null; } };
 
@@ -478,6 +487,8 @@ function handleEnvelope(env) {
     store.keys = (env.keys.keys || []).map((k) => ({ id: k.id, name: k.name || "", psk: k.psk || new Uint8Array(0) }));
   } else if (env.channels) {
     store.channels = (env.channels.channels || []).map((c) => ({ name: c.name || "", hash: c.hash || 0, key_id: c.key_id || 0 }));
+  } else if (env.sd_status) {
+    applySd(env.sd_status); // live microSD status (WS + serial)
   } else if (env.node_db) {
     applyNodeDb(env.node_db); // serial transport feeds node_db here; web also pulls over HTTP
   } else if (env.gps_rtc) {
@@ -1612,6 +1623,43 @@ function impersonateTab() {
 
 const TOOLS = [nodeBlastTool, trkillTool];
 
+// microSD: RF capture/replay + format. Works over WiFi (HTTP) and USB serial —
+// api.getSd()/sdCapture/sdReplay/sdFormat route through the active transport, and
+// the device broadcasts sd_status on change so this stays live.
+async function refreshSd() { try { applySd(await api.getSd()); } catch { /* offline */ } }
+async function sdToggleCapture() { await api.sdCapture(!sd.capturing); setTimeout(refreshSd, 300); }
+async function sdDoReplay(name) { await api.sdReplay(name); setTimeout(refreshSd, 300); }
+async function sdDoFormat() {
+  if (!confirm("Format the microSD? This erases all captures.")) return;
+  await api.sdFormat(); setTimeout(refreshSd, 600);
+}
+function microsdTab() {
+  refreshSd();
+  return el("div", { class: "settings" }, [
+    el("div", { class: "section-title" }, "MICROSD"),
+    el("p", { class: "dim" }, () => !sd.present ? "no card mounted"
+      : sd.capturing ? "● capturing RF to card" : sd.replaying ? "● replaying on-air" : "card ready"),
+    el("div", { class: "keyrow" }, [
+      el("span", { class: "keylbl" }, "status"),
+      el("span", {}, () => sd.present ? `${sd.count} frames` + (sd.last ? ` · last: ${sd.last}` : "") : "—"),
+    ]),
+    el("div", { class: "blast-row" }, [
+      el("button", { class: () => "btn go" + (sd.capturing ? " on" : ""), onclick: sdToggleCapture },
+        () => (sd.capturing ? "stop capture" : "start capture")),
+      el("button", { class: "btn", onclick: () => sdDoReplay("") }, "replay last"),
+      el("button", { class: "btn", onclick: refreshSd, title: "refresh" }, "↻"),
+      el("button", { class: "btn del", onclick: sdDoFormat }, "format"),
+    ]),
+    el("div", { class: "section-title" }, "CAPTURES"),
+    () => el("div", {}, sd.captures.length
+      ? sd.captures.map((n) => el("div", { class: "keyrow" }, [
+          el("span", { class: "keylbl", style: "min-width:12rem" }, n),
+          el("button", { class: "btn xs", onclick: () => sdDoReplay(n) }, "replay"),
+        ]))
+      : el("p", { class: "dim" }, "no captures")),
+  ]);
+}
+
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },
   ...Object.fromEntries(TOOLS.map((t) => [t.id, { label: t.label, view: t.view }])),
@@ -1622,6 +1670,7 @@ const TABS = {
   collision: { label: "collision", view: collisionTab },
   settings: { label: "settings", view: settingsTab },
   gps: { label: "gps & rtc", view: gpsRtcTab },
+  microsd: { label: "microsd", view: microsdTab },
   screen: { label: "screen", view: screenTab },
   log: { label: "log", view: logTab },
 };
