@@ -35,6 +35,9 @@ jobs:
       - name: Install poster fonts
         run: ./poster/fonts.sh
 
+      - name: Install QR generator
+        run: pip install --quiet segno
+
       - name: Regenerate SVG and check it matches the committed one
         run: |
           python3 poster/gen_poster.py /tmp/poster.svg

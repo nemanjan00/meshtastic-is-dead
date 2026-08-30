@@ -8,6 +8,9 @@ The QR box is a *placeholder* - paste a real, scan-tested QR in before printing.
 MONO = "'Hack','JetBrains Mono','Fira Code','DejaVu Sans Mono',ui-monospace,monospace"
 BG="#282a36"; FG="#f8f8f2"; CY="#8be9fd"; GR="#50fa7b"; PU="#bd93f9"; PK="#ff79c6"; RD="#ff5555"; CM="#6272a4"
 
+# Signal contact link encoded in the poster QR (foxhunt invite).
+QR_URL = "https://signal.me/#eu/cZ6ZGqctDcHiQmcjxFf3Ti4EY14ywp5RX_Plw2XZj90CQNjkzq9Aba1dcFZYO80Z"
+
 N = {
  1:(900,1480), 2:(1180,1372), 3:(1500,1520), 4:(1852,1398), 5:(2186,1548),
  6:(1020,1782), 7:(1360,1884), 8:(1700,1760), 9:(2050,1902), 10:(2252,1770),
@@ -141,16 +144,37 @@ a('  <text x="200" y="3070" font-size="42" fill="%s" letter-spacing="3">@nemanja
 a('  <text x="200" y="3210" font-size="34" fill="%s" letter-spacing="3">'
   '<tspan fill="%s">$</tspan> git clone hackmesh</text>' % (CM, GR))
 
-# QR placeholder
-qx, qy, qs = 1960, 2830, 320
-a('  <rect x="%d" y="%d" width="%d" height="%d" fill="none" stroke="%s" stroke-width="3"/>' % (qx,qy,qs,qs,CM))
-for (cx,cy) in [(qx+24,qy+24),(qx+qs-96,qy+24),(qx+24,qy+qs-96)]:
-    a('  <rect x="%d" y="%d" width="72" height="72" fill="none" stroke="%s" stroke-width="8"/>' % (cx,cy,CM))
-    a('  <rect x="%d" y="%d" width="24" height="24" fill="%s"/>' % (cx+24,cy+24,CM))
-a('  <text x="%d" y="%d" font-size="30" fill="%s" text-anchor="middle" letter-spacing="4">QR</text>'
-  % (qx+qs/2, qy+qs/2+22, CM))
-a('  <text x="%d" y="%d" font-size="34" fill="%s" text-anchor="middle" letter-spacing="4">hackmesh</text>'
-  % (qx+qs/2, qy+qs+56, CY))
+# --- QR: real, scan-tested Signal contact link (foxhunt invite) ---
+# Rendered as dark modules on a light quiet-zone panel so every scanner
+# reads it, even against the dark poster. Content = QR_URL (top of file).
+qx, qy, qs = 1960, 2790, 320
+try:
+    import segno
+    qr = segno.make(QR_URL, error='q')
+    mat = qr.matrix
+    n = len(mat)
+    border = 4                      # standard quiet zone
+    total = n + 2 * border
+    m = qs / total                  # module size in user units
+    # light panel (the quiet zone) + dark modules on top
+    a('  <rect x="%.2f" y="%.2f" width="%d" height="%d" fill="%s"/>' % (qx, qy, qs, qs, FG))
+    d = []
+    for r, rowbits in enumerate(mat):
+        for c, bit in enumerate(rowbits):
+            if bit:
+                x = qx + (c + border) * m
+                y = qy + (r + border) * m
+                d.append('M%.2f %.2fh%.2fv%.2fh%.2fz' % (x, y, m, m, -m))
+    a('  <path d="%s" fill="%s" shape-rendering="crispEdges"/>' % (''.join(d), BG))
+except Exception:
+    # Fallback placeholder if segno is unavailable - do NOT print this.
+    a('  <rect x="%d" y="%d" width="%d" height="%d" fill="none" stroke="%s" stroke-width="3"/>' % (qx,qy,qs,qs,CM))
+    a('  <text x="%d" y="%d" font-size="30" fill="%s" text-anchor="middle" letter-spacing="4">QR</text>'
+      % (qx+qs/2, qy+qs/2+22, CM))
+a('  <text x="%d" y="%d" font-size="32" fill="%s" text-anchor="middle" letter-spacing="3">signal '
+  '<tspan fill="%s">&#183;</tspan> foxhunt</text>' % (qx+qs/2, qy+qs+52, CY, CM))
+a('  <text x="%d" y="%d" font-size="26" fill="%s" text-anchor="middle" letter-spacing="1">'
+  'want to play? scan &amp; ping me</text>' % (qx+qs/2, qy+qs+92, CM))
 
 a('</svg>')
 import os, sys
