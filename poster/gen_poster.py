@@ -47,6 +47,30 @@ a('  <text x="200" y="1044" font-size="46" fill="%s" letter-spacing="2">Breaking
 a('  <text x="200" y="1112" font-size="46" fill="%s" letter-spacing="2" xml:space="preserve">'
   '<tspan fill="%s">// </tspan>and why it survives anyway</text>' % (FG, CM))
 
+# --- mesh config panel (top-right) ---
+px, py, pw, ph = 1520, 966, 760, 356
+a('  <rect x="%d" y="%d" width="%d" height="%d" fill="none" stroke="%s" stroke-width="2.5" opacity="0.9"/>'
+  % (px, py, pw, ph, CM))
+a('  <text x="%d" y="%d" font-size="30" fill="%s" letter-spacing="4">'
+  '<tspan fill="%s"># </tspan>mesh.conf</text>' % (px+28, py+52, CY, CM))
+a('  <line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="1.5" opacity="0.4"/>'
+  % (px+28, py+72, px+pw-28, py+72, CM))
+lx, vx = px+28, px+320
+def row(y, label, value, vcol, tag=None, tagcol=None):
+    a('  <text x="%d" y="%d" font-size="30" fill="%s">%s</text>' % (lx, y, CM, label))
+    a('  <text x="%d" y="%d" font-size="30" fill="%s">%s</text>' % (vx, y, vcol, value))
+    if tag:
+        a('  <text x="%d" y="%d" font-size="26" fill="%s">%s</text>' % (px+pw-28, y, tagcol, tag))
+        # right-align the tag
+        o[-1] = o[-1].replace('font-size="26"', 'font-size="26" text-anchor="end"')
+row(py+128, "preset",   "MediumFast",     GR)
+row(py+178, "channels", "",               FG)
+row(py+224, "  BalCCon",        "AQ==", CY, "monitor",       CM)
+row(py+270, "  BalCConWarzone", "AQ==", PK, "☠ fair game", RD)
+a('  <text x="%d" y="%d" font-size="24" fill="%s" xml:space="preserve">'
+  '<tspan fill="%s">// </tspan>key AQ== = default public PSK &#8212; no privacy</text>'
+  % (lx, py+326, CM, RD))
+
 # --- layer stack (left) ---
 layers = [("PAYLOAD","broken",RD),("PORTNUM","broken",RD),("ENCRYPTION","broken",RD),
           ("ROUTING","broken",RD),("PHYSICAL","let the room decide",PU)]

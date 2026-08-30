@@ -10,6 +10,20 @@
   <text x="2280" y="900" text-anchor="end" font-size="112" fill="#50fa7b" letter-spacing="4">long live meshtastic</text>
   <text x="200" y="1044" font-size="46" fill="#f8f8f2" letter-spacing="2">Breaking a mesh network layer by layer</text>
   <text x="200" y="1112" font-size="46" fill="#f8f8f2" letter-spacing="2" xml:space="preserve"><tspan fill="#6272a4">// </tspan>and why it survives anyway</text>
+  <rect x="1520" y="966" width="760" height="356" fill="none" stroke="#6272a4" stroke-width="2.5" opacity="0.9"/>
+  <text x="1548" y="1018" font-size="30" fill="#8be9fd" letter-spacing="4"><tspan fill="#6272a4"># </tspan>mesh.conf</text>
+  <line x1="1548" y1="1038" x2="2252" y2="1038" stroke="#6272a4" stroke-width="1.5" opacity="0.4"/>
+  <text x="1548" y="1094" font-size="30" fill="#6272a4">preset</text>
+  <text x="1840" y="1094" font-size="30" fill="#50fa7b">MediumFast</text>
+  <text x="1548" y="1144" font-size="30" fill="#6272a4">channels</text>
+  <text x="1840" y="1144" font-size="30" fill="#f8f8f2"></text>
+  <text x="1548" y="1190" font-size="30" fill="#6272a4">  BalCCon</text>
+  <text x="1840" y="1190" font-size="30" fill="#8be9fd">AQ==</text>
+  <text x="2252" y="1190" font-size="26" text-anchor="end" fill="#6272a4">monitor</text>
+  <text x="1548" y="1236" font-size="30" fill="#6272a4">  BalCConWarzone</text>
+  <text x="1840" y="1236" font-size="30" fill="#ff79c6">AQ==</text>
+  <text x="2252" y="1236" font-size="26" text-anchor="end" fill="#ff5555">☠ fair game</text>
+  <text x="1548" y="1292" font-size="24" fill="#6272a4" xml:space="preserve"><tspan fill="#ff5555">// </tspan>key AQ== = default public PSK &#8212; no privacy</text>
   <text x="200" y="1300" font-size="34" fill="#6272a4" letter-spacing="6">LAYERS</text>
   <rect x="200" y="1360" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
   <text x="228" y="1414" font-size="38" fill="#8be9fd" letter-spacing="3">PAYLOAD</text>
