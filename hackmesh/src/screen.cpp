@@ -264,12 +264,18 @@ static void IRAM_ATTR encISR() {
 // and the wheel works again the instant the button is up. (Replaces the old
 // "lie held" phase machine, which zeroed wheel diffs and ate the next press —
 // users read that as the wheel dying until reboot.)
+static bool screenWake();  // auto-sleep wake (defined below, after s_brightness)
 static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   noInterrupts();
   int32_t d = encAccum;
   encAccum = 0;
   interrupts();
   bool press = digitalRead(ROTARY_PRESS) == LOW;
+  if ((d || press) && screenWake()) {  // asleep: this turn/press only wakes the panel
+    data->enc_diff = 0;
+    data->state = LV_INDEV_STATE_RELEASED;
+    return;
+  }
   if (bingoOverlay) {  // BINGO up: any wheel turn/press dismisses it; don't leak to the page
     if (d || press) bingoTryDismiss();
     data->enc_diff = 0;
@@ -333,6 +339,14 @@ static uint8_t s_brightness = 200;
 // UI mode: Simplified (default) hides raw channel hash + key on attack/tool
 // pages — the channel dropdown is enough. Advanced re-shows them. Persisted.
 static bool s_advanced = false;
+// Auto screen-sleep: backlight off after s_sleepMs of no input (0 = never). Any
+// input — encoder/keys/touch/USR button — or a notification wakes it, on the
+// lock screen too. The waking input is swallowed. Persisted.
+static uint32_t s_sleepMs = 30000;
+static uint32_t s_lastInputMs = 0;
+static bool s_asleep = false;
+static volatile bool s_wakeReq = false;  // notification wake (may come from another task)
+static uint32_t s_wokeGuardUntil = 0;    // brief window after wake: ignore button-holds
 static void brightnessLoad() {
   Preferences p;
   if (p.begin("hm-scr", true)) {
@@ -342,6 +356,7 @@ static void brightnessLoad() {
     s_bingoBeacon = p.getBool("bingoB", false);
     s_bingoAny = p.getBool("bingoA", false);
     s_advanced = p.getBool("adv", false);
+    s_sleepMs = p.getUInt("sleep", 30000);  // screen auto-off timeout (ms), 0 = never
     bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
     relaySetActive(rel);  // apply after end() - relay.cpp owns the state
@@ -350,6 +365,21 @@ static void brightnessLoad() {
 static void advancedSave() {
   Preferences p;
   if (p.begin("hm-scr", false)) { p.putBool("adv", s_advanced); p.end(); }
+}
+static void sleepMsSave() {
+  Preferences p;
+  if (p.begin("hm-scr", false)) { p.putUInt("sleep", s_sleepMs); p.end(); }
+}
+// Wake the panel (UI task only — touches the display bus via the backlight).
+// Returns true if it was actually asleep, so the caller can swallow the input
+// that woke it (a keypress that wakes shouldn't also register).
+static bool screenWake() {
+  s_lastInputMs = millis();
+  if (!s_asleep) return false;
+  s_asleep = false;
+  gfx.setBrightness(s_brightness);
+  s_wokeGuardUntil = s_lastInputMs + 1500;  // don't let the waking hold fire a long-press
+  return true;
 }
 static void brightnessSave() {
   Preferences p;
@@ -424,6 +454,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (webKeyService(data)) return;  // web-injected key takes idle cycles
   Wire.requestFrom((int)TDECK_KB_ADDR, 1);
   unsigned char c = Wire.available() ? Wire.read() : 0;
+  if (c && screenWake()) { kbKey = 0; kbPressed = false; data->key = 0; data->state = LV_INDEV_STATE_RELEASED; return; }  // asleep: key only wakes
   if (c) {
     if (bingoOverlay) {  // any key dismisses the BINGO overlay
       bingoTryDismiss();
@@ -455,6 +486,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     uint8_t ev = i2cRead(TCA8418_ADDR, 0x04);
     bool down = ev & 0x80;
     uint8_t idx = (ev & 0x7F) - 1;  // key number -> keymap index
+    if (down && screenWake()) { kbKey = 0; kbPressed = false; data->key = 0; data->state = LV_INDEV_STATE_RELEASED; return; }  // asleep: key only wakes
     if (down) {
       if (bingoOverlay) {  // BINGO up: any key dismisses it; don't leak to the page behind
         bingoTryDismiss();
@@ -521,6 +553,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
 static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   int32_t x = 0, y = 0;
   if (gfx.getTouch(&x, &y)) {
+    if (screenWake()) { data->state = LV_INDEV_STATE_RELEASED; return; }  // asleep: tap only wakes
     data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = x;
     data->point.y = y;
@@ -3136,6 +3169,21 @@ static void openDisplay(lv_event_t *) {
   lv_obj_set_width(bri, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(bri);
+  // Screen timeout: auto-off after idle. Any input (or a notification) wakes it.
+  fieldLabel(page, "Screen timeout");
+  lv_obj_t *dd = lv_dropdown_create(page);
+  lv_dropdown_set_options(dd, "15 s\n30 s\n1 min\n2 min\n5 min\nNever");
+  { static const uint32_t o[] = {15000, 30000, 60000, 120000, 300000, 0};
+    uint8_t sel = 1;
+    for (uint8_t i = 0; i < 6; i++) if (o[i] == s_sleepMs) sel = i;
+    lv_dropdown_set_selected(dd, sel); }
+  fullWidth(dd);
+  lv_obj_add_event_cb(dd, [](lv_event_t *e) {
+    static const uint32_t o[] = {15000, 30000, 60000, 120000, 300000, 0};
+    uint8_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i < 6) { s_sleepMs = o[i]; sleepMsSave(); }
+  }, LV_EVENT_VALUE_CHANGED, NULL);
+  focusable(dd);
 #if defined(KB_BL_PIN)
   addBtn(page, "Keyboard light", [](lv_event_t *) { toggleKbBacklight(); });  // T-Pager GPIO46 LED
 #endif
@@ -3283,6 +3331,7 @@ void screenBegin() {
   gfx.init();
   brightnessLoad();
   gfx.setBrightness(s_brightness);
+  s_lastInputMs = millis();  // start the auto-sleep idle timer from UI init
   { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); audioSetSpeaker(p.getBool("spk", false)); p.end(); } }
 #if defined(BOARD_HAS_GT911)
   // Restore a saved GT911 touch calibration (if the user ran "Calibrate touch").
@@ -4084,6 +4133,7 @@ static void toastDismiss() {
 }
 static void toastClickCb(lv_event_t *) { toastDismiss(); }  // tap = dismiss
 void screenNotify(const char *text, bool warn) {
+  s_wakeReq = true;       // a notification lights the screen (even locked: wake, no content)
   if (!titleLbl) return;  // screen not up yet (boot logs precede screenBegin)
   if (s_locked) return;   // locked: no message content on the lock screen
   if (s_toast) { lv_obj_del_async(s_toast); s_toast = nullptr; }
@@ -4138,6 +4188,21 @@ void screenService() {
   last = now;
   lv_timer_handler();
 
+  // ---- auto screen-sleep ----------------------------------------------------
+  // Encoder/keys/touch wake (and swallow) in their read_cbs above. Here: a
+  // notification wake request (any task), the USR button (polled, not indev),
+  // then dim the backlight after s_sleepMs of no input. Works on the lock
+  // screen too — sleep is independent of the active page.
+  if (s_wakeReq) { s_wakeReq = false; screenWake(); }
+#if defined(USR_BTN)
+  if (digitalRead(USR_BTN) == LOW) screenWake();  // refreshes lastInput; wakes if asleep
+#endif
+  if (!s_asleep && s_sleepMs && (uint32_t)(now - s_lastInputMs) >= s_sleepMs) {
+    s_asleep = true;
+    gfx.setBrightness(0);  // backlight off; LVGL keeps running underneath
+  }
+  bool wokeGrace = (int32_t)(now - s_wokeGuardUntil) < 0;  // just woke: ignore button-holds
+
   if (s_toast && (int32_t)(now - s_toastUntil) >= 0) toastDismiss();  // expired
 
   // Top-bar TX/RX + GPS indicators (global, all pages). Change-detected so the
@@ -4184,7 +4249,7 @@ void screenService() {
 #ifdef USR_BTN
     if (digitalRead(USR_BTN) == LOW) down = true;
 #endif
-    if (down) {
+    if (down && !wokeGrace) {  // (a hold that just woke the screen doesn't unlock)
       if (!s_lockPressStart) s_lockPressStart = now;
       if (now - s_lockPressStart > 1200) unlockNow();
     } else s_lockPressStart = 0;
@@ -4193,7 +4258,7 @@ void screenService() {
   {  // USR1 button (GPIO0, active-low): a press opens the quick-toggle menu
     static bool usrPrev = true;
     bool usr = digitalRead(USR_BTN);
-    if (usrPrev && !usr && !bingoOverlay) openQuick(nullptr);  // openQuick toggles
+    if (usrPrev && !usr && !bingoOverlay && !wokeGrace) openQuick(nullptr);  // openQuick toggles
     usrPrev = usr;
   }
 #endif
@@ -4203,7 +4268,7 @@ void screenService() {
     // lv_indev_wait_release() makes LVGL drop the keyup edge altogether.
     static uint32_t pressStart = 0;
     static bool fired = false;
-    bool down = digitalRead(ROTARY_PRESS) == LOW;
+    bool down = digitalRead(ROTARY_PRESS) == LOW && !wokeGrace;
     if (down) {
       if (!pressStart) pressStart = millis();
       else if (!fired && millis() - pressStart > 700) {
