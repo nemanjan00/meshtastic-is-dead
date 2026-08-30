@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "frame.h"
+#include "serialbus.h"  // serialTxMux(): don't interleave with framed serial frames
 
 namespace hm {
 
@@ -14,7 +15,13 @@ static void vlogf(uint8_t level, const char *fmt, va_list ap) {
   int n = vsnprintf(buf, sizeof(buf), fmt, ap);
   if (n < 0) return;
 
+  // Console line — serialized against the framed serial writes so it can't shred
+  // a screen/envelope frame mid-transfer. Short timeout: drop the line rather
+  // than block a task if the bus is busy.
+  SemaphoreHandle_t m = serialTxMux();
+  bool held = m && xSemaphoreTake(m, pdMS_TO_TICKS(20)) == pdTRUE;
   Serial.println(buf);  // human-readable console on the serial line
+  if (held) xSemaphoreGive(m);
 
   // And onto the bus as a typed LOG event -> reaches WS, both UIs, SD.
   Frame f;

@@ -11,9 +11,18 @@
 // settings (type 3 → CmdType + protobuf body → the control queue). Same control
 // plane as web/UI. Every RF bus frame is framed back out.
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
 #include "frame.h"
 
 namespace hm {
+
+// Guards every write to the serial line — the framed frames below AND logf's
+// console line (hm_log) — so nothing interleaves mid-frame (a big screen frame
+// was getting shredded by a concurrent log/frame from another task). null until
+// serialBus.begin(); callers no-op on null (pre-boot, nothing else writes yet).
+SemaphoreHandle_t serialTxMux();
 
 class SerialBus {
  public:

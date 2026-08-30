@@ -13,7 +13,17 @@ SerialBus serialBus;
 static const uint8_t MAGIC0 = 0xCE;
 static const uint8_t MAGIC1 = 0xCA;
 
+static SemaphoreHandle_t s_txMux = nullptr;
+SemaphoreHandle_t serialTxMux() { return s_txMux; }
+// RAII-ish helper: serialize a serial write against all other writers.
+struct TxLock {
+  bool held;
+  TxLock() : held(s_txMux && xSemaphoreTake(s_txMux, portMAX_DELAY) == pdTRUE) {}
+  ~TxLock() { if (held) xSemaphoreGive(s_txMux); }
+};
+
 void SerialBus::begin(PacketBus &bus) {
+  if (!s_txMux) s_txMux = xSemaphoreCreateMutex();
   bus_ = &bus;
   bus.subscribe([this](const Frame &f) { onFrame(f); });
 }
@@ -23,6 +33,7 @@ void SerialBus::begin(PacketBus &bus) {
 // channel and ignore the rest. Called on the loop task only (see header).
 void SerialBus::sendEnvelope(const uint8_t *buf, uint16_t len) {
   uint8_t hdr[5] = {MAGIC0, MAGIC1, 4, (uint8_t)(len & 0xff), (uint8_t)((len >> 8) & 0xff)};
+  TxLock lk;
   Serial.write(hdr, sizeof(hdr));
   if (len) Serial.write(buf, len);
 }
@@ -31,6 +42,7 @@ void SerialBus::sendScreen(uint16_t w, uint16_t h, const uint8_t *rle, uint16_t 
   uint16_t total = 4 + len;  // [w:2][h:2][rle]
   uint8_t hdr[5] = {MAGIC0, MAGIC1, 5, (uint8_t)(total & 0xff), (uint8_t)((total >> 8) & 0xff)};
   uint8_t dims[4] = {(uint8_t)(w & 0xff), (uint8_t)(w >> 8), (uint8_t)(h & 0xff), (uint8_t)(h >> 8)};
+  TxLock lk;
   Serial.write(hdr, sizeof(hdr));
   Serial.write(dims, sizeof(dims));
   if (len) Serial.write(rle, len);
@@ -42,6 +54,7 @@ void SerialBus::onFrame(const Frame &f) {
       MAGIC0, MAGIC1, (uint8_t)f.dir,
       (uint8_t)(f.len & 0xff), (uint8_t)((f.len >> 8) & 0xff),
   };
+  TxLock lk;
   Serial.write(hdr, sizeof(hdr));
   if (f.len) Serial.write(f.payload, f.len);
 }
