@@ -622,9 +622,21 @@ static void handleRoot(AsyncWebServerRequest *req) {
   req->send(resp);
 }
 
+// Boot-capture window: the native USB-CDC re-enumerates on every reboot/flash, so
+// the early init log (radio begin retries, "NO RADIO", tx-cfg) scrolls past before
+// you can attach `cat /dev/ttyACM0`. Hold here, printing a countdown, so you have
+// time to connect. Set to 0 (or -D HACKMESH_BOOT_DELAY_MS=0) once done debugging.
+#ifndef HACKMESH_BOOT_DELAY_MS
+#define HACKMESH_BOOT_DELAY_MS 6000
+#endif
+
 void setup() {
   Serial.begin(115200);
   delay(200);
+  for (int ms = HACKMESH_BOOT_DELAY_MS; ms > 0; ms -= 500) {
+    Serial.printf("boot in %d.%ds - attach serial now\r\n", ms / 1000, (ms % 1000) / 100);
+    delay(500);
+  }
   bus.begin();       // publish mutex (logs/frames from many tasks)
   spiLock();         // create the shared-SPI mutex before the ui task starts
   controlBegin();    // RPC queue
