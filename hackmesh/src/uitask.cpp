@@ -136,24 +136,29 @@ static void uiTask(void *) {
 #endif
     uint32_t now = millis();
     (void)frames; (void)logs;  // used only by the on-screen status (below)
-    if (now - last > 3000) {  // rotate the top bar: settings <-> counters
+    if (now - last > 3000) {  // rotate the top bar: region+preset / freq / counters
       last = now;
 #ifdef HAS_SCREEN
       static int phase = 0;
       char st[64];
+      // Three shorter segments instead of one long "region / preset  freq" line:
+      // the T-Deck's status bar is much narrower than the T-Pager's, so the
+      // combined string truncated (the preset/freq got cut off).
       if (!radioReady()) {
         screenSetStatus("NO RADIO", true);  // warning overrides the rotation
-      } else if (phase == 0) {  // settings: region / modem / frequency
+      } else if (phase == 0) {  // region + modem preset
         const Region &rg = REGIONS[config.region < REGION_COUNT ? config.region : 0];
         const Modem &md = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
-        snprintf(st, sizeof(st), "%s / %s  %.3f MHz", rg.name, md.name,
-                 radioFreqMHz(config.region, config.modem));
+        snprintf(st, sizeof(st), "%s / %s", rg.name, md.name);
+        screenSetStatus(st, false);
+      } else if (phase == 1) {  // frequency
+        snprintf(st, sizeof(st), "%.3f MHz", radioFreqMHz(config.region, config.modem));
         screenSetStatus(st, false);
       } else {  // activity counters
         snprintf(st, sizeof(st), "rx %u   log %u", (unsigned)frames, (unsigned)logs);
         screenSetStatus(st, false);
       }
-      phase ^= 1;
+      phase = (phase + 1) % 3;
 #endif
     }
   }
