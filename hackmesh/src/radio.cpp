@@ -349,10 +349,21 @@ void radioBegin() {
   // begin() runs before the UI/display task is spawned, but take the lock anyway
   // so the contract "all radio SPI is under spiLock" holds uniformly.
   xSemaphoreTake(spiLock(), portMAX_DELAY);
-  int st = beginSelected(freq, m);
+  // The SX1262 is flaky right after power-up: begin() intermittently fails
+  // outright ("NO RADIO") or half-initializes (RX works, TX dead). Give the chip
+  // a moment to settle, then retry begin() a few times — a clean init on a warmer
+  // chip cures both failure modes at the source.
+  delay(50);  // let the XOSC/TCXO settle before the first init
+  int st = RADIOLIB_ERR_NONE;
+  for (int attempt = 1; attempt <= 5; attempt++) {
+    st = beginSelected(freq, m);
+    if (st == RADIOLIB_ERR_NONE) { if (attempt > 1) logf("radio: begin ok on attempt %d", attempt); break; }
+    logf("radio: begin attempt %d failed (%d), retrying", attempt, st);
+    delay(30);  // settle, then retry (beginSelected resets the chip each time)
+  }
   if (st != RADIOLIB_ERR_NONE) {
     xSemaphoreGive(spiLock());
-    logf("radio: begin failed (%d) — no chip? running radio-less", st);
+    logf("radio: begin failed (%d) after retries — no chip? running radio-less", st);
     ready = false;
     return;
   }
