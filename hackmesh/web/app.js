@@ -1671,6 +1671,9 @@ const TOOLS = [nodeBlastTool, trkillTool];
 async function refreshSd() { try { applySd(await api.getSd()); } catch { /* offline */ } }
 async function sdToggleCapture() { await api.sdCapture(!sd.capturing); setTimeout(refreshSd, 300); }
 async function sdDoReplay(name) { await api.sdReplay(name); setTimeout(refreshSd, 300); }
+// Load = inject the capture into the bus as RX (feeds the analyzer/decode/history)
+// without re-TXing on-air. Same transport routing (HTTP + serial) as replay.
+async function sdDoLoad(name) { await api.sdLoad(name); setTimeout(refreshSd, 300); }
 async function sdDoFormat() {
   if (!confirm("Format the microSD? This erases all captures.")) return;
   await api.sdFormat(); setTimeout(refreshSd, 600);
@@ -1680,7 +1683,7 @@ function microsdTab() {
   return el("div", { class: "settings" }, [
     el("div", { class: "section-title" }, "MICROSD"),
     el("p", { class: "dim" }, () => !sd.present ? "no card mounted"
-      : sd.capturing ? "● capturing RF to card" : sd.replaying ? "● replaying on-air" : "card ready"),
+      : sd.capturing ? "● capturing RF to card" : sd.replaying ? "● playing back capture" : "card ready"),
     el("div", { class: "keyrow" }, [
       el("span", { class: "keylbl" }, "status"),
       el("span", {}, () => sd.present ? `${sd.count} frames` + (sd.last ? ` · last: ${sd.last}` : "") : "—"),
@@ -1688,7 +1691,8 @@ function microsdTab() {
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (sd.capturing ? " on" : ""), onclick: sdToggleCapture },
         () => (sd.capturing ? "stop capture" : "start capture")),
-      el("button", { class: "btn", onclick: () => sdDoReplay("") }, "replay last"),
+      el("button", { class: "btn", onclick: () => sdDoLoad(""), title: "inject last capture into the analyzer as RX (no on-air TX)" }, "load last (RX)"),
+      el("button", { class: "btn", onclick: () => sdDoReplay(""), title: "re-transmit last capture on-air" }, "replay last (TX)"),
       el("button", { class: "btn", onclick: refreshSd, title: "refresh" }, "↻"),
       el("button", { class: "btn del", onclick: sdDoFormat }, "format"),
     ]),
@@ -1698,7 +1702,8 @@ function microsdTab() {
     el("div", {}, () => sd.captures.length
       ? el("div", {}, sd.captures.map((n) => el("div", { class: "keyrow" }, [
           el("span", { class: "keylbl", style: "min-width:12rem" }, n),
-          el("button", { class: "btn xs", onclick: () => sdDoReplay(n) }, "replay"),
+          el("button", { class: "btn xs", onclick: () => sdDoLoad(n), title: "load as RX (analyze, no TX)" }, "load"),
+          el("button", { class: "btn xs", onclick: () => sdDoReplay(n), title: "re-TX on-air" }, "replay"),
         ])))
       : el("p", { class: "dim" }, "no captures")),
   ]);

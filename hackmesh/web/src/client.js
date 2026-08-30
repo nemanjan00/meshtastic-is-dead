@@ -16,7 +16,7 @@ export const CMD = {
   NODEDB_CLEAR: 11, SET_IDENTITY: 12, CHAT: 13, NVS_BACKUP: 14, NVS_RESTORE: 15,
   WIFI_ENABLE: 16, TRACECRASH: 17, COVERT: 18, GHOSTACK: 19, ROUTEPOISON: 20,
   SQUAT: 21, HELLO: 22, SCREEN_REQ: 23, SCREEN_TAP: 24, SCREEN_KEY: 25,
-  SD_CAPTURE: 26, SD_REPLAY: 27,
+  SD_CAPTURE: 26, SD_REPLAY: 27, SD_LOAD: 28,
 };
 
 // --- protobuf command bodies -------------------------------------------------
@@ -87,6 +87,7 @@ export function http(base = "") {
     getSd: () => send("GET", "/api/sd").then((r) => r.arrayBuffer()).then((b) => Envelope.decode(new Uint8Array(b)).sd_status || {}),
     sdCapture: (on) => send("POST", `/api/sd/capture?on=${on ? 1 : 0}`),
     sdReplay: (name) => send("POST", `/api/sd/replay?name=${encodeURIComponent(name || "")}`),
+    sdLoad: (name) => send("POST", `/api/sd/load?name=${encodeURIComponent(name || "")}`),
     sdFormat: () => send("POST", "/api/sd/format"),
     scanWifi: () => send("GET", "/api/wifi/scan").then((r) => r.json()),
     // Screen mirror control. On HTTP the mirror image is a GET (kept in app.js);
@@ -205,6 +206,7 @@ export async function openSerial({ onEnvelope, onScreen, onClose, port } = {}) {
     getSd: async () => cache.sd || {},
     sdCapture: (on) => cmd(CMD.SD_CAPTURE, new Uint8Array([on ? 1 : 0])),
     sdReplay: (name) => cmd(CMD.SD_REPLAY, new TextEncoder().encode(name || "")),
+    sdLoad: (name) => cmd(CMD.SD_LOAD, new TextEncoder().encode(name || "")),
     sdFormat: () => cmd(CMD.SD_FORMAT),
     scanWifi: async () => ({ networks: [] }), // no WiFi scan over serial
     requestScreen: (half) => cmd(CMD.SCREEN_REQ, new Uint8Array([half ? 1 : 0])),

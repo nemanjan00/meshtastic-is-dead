@@ -537,6 +537,13 @@ static void drainCommands() {
         broadcast(encodeSdStatusEnvelope);
         break;
       }
+      case CMD_SD_LOAD: {  // filename in body, or empty = load last — inject as RX, no on-air TX
+        char name[40] = "";
+        if (c.len) { size_t n = c.len < sizeof(name) - 1 ? c.len : sizeof(name) - 1; memcpy(name, c.data, n); name[n] = 0; }
+        if (name[0]) sdcapLoad(name); else sdcapLoadLast();
+        broadcast(encodeSdStatusEnvelope);
+        break;
+      }
       case CMD_HELLO:
         serialHello();  // serial dashboard connected: stream + full-state dump
         break;
@@ -872,6 +879,11 @@ void setup() {
     String n = req.query("name");  // empty = replay last
     controlPostBody(CMD_SD_REPLAY, (const uint8_t *)n.c_str(), n.length());
     res.status(202, "replaying");
+  });
+  api.post("/api/sd/load", [](Req &req, Res &res) {
+    String n = req.query("name");  // empty = load last — inject as RX, no on-air TX
+    controlPostBody(CMD_SD_LOAD, (const uint8_t *)n.c_str(), n.length());
+    res.status(202, "loading");
   });
   api.post("/api/reboot", [](Req &, Res &res) {
     controlPostBody(CMD_REBOOT, nullptr, 0);

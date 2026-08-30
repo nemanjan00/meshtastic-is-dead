@@ -22,6 +22,7 @@ static PacketBus *s_bus = nullptr;
 static bool s_present = false;
 static volatile bool s_capturing = false;  // toggled by UI task, read by loop task
 static volatile bool s_replaying = false;
+static uint8_t s_replayDir = 2;  // Frame::TX(2) = re-TX on-air; Frame::RX(1) = load into the bus as received
 static File s_wfile, s_rfile;
 static uint32_t s_count = 0;
 static uint16_t s_seq = 0;
@@ -182,7 +183,10 @@ bool sdcapFormat() {
   return ok;
 }
 
-bool sdcapReplay(const char *name) {
+// Shared engine for both replay (dir=TX, re-transmit on-air) and load (dir=RX,
+// inject the captured frames into the bus as if just received — feeds the
+// analyzer/decode/history without touching the radio).
+static bool startReplay(const char *name, uint8_t dir) {
   if (!s_present || s_replaying || s_capturing || !name[0]) return false;
   strlcpy(s_lastName, name, sizeof(s_lastName));
   xSemaphoreTake(spiLock(), portMAX_DELAY);
@@ -194,13 +198,17 @@ bool sdcapReplay(const char *name) {
   }
   xSemaphoreGive(spiLock());
   if (!ok) return false;
+  s_replayDir = dir;
   s_replaying = true;
   s_lastReplay = 0;
-  logf("sd: replaying %s", s_lastName);
+  logf(dir == 1 ? "sd: loading %s (as RX)" : "sd: replaying %s (on-air)", s_lastName);
   return true;
 }
 
+bool sdcapReplay(const char *name) { return startReplay(name, 2 /*Frame::TX*/); }
 bool sdcapReplayLast() { return sdcapReplay(s_lastName); }
+bool sdcapLoad(const char *name) { return startReplay(name, 1 /*Frame::RX*/); }
+bool sdcapLoadLast() { return sdcapLoad(s_lastName); }
 
 // One-shot dump of memory-resident frames (the packet-history ring) into a
 // fresh HMC1 file - same record format as a live capture, so the file is
@@ -294,16 +302,23 @@ void sdcapTick() {
 
   if (done) {
     s_replaying = false;
-    logf("sd: replay done");
+    logf(s_replayDir == 1 ? "sd: load done" : "sd: replay done");
     return;
   }
   if (len && s_bus) {
     Frame f;
     f.kind = Frame::RF;
-    f.dir = Frame::TX;  // re-transmit the captured frame on-air
+    f.dir = (s_replayDir == 1) ? Frame::RX : Frame::TX;  // load=inject as received / replay=re-TX on-air
     f.timestampMs = millis();
     f.payload = buf;
     f.len = len;
+    if (s_replayDir == 1) {  // restore the captured RX meta so the analyzer shows it verbatim
+      f.rssi = r.rssi;
+      f.snr = r.snr;
+      f.frequency = r.freq;
+      f.lat = r.lat;
+      f.lon = r.lon;
+    }
     s_bus->publish(f);
   }
 }
@@ -361,6 +376,8 @@ const char *sdcapStartCapture(const char *) { return nullptr; }
 void sdcapStopCapture() {}
 bool sdcapReplayLast() { return false; }
 bool sdcapReplay(const char *) { return false; }
+bool sdcapLoadLast() { return false; }
+bool sdcapLoad(const char *) { return false; }
 int sdcapList(char (*)[32], int) { return 0; }
 bool sdcapSaveRecords(const SdCapRec *, int) { return false; }
 void sdcapLogEvent(const char *, const char *) {}
