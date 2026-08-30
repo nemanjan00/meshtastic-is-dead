@@ -57,6 +57,10 @@
 // battery: ADC divider, ratio 2.11 (no BQ fuel gauge on this board)
 #define BOARD_HAS_ADC_BATT 1
 #define TDECK_BAT_ADC 4
+// No charge-status chip. On USB the VBAT rail reads well above a full Li-ion
+// cell (~5 V pass-through), so a reading at/above this = "on charger". Tune if
+// a full battery on charge lands below it. (mV, after the ratio.)
+#define TDECK_CHG_MV 4350
 // microSD chip-select (shared SPI)
 #define SD_CS 39
 // other CS lines on the SD's SPI bus — sdcap deselects them before SD.begin

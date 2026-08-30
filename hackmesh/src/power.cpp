@@ -301,8 +301,13 @@ Power powerRead() {
   if (mv > 2500) {
     p.present = true;
     p.mv = mv;
-    int soc = (int)((mv - 3300) * 100 / (4200 - 3300));
-    p.soc = (uint8_t)(soc < 0 ? 0 : soc > 100 ? 100 : soc);
+    if (mv >= TDECK_CHG_MV) {  // VBAT above a full cell => on USB/charger
+      p.charging = true;       // no charge-status chip; voltage is the only signal
+      p.soc = 100;             // real cell % isn't visible while the rail is pushed high
+    } else {
+      int soc = (int)((mv - 3300) * 100 / (4200 - 3300));
+      p.soc = (uint8_t)(soc < 0 ? 0 : soc > 100 ? 100 : soc);
+    }
   }
   s_lastPower = p;
   return p;
