@@ -2700,6 +2700,18 @@ static void dfStartCb(lv_event_t *) {
   if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
   else screenNotify("pick a node, or enter a target id (hex)", true);  // was a silent no-op
 }
+// Picking a TARGET prefills the manual id + channel from that target's Node DB
+// entry (the channel it was heard on). The spoof-source dropdown must NOT touch
+// the channel — a probe rides the *target's* channel, not the impersonated node's.
+static void dfTargetPickCb(lv_event_t *) {
+  int sel = lv_dropdown_get_selected(ddDf);  // 0 = (manual entry)
+  if (sel <= 0 || sel - 1 >= dfN) return;
+  char tid[12], tch[8];
+  snprintf(tid, sizeof(tid), "%08x", (unsigned)dfNums[sel - 1]);
+  snprintf(tch, sizeof(tch), "%02x", dfChans[sel - 1]);
+  if (taDfId) lv_textarea_set_text(taDfId, tid);
+  if (taDfChan) lv_textarea_set_text(taDfChan, tch);
+}
 static void openDF(lv_event_t *) {
   s_utilsFocus = 0;  // "Direction Find" in Utils
   page = newPage("Direction Find");
@@ -2722,6 +2734,7 @@ static void openDF(lv_event_t *) {
   // DF target. Also set it as the live target so the manual id/chan below match.
   if (s_atkNode) for (int i = 0; i < dfN; i++) if (dfNums[i] == s_atkNode) { dfSetTarget(dfNums[i], dfChans[i]); break; }
   for (int i = 0; i < dfN; i++) if (dfNums[i] == dfTarget()) { lv_dropdown_set_selected(ddDf, i + 1); break; }
+  lv_obj_add_event_cb(ddDf, dfTargetPickCb, LV_EVENT_VALUE_CHANGED, nullptr);  // prefill id+chan from the target
   fullWidth(ddDf);
   focusable(ddDf);
   fieldLabel(page, "spoof source (real node = safe probe)");
