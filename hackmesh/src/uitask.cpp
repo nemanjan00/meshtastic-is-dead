@@ -146,19 +146,20 @@ static void uiTask(void *) {
       // combined string truncated (the preset/freq got cut off).
       if (!radioReady()) {
         screenSetStatus("NO RADIO", true);  // warning overrides the rotation
-      } else if (phase == 0) {  // region + modem preset
+      } else if (phase == 0) {  // region
         const Region &rg = REGIONS[config.region < REGION_COUNT ? config.region : 0];
+        screenSetStatus(rg.name, false);
+      } else if (phase == 1) {  // modem preset
         const Modem &md = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
-        snprintf(st, sizeof(st), "%s / %s", rg.name, md.name);
-        screenSetStatus(st, false);
-      } else if (phase == 1) {  // frequency
+        screenSetStatus(md.name, false);
+      } else if (phase == 2) {  // frequency
         snprintf(st, sizeof(st), "%.3f MHz", radioFreqMHz(config.region, config.modem));
         screenSetStatus(st, false);
       } else {  // activity counters
         snprintf(st, sizeof(st), "rx %u   log %u", (unsigned)frames, (unsigned)logs);
         screenSetStatus(st, false);
       }
-      phase = (phase + 1) % 3;
+      phase = (phase + 1) % 4;
 #endif
     }
   }
