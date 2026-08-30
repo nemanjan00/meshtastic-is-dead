@@ -4262,7 +4262,11 @@ void screenService() {
     usrPrev = usr;
   }
 #endif
-  {  // LONG-press the wheel / trackball button (ROTARY_PRESS) -> quick menu.
+#if defined(BOARD_HAS_TRACKBALL)
+  {  // LONG-press the trackball centre button (ROTARY_PRESS) -> quick menu.
+    // Trackball boards (T-Deck) only: they have no separate USR button. On the
+    // T-Pager the wheel long-hold is NOT a quick-menu gesture (its USR1 button
+    // opens it) — a long wheel hold there was too easy to trigger by accident.
     // A short press is still a normal select. openQuick() focuses a plain label
     // first, so the eventual release can't fire one of its toggles; and
     // lv_indev_wait_release() makes LVGL drop the keyup edge altogether.
@@ -4280,6 +4284,7 @@ void screenService() {
       }
     } else { pressStart = 0; fired = false; }
   }
+#endif
   }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
