@@ -339,6 +339,7 @@ static uint8_t s_brightness = 200;
 // UI mode: Simplified (default) hides raw channel hash + key on attack/tool
 // pages — the channel dropdown is enough. Advanced re-shows them. Persisted.
 static bool s_advanced = false;
+static bool s_locked = false;  // lock screen active (defined here so kbReadCb's '@' hotkey can gate on it)
 // Auto screen-sleep: backlight off after s_sleepMs of no input (0 = never). Any
 // input — encoder/keys/touch/USR button — or a notification wakes it, on the
 // lock screen too. The waking input is swallowed. Persisted.
@@ -1241,8 +1242,8 @@ static void openNetworking(lv_event_t *) {
 // A fullscreen black overlay that swallows ALL input (indevs captured into an
 // empty group, overlay absorbs taps) while everything underneath keeps running
 // (radio RX, relay, web). Unlock: hold the wheel/trackball button (or USR1) for
-// ~1.2 s. Toasts are suppressed while locked (privacy).
-static bool s_locked = false;
+// ~1.2 s. Toasts are suppressed while locked (privacy). (s_locked is declared
+// up near the input state so the keyboard read_cb can gate the '@' hotkey.)
 static lv_obj_t *s_lock = nullptr;
 static lv_group_t *s_lockGroup = nullptr;
 static uint32_t s_lockPressStart = 0;
