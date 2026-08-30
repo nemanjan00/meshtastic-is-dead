@@ -1,6 +1,8 @@
 ---
 title: "Meshtastic is dead, long live meshtastic"
-author: "Nemanja Nedeljkovic"
+author:
+  - "Nemanja Nedeljkovic (nemanjan00)"
+  - "Aleksandar Stojic (Gonzo)"
 date: "BalCCon 2026"
 fontsize: 10pt
 lang: en-US
@@ -14,9 +16,9 @@ header-includes:
   - \usepackage{fontspec}
 ---
 
-## About me
+## About us
 
- * nemanjan00
+ * nemanjan00 & Gonzo
 
  * I like to take things apart
 
