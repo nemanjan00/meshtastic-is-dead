@@ -718,7 +718,7 @@ void setup() {
              "\"nodes\":%d,\"psram_free\":%u,\"heap_free\":%u,"
              "\"ws\":{\"count\":%u,\"conn\":%d,\"disc\":%d}}",
              radioReady() ? "true" : "false", txAgo, rxAgo,
-             powerGpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats, gAgo,
+             gpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats, gAgo,
              p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC,
              sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount(),
              nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap(),

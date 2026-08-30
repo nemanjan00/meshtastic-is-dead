@@ -20,5 +20,10 @@ void gpsBegin();
 void gpsLoop();      // call from loop(): drain UART, parse
 GpsFix gpsFix();
 uint32_t gpsLastRxMs();  // millis() of the last byte from the module (0 = never) — "are we talking to it?"
+// Software GPS on/off (persisted). Boards with a power gate (T-Pager XL9555)
+// also cut the rail; boards that share the rail (T-Deck) can still stop parsing
+// + geotagging via this. Off drops the last fix so nothing geotags stale data.
+void gpsSetEnabled(bool on);
+bool gpsEnabled();
 
 }  // namespace hm

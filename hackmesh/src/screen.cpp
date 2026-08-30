@@ -2555,12 +2555,14 @@ static void openChannels(lv_event_t *) {
 }
 
 static void openTime(lv_event_t *);
+static void gpsToggleCb(lv_event_t *e) {
+  bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  gpsSetEnabled(on);  // software gate (stops parsing + geotag), persisted
 #if defined(BOARD_HAS_GPS_GATE)
-static void gpsPowerToggleCb(lv_event_t *e) {
-  powerGpsEnable(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));  // UI task -> I2C safe
-  openTime(nullptr);  // rebuild so the link/status rows reflect the new power state
-}
+  powerGpsEnable(on);  // gated boards (T-Pager): also cut/restore the rail (UI task -> I2C safe)
 #endif
+  openTime(nullptr);  // rebuild so the link/status rows reflect the change
+}
 static void fmtLocalTime(char *out, size_t cap) {
   time_t local = time(nullptr) + powerTzMin() * 60;  // device clock is UTC
   struct tm t;
@@ -2579,7 +2581,7 @@ static void openTime(lv_event_t *) {
   // silent = dead/miswired), independent of whether it has a fix yet.
   uint32_t rx = gpsLastRxMs();
   uint32_t age = rx ? (millis() - rx) : 0;
-  const char *link = !powerGpsEnabled() ? "powered off"
+  const char *link = !gpsEnabled() ? "off"
                      : rx == 0            ? "NO DATA (silent)"
                      : age < 3000         ? "LIVE (NMEA streaming)"
                                           : "stale (no recent data)";
@@ -2594,11 +2596,9 @@ static void openTime(lv_event_t *) {
   }
   snprintf(l, sizeof(l), "%s   TZ %+d min", powerRtcPresent() ? "ok" : "absent", (int)powerTzMin());
   kvRow(t, r++, "RTC", l);
-#if defined(BOARD_HAS_GPS_GATE)
-  // The GPS rail is gated via the XL9555 (BOARD_HAS_GPS_GATE). Boards without a
-  // gate (T-Deck: GPS shares the peripheral rail) omit the toggle - it'd lie.
-  switchRow(page, "GPS power", powerGpsEnabled(), gpsPowerToggleCb);
-#endif
+  // GPS on/off — shown on every board. Gated boards (T-Pager) cut the rail;
+  // rail-shared boards (T-Deck) stop parsing + geotagging in software.
+  switchRow(page, "GPS", gpsEnabled(), gpsToggleCb);
   addBack(page, settingsBackCb);
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
@@ -4220,7 +4220,7 @@ void screenService() {
     lastRf = rf;
   }
   static int lastGps = -1;
-  int gps = !powerGpsEnabled() ? 0 : (gpsFix().valid ? 1 : (((now / 500) & 1) ? 2 : 3));  // 0 off,1 lock,2/3 flash
+  int gps = !gpsEnabled() ? 0 : (gpsFix().valid ? 1 : (((now / 500) & 1) ? 2 : 3));  // 0 off,1 lock,2/3 flash
   if (gps != lastGps) {
     lv_label_set_text(gpsLbl, (gps == 0 || gps == 3) ? "" : LV_SYMBOL_GPS);
     lv_obj_set_style_text_color(gpsLbl, lv_color_hex(gps == 1 ? 0x50fa7b : 0xffb86c), 0);  // lock green / no-lock orange

@@ -11,9 +11,12 @@ void gpsBegin() {}
 void gpsLoop() {}
 GpsFix gpsFix() { return GpsFix{}; }
 uint32_t gpsLastRxMs() { return 0; }
+void gpsSetEnabled(bool) {}
+bool gpsEnabled() { return false; }
 #else
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <string.h>
 #include <time.h>
 
@@ -21,6 +24,15 @@ uint32_t gpsLastRxMs() { return 0; }
 
 static HardwareSerial gpsSerial(1);
 static GpsFix fix;
+// Software GPS on/off, persisted in the SAME NVS key the power-rail choice uses
+// ("hm-pwr"/"gps"), so the gated (T-Pager) and rail-shared (T-Deck) paths agree.
+static bool s_gpsOn = true;
+bool gpsEnabled() { return s_gpsOn; }
+void gpsSetEnabled(bool on) {
+  s_gpsOn = on;
+  { Preferences p; if (p.begin("hm-pwr", false)) { p.putBool("gps", on); p.end(); } }
+  if (!on) fix = GpsFix{};  // drop the last fix: no stale geotag / position display
+}
 static char line[100];
 static uint8_t pos = 0;
 static uint32_t s_lastRx = 0;  // millis of the last byte off the UART (link liveness)
@@ -88,10 +100,12 @@ static void parseRMC(char *s) {
 }
 
 void gpsBegin() {
+  { Preferences p; if (p.begin("hm-pwr", true)) { s_gpsOn = p.getBool("gps", true); p.end(); } }
   gpsSerial.begin(GPS_BAUDRATE, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
 }
 
 void gpsLoop() {
+  if (!s_gpsOn) { while (gpsSerial.available()) gpsSerial.read(); return; }  // disabled: drain + ignore
   while (gpsSerial.available()) {
     char c = gpsSerial.read();
     s_lastRx = millis();  // bytes flowing => we ARE talking to the module
