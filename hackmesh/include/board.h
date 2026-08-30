@@ -13,7 +13,7 @@
 
 // ---- LilyGo T-Deck Plus ------------------------------------------------------
 // ESP32-S3 + SX1262 + ST7789 + GT911 touch + trackball + I2C keyboard MCU +
-// I2S speaker (MAX98357A) + u-blox GPS + ADC battery (no fuel gauge).
+// I2S speaker (MAX98357A) + L76K GPS + ADC battery (no fuel gauge, no RTC, no PMU).
 #if defined(HACKMESH_BOARD_TDECK)
 #define BOARD_NAME "T-Deck Plus"
 // radio: SX1262, SHARED SPI with display + SD (DIO2 = RF switch, DIO3 = TCXO)
@@ -26,10 +26,12 @@
 #define LORA_MISO 38
 #define LORA_MOSI 41
 #define LORA_SPI_SHARED 1
-// GPS (u-blox)
+// GPS (Quectel L76K on the Plus — 9600 baud, NOT the T-Pager's 38400 u-blox;
+// per LilyGo T-Deck UnitTest.ino SerialGPS.begin(9600,...)). Powered by the shared
+// BOARD_POWERON rail (GPIO10 = KB_POWERON), so no separate GPS enable pin.
 #define GPS_RX_PIN 44
 #define GPS_TX_PIN 43
-#define GPS_BAUDRATE 38400
+#define GPS_BAUDRATE 9600
 // display: ST7789 via LovyanGFX + GT911 capacitive touch (I2C)
 #define BOARD_LGFX_HEADER "lgfx_tdeck.h"
 #define BOARD_HAS_GT911 1

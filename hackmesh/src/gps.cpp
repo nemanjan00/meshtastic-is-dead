@@ -37,6 +37,17 @@ static char line[100];
 static uint8_t pos = 0;
 static uint32_t s_lastRx = 0;  // millis of the last byte off the UART (link liveness)
 
+// Auto-baud: the T-Deck Plus ships with EITHER a u-blox or an L76K GPS (buyer's
+// choice), and the T-Pager's u-blox is pre-set to 38400 — so no single baud is
+// right for every board/unit. Start at the board default, and if we haven't
+// recognized an NMEA sentence within a few seconds, rotate through the candidates
+// until one locks. Once locked we never switch again.
+static const uint32_t GPS_BAUDS[] = {GPS_BAUDRATE, 9600, 38400, 115200};
+static const int GPS_BAUD_N = sizeof(GPS_BAUDS) / sizeof(GPS_BAUDS[0]);
+static int s_baudIdx = 0;
+static uint32_t s_baudSince = 0;
+static bool s_nmeaLocked = false;
+
 // NMEA ddmm.mmmm + hemisphere -> decimal degrees.
 static float nmeaCoord(const char *v, const char *hemi) {
   if (!*v) return 0.0f;
@@ -101,19 +112,29 @@ static void parseRMC(char *s) {
 
 void gpsBegin() {
   { Preferences p; if (p.begin("hm-pwr", true)) { s_gpsOn = p.getBool("gps", true); p.end(); } }
-  gpsSerial.begin(GPS_BAUDRATE, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
+  s_baudIdx = 0;
+  s_baudSince = millis();
+  s_nmeaLocked = false;
+  gpsSerial.begin(GPS_BAUDS[0], SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
 }
 
 void gpsLoop() {
   if (!s_gpsOn) { while (gpsSerial.available()) gpsSerial.read(); return; }  // disabled: drain + ignore
+  // Not locked yet and quiet for a while -> try the next candidate baud.
+  if (!s_nmeaLocked && millis() - s_baudSince > 3000) {
+    s_baudIdx = (s_baudIdx + 1) % GPS_BAUD_N;
+    gpsSerial.updateBaudRate(GPS_BAUDS[s_baudIdx]);
+    s_baudSince = millis();
+    pos = 0;
+  }
   while (gpsSerial.available()) {
     char c = gpsSerial.read();
     s_lastRx = millis();  // bytes flowing => we ARE talking to the module
 
     if (c == '\n' || pos >= sizeof(line) - 1) {
       line[pos] = 0;
-      if (!strncmp(line, "$GPGGA", 6) || !strncmp(line, "$GNGGA", 6)) parseGGA(line);
-      else if (!strncmp(line, "$GPRMC", 6) || !strncmp(line, "$GNRMC", 6)) parseRMC(line);
+      if (!strncmp(line, "$GPGGA", 6) || !strncmp(line, "$GNGGA", 6)) { parseGGA(line); s_nmeaLocked = true; }
+      else if (!strncmp(line, "$GPRMC", 6) || !strncmp(line, "$GNRMC", 6)) { parseRMC(line); s_nmeaLocked = true; }
       pos = 0;
     } else if (c != '\r') {
       line[pos++] = c;
