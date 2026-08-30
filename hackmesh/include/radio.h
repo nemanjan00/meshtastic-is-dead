@@ -15,5 +15,6 @@ void radioApplyConfig();    // re-apply region + modulation from config
 bool radioReady();
 uint32_t radioLastRxMs();    // millis() of the last RX / TX (top-bar activity dots)
 uint32_t radioLastTxMs();
+void radioCwTest(uint32_t ms);  // transmit an unmodulated carrier for ms (PA/antenna radiate check)
 
 }  // namespace hm

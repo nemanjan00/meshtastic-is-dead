@@ -351,14 +351,17 @@ void radioBegin() {
   xSemaphoreTake(spiLock(), portMAX_DELAY);
 #if defined(HACKMESH_RADIO_SX1262) && defined(LORA_RST)
   // Explicit hardware reset before init. A USB/flash-triggered ESP reset does NOT
-  // power-cycle the SX1262, so the first boot after a flash can inherit a stale
-  // chip state (begin ok but TX dead, or "NO RADIO") that only a reboot clears.
-  // A clean RST pulse + settle guarantees a fresh chip on every boot, first included.
+  // power-cycle the SX1262, so the first boot after a flash inherits a stale chip
+  // state (begin ok but TX dead, or "NO RADIO") that only a reboot clears. A single
+  // short RST pulse wasn't enough for that first-after-flash case, so do a longer,
+  // double reset with generous settle to force a clean POR-equivalent every boot.
   pinMode(LORA_RST, OUTPUT);
-  digitalWrite(LORA_RST, LOW);
-  delay(2);                 // >100us low per datasheet; 2ms is ample
-  digitalWrite(LORA_RST, HIGH);
-  delay(10);                // POR + BUSY settle before any SPI command
+  for (int i = 0; i < 2; i++) {
+    digitalWrite(LORA_RST, LOW);
+    delay(10);              // hold reset well past the datasheet minimum
+    digitalWrite(LORA_RST, HIGH);
+    delay(20);              // POR + XOSC/BUSY settle before any SPI command
+  }
 #endif
   // The SX1262 is flaky right after power-up: begin() intermittently fails
   // outright ("NO RADIO") or half-initializes (RX works, TX dead). Give the chip
@@ -411,7 +414,36 @@ void radioBegin() {
   logf("radio: %s up, %s / %s @ %.4f MHz", rn, REGIONS[config.region].name, m.name, freq);
 }
 
+// CW carrier self-test: transmit an unmodulated tone at the operating frequency
+// for N ms so an SDR (or a nearby node's noise floor) confirms the PA/antenna
+// actually radiates — the definitive check when TX "sends" (TxDone, full airtime)
+// but nothing receives it. Requested from the UI/menu, run on the loop task here
+// so it doesn't freeze the UI. Blocks the loop for the duration (fine for a test).
+static volatile uint32_t s_cwReq = 0;
+void radioCwTest(uint32_t ms) { s_cwReq = ms; }
+static void doCwCarrier(uint32_t ms) {
+  if (!ready) return;
+  const float freq = radioFreqMHz(config.region, config.modem);
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  rStandby();
+#if defined(HACKMESH_RADIO_SX1262)
+  armSxTx();  // make sure the PA + DIO2 antenna switch are armed for this carrier
+#endif
+  rSetFrequency(freq);
+  int st = radio.transmitDirect();  // unmodulated carrier until standby()
+  xSemaphoreGive(spiLock());
+  logf("radio: CW carrier %.4f MHz for %ums (st=%d) — look on SDR / RSSI", freq, (unsigned)ms, st);
+  for (uint32_t t0 = millis(); millis() - t0 < ms;) delay(50);  // hold carrier (feeds WDT)
+  xSemaphoreTake(spiLock(), portMAX_DELAY);
+  rStandby();
+  rSetPreambleLength(LORA_PREAMBLE);
+  rStartReceive();
+  xSemaphoreGive(spiLock());
+  logf("radio: CW carrier done");
+}
+
 void radioLoop() {
+  if (s_cwReq) { uint32_t ms = s_cwReq; s_cwReq = 0; doCwCarrier(ms); }
   if (!ready || !rxFlag) return;  // interrupt-driven: only touch SPI on a real RX
   rxFlag = false;
 

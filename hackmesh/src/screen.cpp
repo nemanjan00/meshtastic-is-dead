@@ -3280,6 +3280,7 @@ static void openSystem(lv_event_t *) {
   });
   addBtn(page, "Backup NVS to SD", [](lv_event_t *) { controlPostBody(CMD_NVS_BACKUP, nullptr, 0); });
   addBtn(page, "Restore NVS from SD", [](lv_event_t *) { controlPostBody(CMD_NVS_RESTORE, nullptr, 0); });
+  addBtn(page, "PA carrier test (3s)", [](lv_event_t *) { radioCwTest(3000); screenNotify("TX carrier 3s — watch SDR / a node's RSSI", false); });
   addBtn(page, "Return to Launcher", returnToLauncherCb);
   addBtn(page, "Reboot", rebootCb);
   addBtn(page, "Shutdown", shutdownCb);
