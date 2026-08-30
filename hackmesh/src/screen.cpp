@@ -2707,6 +2707,9 @@ static void openDF(lv_event_t *) {
   fieldLabel(page, "target (node db)");
   ddDf = lv_dropdown_create(page);
   lv_dropdown_set_options(ddDf, o.c_str());
+  // Node DB "Use for attacks/utils" stashes s_atkNode; prefer it, else the last
+  // DF target. Also set it as the live target so the manual id/chan below match.
+  if (s_atkNode) for (int i = 0; i < dfN; i++) if (dfNums[i] == s_atkNode) { dfSetTarget(dfNums[i], dfChans[i]); break; }
   for (int i = 0; i < dfN; i++) if (dfNums[i] == dfTarget()) { lv_dropdown_set_selected(ddDf, i + 1); break; }
   fullWidth(ddDf);
   focusable(ddDf);
@@ -2864,12 +2867,19 @@ static void ndbCloneCb(lv_event_t *) {  // adopt this node's identity as our OWN
   postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
   showMenu();  // done; open Meshtastic settings > Identity to verify the adopted id/names
 }
-static void ndbAtkCb(lv_event_t *) {  // stash as attack target -> open Attack utils
+static void ndbAtkCb(lv_event_t *) {  // stash as target -> open Attack utils
   uint32_t num = 0;
   nodeDbAtFull(s_ndbSel, &num, nullptr, 0, nullptr, 0);
   if (num) s_atkNode = num;
   modalClose();
   openAttack(nullptr);  // lands on the attack menu; pages open prefilled
+}
+static void ndbUtilCb(lv_event_t *) {  // same stash -> open Utils (DF etc. prefill from it)
+  uint32_t num = 0;
+  nodeDbAtFull(s_ndbSel, &num, nullptr, 0, nullptr, 0);
+  if (num) s_atkNode = num;
+  modalClose();
+  openUtils(nullptr);
 }
 // The row's user_data holds the node index; tapping opens the action chooser
 // (an overlay like the quick menu - the page underneath stays put).
@@ -2908,6 +2918,7 @@ static void nodeRowCb(lv_event_t *e) {
 
   s_modalGroup = lv_group_create();
   lv_obj_t *first = modalBtn(card, LV_SYMBOL_PLAY " Use for attacks", ndbAtkCb);
+  modalBtn(card, LV_SYMBOL_GPS " Use in utils (DF…)", ndbUtilCb);
   modalBtn(card, LV_SYMBOL_COPY " Clone identity", ndbCloneCb);
   modalBtn(card, LV_SYMBOL_CLOSE " Cancel", modalCancelCb);
   if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
