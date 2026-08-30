@@ -175,7 +175,11 @@ export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
     setTime: (o) => cmd(CMD.SET_TIME, build.setTime(o)),
     nodeBlast: (o) => cmd(CMD.NODEBLAST, build.nodeBlast(o)),
     traceCrash: (o) => cmd(CMD.TRACECRASH, build.traceCrash(o)),
-    tx: (payload) => cmd(CMD.TX_FRAME, build.txFrame(payload)),
+    // Raw payload, NOT Frame-wrapped: the serial command body goes straight to
+    // the CMD_TX_FRAME handler, which TXes it verbatim. (The Frame protobuf is
+    // only the HTTP /api/tx REST body — that endpoint decodes it first.) Wrapping
+    // here would TX the "08 02 1a <len>" protobuf header on-air.
+    tx: (payload) => cmd(CMD.TX_FRAME, payload),
     reboot: () => cmd(CMD.REBOOT),
     shutdown: () => cmd(CMD.SHUTDOWN),
     // GETs answered from the cached HELLO dump (no request/response on serial).
