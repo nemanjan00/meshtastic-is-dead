@@ -4439,7 +4439,7 @@ void screenService() {
     audioStop();
   }
   static uint32_t lastBeacon = 0;
-  if (s_bingoBeacon && now - lastBeacon >= 10000) {  // direct-only NodeInfo beacon
+  if (s_bingoOn && s_bingoBeacon && now - lastBeacon >= 10000) {  // direct-only NodeInfo beacon (only while BINGO is on)
     lastBeacon = now;
     hackmesh_Chat ch = hackmesh_Chat_init_zero;
     ch.action = 2;  // NODEINFO
