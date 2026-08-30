@@ -13,6 +13,15 @@ on:
 permissions:
   contents: write   # create/replace the nightly release + tag
 
+# One nightly at a time. A burst of pushes (e.g. several commits in a row) would
+# otherwise start overlapping runs that fight over the single `nightly` release/tag
+# — one run deletes it (`gh release delete --cleanup-tag`) while another is creating
+# it, and the loser fails. Cancel any in-flight run; the newest commit wins, which
+# is exactly what a rolling nightly wants.
+concurrency:
+  group: nightly-release
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
