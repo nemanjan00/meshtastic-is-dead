@@ -133,8 +133,10 @@ function serialFramer({ onEnvelope, onScreen }) {
   };
 }
 
-export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
-  const port = await navigator.serial.requestPort();
+// port: reuse an already-granted SerialPort (reconnect path — no user gesture
+// needed). Omit it for the first connect, which must be triggered by a click.
+export async function openSerial({ onEnvelope, onScreen, onClose, port } = {}) {
+  if (!port) port = await navigator.serial.requestPort();
   await port.open({ baudRate: 115200, bufferSize: 1 << 16 });
   // DTR only: HWCDC needs it asserted to emit. Do NOT touch RTS — with RTS the
   // ESP32 auto-reset line pulses and the device reboots the instant we open,
@@ -164,7 +166,15 @@ export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
     const reader = port.readable.getReader();
     let reason = null;
     try { for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) framer(value); } }
-    catch (e) { reason = e; } finally { try { reader.releaseLock(); } catch {} onClose && onClose(reason); }
+    catch (e) { reason = e; }
+    finally {
+      // Fully release the port so a reconnect can port.open() it again: drop both
+      // locks and close. (A lost device makes close() reject — ignore it.)
+      try { reader.releaseLock(); } catch {}
+      try { writer.releaseLock(); } catch {}
+      try { await port.close(); } catch {}
+      onClose && onClose(reason);
+    }
   })();
 
   const client = {
@@ -200,6 +210,7 @@ export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
     hello: () => cmd(CMD.HELLO),
     close: async () => { try { writer.releaseLock(); } catch {} try { await port.close(); } catch {} },
     isSerial: true,
+    port, // exposed so the caller can reconnect to the same device after a drop
   };
   await client.hello(); // arm the stream + pull full state
   return client;

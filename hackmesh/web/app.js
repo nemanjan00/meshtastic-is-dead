@@ -515,6 +515,48 @@ async function refreshNodeDb() { try { applyNodeDb(await api.getNodeDb()); } cat
 // USB serial: load the page from anywhere (e.g. render.com over HTTPS) and drive
 // the node over the cable — no WiFi. One-way switch for the session (reload to go
 // back to WiFi). Must be triggered by this click (Web Serial needs a gesture).
+let serialPort = null;      // the granted SerialPort — reused to reconnect after a drop
+let serialWantOpen = false; // true between connect and a deliberate disconnect
+let serialReDelay = 800;    // reconnect backoff (ms), reset on a clean open
+
+// Wire an (already-granted, open-capable) port into the app: swap the transport,
+// pull state, and arm auto-reconnect. onClose distinguishes a device drop (the
+// ESP32 re-enumerated on reboot/brownout → "device has been lost") from a
+// deliberate disconnect: only the former retries.
+async function wireSerialPort(port, first) {
+  const sc = await openSerial({
+    port,
+    onEnvelope: handleEnvelope,
+    onScreen: paintScreenFrame,
+    onClose: (reason) => {
+      conn.serial = false;
+      if (!serialWantOpen) { ui.status = "usb closed"; return; }  // user disconnected
+      ui.status = "usb dropped" + (reason && reason.message ? ": " + reason.message : "") + " — reconnecting…";
+      scheduleSerialReconnect();
+    },
+  });
+  serialPort = sc.port;
+  setActiveClient(sc);
+  conn.serial = true;
+  serialReDelay = 800;      // clean open → reset backoff
+  ui.status = "usb connected";
+  pushBrowserTime();        // seed the device clock
+  refreshNodeDb();          // getNodeDb() now reads the HELLO cache
+}
+
+function scheduleSerialReconnect() {
+  if (!serialWantOpen) return;
+  setTimeout(async () => {
+    if (!serialWantOpen || conn.serial) return;
+    try {
+      await wireSerialPort(serialPort, false);  // reuse the granted port — no gesture needed
+    } catch {
+      serialReDelay = Math.min(serialReDelay * 2, 8000);  // still gone → back off, keep trying
+      scheduleSerialReconnect();
+    }
+  }, serialReDelay);
+}
+
 async function connectSerial() {
   if (conn.serial) return;
   if (!navigator.serial) { ui.status = "no Web Serial (use Chrome/Edge/recent Firefox over HTTPS)"; return; }
@@ -522,17 +564,16 @@ async function connectSerial() {
     ui.status = "usb: opening…";
     wsStop = true;
     if (wsSock) { try { wsSock.close(); } catch {} }
-    const sc = await openSerial({
-      onEnvelope: handleEnvelope,
-      onScreen: paintScreenFrame,
-      onClose: (reason) => { conn.serial = false; ui.status = "usb closed" + (reason && reason.message ? ": " + reason.message : ""); },
+    // Request the port once (needs this click); reconnects reuse it silently.
+    const port = await navigator.serial.requestPort();
+    serialWantOpen = true;
+    await wireSerialPort(port, true);
+    // A previously-granted device that re-appears (unplug/replug) also nudges a retry.
+    navigator.serial.addEventListener("connect", (e) => {
+      if (serialWantOpen && !conn.serial && (!serialPort || e.target === serialPort)) scheduleSerialReconnect();
     });
-    setActiveClient(sc);
-    conn.serial = true;
-    ui.status = "usb connected";
-    pushBrowserTime();      // seed the device clock
-    refreshNodeDb();        // getNodeDb() now reads the HELLO cache
   } catch (e) {
+    serialWantOpen = false;
     wsStop = false;         // user cancelled / failed → let WiFi carry on
     ui.status = "usb: " + (e && e.message ? e.message : e);
   }
