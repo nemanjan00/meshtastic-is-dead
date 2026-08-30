@@ -24,7 +24,7 @@ import { hexView } from "./src/hexview.js";
 import { decrypt, encrypt, channelHash } from "./src/meshcrypto.js";
 import { decodeData, encodeData, hiddenFields, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
-import { http, api, openSerial, setActiveClient } from "./src/client.js";
+import { http, api, openSerial, setActiveClient, parseNodeId } from "./src/client.js";
 import { nodePicker as nodeCombo } from "./src/nodepicker.js";  // searchable node-db typeahead
 import nodeBlastTool from "../tools/node_blast/ui.js";
 import trkillTool from "../tools/trkill/ui.js";
@@ -1553,11 +1553,14 @@ function channelPicker(onpick) {
 // Position spoof — craft a POSITION_APP as another node (from = spoofed) and TX.
 const pos = state({ from: "", lat: "45.2500", lon: "19.8300", alt: "100", channel: "0x08", key: "AQ==", status: "" });
 async function sendPosition() {
-  const from = (parseInt(String(pos.from).replace(/^!/, ""), 16) || 0) >>> 0;  // tolerate a picked "!id"
-  if (!from) { pos.status = "need target id (hex)"; return; }
+  const from = parseNodeId(pos.from);
+  if (from == null) { pos.status = "need target id (hex)"; return; }
+  const lat = parseFloat(pos.lat), lon = parseFloat(pos.lon);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) { pos.status = "latitude must be -90..90"; return; }
+  if (!Number.isFinite(lon) || lon < -180 || lon > 180) { pos.status = "longitude must be -180..180"; return; }
   const plain = encodeData({ portnum: "POSITION_APP", payload: {
-    latitude_i: Math.round(parseFloat(pos.lat) * 1e7),
-    longitude_i: Math.round(parseFloat(pos.lon) * 1e7),
+    latitude_i: Math.round(lat * 1e7),
+    longitude_i: Math.round(lon * 1e7),
     altitude: parseInt(pos.alt, 10) || 0,
     time: Math.floor(Date.now() / 1000),
   } });
@@ -1607,10 +1610,12 @@ function positionTab() {
 // identity wipe, fw <= 2.7.4 — see docs/impersonate.md).
 const imp = state({ from: "", to: "", text: "hello mesh", channel: "0x08", key: "AQ==", wipe: false, status: "" });
 async function sendImpersonate() {
-  const from = (parseInt(String(imp.from).replace(/^!/, ""), 16) || 0) >>> 0;  // tolerate a picked "!id"
-  if (!from) { imp.status = "need spoof id (hex) — pick a node"; return; }
+  const from = parseNodeId(imp.from);
+  if (from == null) { imp.status = "need spoof id (hex) — pick a node"; return; }
   if (!imp.wipe && !imp.text) { imp.status = "empty message"; return; }
-  const to = imp.to ? (parseInt(imp.to, 16) >>> 0) : 0xffffffff;
+  // empty "to" = broadcast; a non-empty typo must not silently become a DM to id 0.
+  let to = 0xffffffff;
+  if (imp.to) { const t = parseNodeId(imp.to); if (t == null) { imp.status = "'to' is not hex (leave blank for broadcast)"; return; } to = t; }
   const plain = imp.wipe
     ? encodeData({ portnum: "NODEINFO_APP", payload: {
         id: "!" + from.toString(16).padStart(8, "0"),

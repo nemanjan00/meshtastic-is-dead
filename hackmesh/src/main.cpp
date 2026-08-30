@@ -438,6 +438,8 @@ static void drainCommands() {
   while (controlReceive(&c, 0)) {
     switch (c.type) {
       case CMD_TX_FRAME: {
+        if (!c.data || c.len == 0) { logfW("tx: empty frame ignored"); break; }  // no 0-length on-air transmit
+        if (c.len > 256) logfW("tx: frame %u B > 256, radio will truncate", (unsigned)c.len);
         Frame f;
         f.kind = Frame::RF;
         f.dir = Frame::TX;

@@ -13,7 +13,7 @@
 //    render path (nRF52/RP2040/STM32; upstream #10862, fixed only on 2.8-dev).
 
 import { state, el, when } from "@nemanjan00/qrp";
-import { api } from "../../web/src/client.js";  // shared transport (HTTP or USB serial)
+import { api, parseKeyB64, parseNodeId } from "../../web/src/client.js";  // shared transport (HTTP or USB serial) + input parsers
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
 import { pref } from "../../web/app.js";  // Simplified/Advanced mode (import cycle safe — render-time)
 
@@ -31,6 +31,7 @@ const tk = state({
   vecTelemetry: false,
   vecPool: false,
   running: false,
+  status: "",
 });
 
 // Channel/key registry for the picker — fetched from the device (same store the
@@ -50,24 +51,31 @@ function pickChannel(idx) {
 }
 
 async function start() {
-  const target = (parseInt(tk.target.replace(/^!/, ""), 16) || 0) >>> 0;
-  if (!target) return; // no victim picked
+  const target = parseNodeId(tk.target);
+  if (target == null) { tk.status = "pick a victim (target node hex)"; return; }
+  // from empty = random (intended); a non-empty typo must not silently spoof id 0.
+  const from = parseNodeId(tk.from);
+  if (tk.from && from == null) { tk.status = "from: not hex (leave blank for random)"; return; }
+  let key;
+  try { key = parseKeyB64(tk.key); } catch (e) { tk.status = e.message; return; }
   if (!window.confirm("Crash this node?\nWatchdog-reboots the target (esp. ESP32-C6) for as long as it runs. Only on a mesh you are authorized to test.")) return;
-  const key = tk.key ? Uint8Array.from(atob(tk.key), (c) => c.charCodeAt(0)) : new Uint8Array(0);
-  await api.traceCrash({
-    target,
-    from: (parseInt(String(tk.from).replace(/^!/, ""), 16) || 0) >>> 0,  // tolerate a picked "!id"
-    channel: tk.channel | 0,
-    key,
-    count: tk.count | 0,
-    interval_ms: tk.interval | 0,
-    traceroute: !!tk.vecTraceroute,
-    routing: !!tk.vecRouting,
-    union_overflow: !!tk.vecUnion,
-    telemetry_float: !!tk.vecTelemetry,
-    pool_exhaust: !!tk.vecPool,
-  });
-  tk.running = true;
+  tk.status = "";
+  try {
+    await api.traceCrash({
+      target,
+      from: from || 0,  // 0 => device picks a random unknown id
+      channel: tk.channel | 0,
+      key,
+      count: Math.max(0, tk.count | 0),
+      interval_ms: Math.max(20, tk.interval | 0),  // floor so a 0/typo can't hot-loop TX
+      traceroute: !!tk.vecTraceroute,
+      routing: !!tk.vecRouting,
+      union_overflow: !!tk.vecUnion,
+      telemetry_float: !!tk.vecTelemetry,
+      pool_exhaust: !!tk.vecPool,
+    });
+    tk.running = true;
+  } catch (e) { tk.status = "send failed: " + (e && e.message ? e.message : e); }
 }
 
 async function stop() {
@@ -133,7 +141,7 @@ function view() {
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (tk.running ? " on" : ""), onclick: start }, "start"),
       el("button", { class: "btn", onclick: stop }, "stop"),
-      el("span", { class: () => "blast-stat" + (tk.running ? " on" : "") }, () => (tk.running ? "● crashing" : "idle")),
+      el("span", { class: () => "blast-stat" + (tk.running ? " on" : "") }, () => tk.status || (tk.running ? "● crashing" : "idle")),
     ]),
   ]);
 }

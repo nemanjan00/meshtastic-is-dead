@@ -30,7 +30,12 @@ size_t meshExpandKey(const uint8_t *raw, size_t rawLen, uint8_t out[32]) {
     memcpy(out, raw, rawLen);
     return rawLen;
   }
-  return 0;
+  // Illegal length (2-15, 17-31: a truncated/corrupt key). Never return 0 — that
+  // used to reach mbedtls_aes_setkey_enc(..., 0), which fails silently and runs
+  // CTR with an uninitialized context, spraying near-plaintext on-air. Fall back
+  // to the default channel key so output is at least well-formed and decryptable.
+  memcpy(out, DEFAULT_KEY, 16);
+  return 16;
 }
 
 void meshNonce(uint8_t iv[16], uint32_t id, uint32_t from) {

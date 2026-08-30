@@ -4,7 +4,7 @@
 // serial/display).
 
 import { state, el, when } from "@nemanjan00/qrp";
-import { api } from "../../web/src/client.js";  // shared transport (HTTP or USB serial)
+import { api, parseKeyB64, parseNodeId } from "../../web/src/client.js";  // shared transport (HTTP or USB serial) + input parsers
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
 import { pref } from "../../web/app.js";  // Simplified/Advanced mode (import cycle safe — render-time)
 
@@ -20,6 +20,7 @@ const nb = state({
   key: "AQ==",
   wantResp: false,
   running: false,
+  status: "",
 });
 
 // Channel/key registry for the picker — fetched from the device (same store the
@@ -41,18 +42,27 @@ function pickChannel(idx) {
 async function start() {
   // Firmware nanopb caps names at 40 chars / 64 entries.
   const names = nb.names.split("\n").map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 64);
-  const key = nb.key ? Uint8Array.from(atob(nb.key), (c) => c.charCodeAt(0)) : new Uint8Array(0);
-  await api.nodeBlast({
-    names,
-    short_name: nb.short,
-    from: (parseInt(String(nb.from).replace(/^!/, ""), 16) || 0) >>> 0,  // tolerate a picked "!id"
-    interval_ms: nb.interval | 0,
-    count: 0,
-    channel: nb.channel | 0,
-    key,
-    want_response: nb.wantResp,
-  });
-  nb.running = true;
+  if (!names.length) { nb.status = "need at least one name"; return; }
+  let key;
+  try { key = parseKeyB64(nb.key); } catch (e) { nb.status = e.message; return; }
+  // Empty base id = random (intended); a NON-empty typo must not silently blast from 0.
+  const from = parseNodeId(nb.from);
+  if (nb.from && from == null) { nb.status = "base id: not hex (leave blank for random)"; return; }
+  const interval = Math.max(20, nb.interval | 0);  // floor so a 0/typo can't hot-loop TX
+  nb.status = "";
+  try {
+    await api.nodeBlast({
+      names,
+      short_name: nb.short,
+      from: from || 0,  // 0 => device picks a random high-bit id
+      interval_ms: interval,
+      count: 0,
+      channel: nb.channel | 0,
+      key,
+      want_response: nb.wantResp,
+    });
+    nb.running = true;
+  } catch (e) { nb.status = "send failed: " + (e && e.message ? e.message : e); }
 }
 
 async function stop() {
@@ -97,7 +107,7 @@ function view() {
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (nb.running ? " on" : ""), onclick: start }, "start"),
       el("button", { class: "btn", onclick: stop }, "stop"),
-      el("span", { class: () => "blast-stat" + (nb.running ? " on" : "") }, () => (nb.running ? "● blasting" : "idle")),
+      el("span", { class: () => "blast-stat" + (nb.running ? " on" : "") }, () => nb.status || (nb.running ? "● blasting" : "idle")),
     ]),
   ]);
 }

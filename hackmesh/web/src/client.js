@@ -19,6 +19,32 @@ export const CMD = {
   SD_CAPTURE: 26, SD_REPLAY: 27, SD_LOAD: 28,
 };
 
+// Parse a base64 channel PSK into bytes, with validation. Empty = no key (the
+// device uses the default channel key). Throws Error(msg) on bad base64 or an
+// illegal length — Meshtastic keys are 1/16/32 bytes; anything else would make
+// the device fall back to the default key (and, on older builds, spray
+// near-plaintext on-air). Callers surface .message to the user and abort.
+export function parseKeyB64(s) {
+  s = (s || "").trim();
+  if (!s) return new Uint8Array(0);
+  let bytes;
+  try { bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
+  catch { throw new Error("key: not valid base64"); }
+  const n = bytes.length;
+  if (n !== 1 && n !== 16 && n !== 32) throw new Error(`key: ${n} bytes, need 16 or 32 (e.g. AQ== or a 44-char base64)`);
+  return bytes;
+}
+
+// Parse a node id: accepts "!deadbeef" or "deadbeef" (hex). Returns a uint32, or
+// null if empty/invalid — callers decide whether null means "random"/"broadcast"
+// or is an error to report (so a typo never silently becomes id 0).
+export function parseNodeId(s) {
+  s = String(s == null ? "" : s).trim().replace(/^!/, "");
+  if (!s) return null;
+  if (!/^[0-9a-fA-F]{1,8}$/.test(s)) return null;
+  return parseInt(s, 16) >>> 0;
+}
+
 // --- protobuf command bodies -------------------------------------------------
 export const build = {
   config: (o) => Config.encode(Config.create(o)).finish(),
