@@ -124,7 +124,7 @@ function serialFramer({ onEnvelope, onScreen }) {
         if (got >= len) {
           if (dir === 4) { try { onEnvelope(Envelope.decode(buf)); } catch { /* resync */ } }
           else if (dir === 5 && buf.length >= 4 && onScreen) {
-            onScreen(buf[0] | (buf[1] << 8), buf[2] | (buf[3] << 8), buf.subarray(4));
+            try { onScreen(buf[0] | (buf[1] << 8), buf[2] | (buf[3] << 8), buf.subarray(4)); } catch { /* paint error: keep the pump alive */ }
           }
           st = 0;
         }
@@ -136,7 +136,10 @@ function serialFramer({ onEnvelope, onScreen }) {
 export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
   const port = await navigator.serial.requestPort();
   await port.open({ baudRate: 115200, bufferSize: 1 << 16 });
-  try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch { /* HWCDC wants DTR to emit */ }
+  // DTR only: HWCDC needs it asserted to emit. Do NOT touch RTS — with RTS the
+  // ESP32 auto-reset line pulses and the device reboots the instant we open,
+  // dropping the CDC (looked like "usb closed").
+  try { await port.setSignals({ dataTerminalReady: true }); } catch { /* not supported */ }
 
   const writer = port.writable.getWriter();
   const send = (u8) => writer.write(u8);
@@ -159,8 +162,9 @@ export async function openSerial({ onEnvelope, onScreen, onClose } = {}) {
 
   (async () => { // reader pump
     const reader = port.readable.getReader();
+    let reason = null;
     try { for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) framer(value); } }
-    catch { /* unplugged */ } finally { try { reader.releaseLock(); } catch {} onClose && onClose(); }
+    catch (e) { reason = e; } finally { try { reader.releaseLock(); } catch {} onClose && onClose(reason); }
   })();
 
   const client = {

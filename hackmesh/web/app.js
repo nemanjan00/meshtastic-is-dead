@@ -82,6 +82,7 @@ const timeform = state({ dt: "", tz: -new Date().getTimezoneOffset() });
 // in the WS stream), polled from /api/status. Flat scalars so reads are reactive.
 const sys = state({ battPresent: false, soc: 0, charging: false, txAgo: -1, rxAgo: -1, gEnabled: false, gfix: false, gsats: 0, gLink: -1 });
 function pollStatus() {
+  if (conn.serial) return;  // USB mode: no HTTP endpoint (hosted page 404s); status rides the Envelope stream
   fetch("/api/status").then((r) => r.json()).then((s) => {
     sys.battPresent = !!(s.batt && s.batt.present);
     sys.soc = s.batt ? s.batt.soc : 0;
@@ -524,7 +525,7 @@ async function connectSerial() {
     const sc = await openSerial({
       onEnvelope: handleEnvelope,
       onScreen: paintScreenFrame,
-      onClose: () => { conn.serial = false; ui.status = "usb closed"; },
+      onClose: (reason) => { conn.serial = false; ui.status = "usb closed" + (reason && reason.message ? ": " + reason.message : ""); },
     });
     setActiveClient(sc);
     conn.serial = true;
