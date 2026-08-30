@@ -1,2 +1,7 @@
 pres.pdf
 .image.stamp
+
+# poster build outputs
+poster/poster.pdf
+poster/poster-preview.png
+poster/poster-outlined.svg

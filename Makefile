@@ -1,5 +1,7 @@
 all: pres.pdf
 
+poster: poster/poster.pdf
+
 pres.pdf: README.md header.tex $(wildcard figures/*.tex)
 	pandoc \
 		-t beamer \
@@ -9,7 +11,16 @@ pres.pdf: README.md header.tex $(wildcard figures/*.tex)
 		--highlight-style=breezedark \
 		README.md -o pres.pdf
 
-clean:
-	rm -f pres.pdf
+poster/poster.svg: poster/gen_poster.py
+	python3 poster/gen_poster.py $@
 
-.PHONY: all clean
+poster/poster.pdf: poster/poster.svg poster/render.sh
+	./poster/render.sh
+
+poster-fonts:
+	./poster/fonts.sh
+
+clean:
+	rm -f pres.pdf poster/poster.pdf poster/poster-preview.png poster/poster-outlined.svg
+
+.PHONY: all clean poster poster-fonts

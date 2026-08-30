@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2480" height="3508" viewBox="0 0 2480 3508" font-family="'Hack','JetBrains Mono','Fira Code','DejaVu Sans Mono',ui-monospace,monospace">
+  <title>MESHTASTIC IS DEAD / long live meshtastic - BalCCon 2026</title>
+  <rect x="0" y="0" width="2480" height="3508" fill="#282a36"/>
+  <rect x="120" y="120" width="2240" height="3268" fill="none" stroke="#6272a4" stroke-width="2" opacity="0.35"/>
+  <text x="200" y="300" font-size="42" fill="#6272a4" letter-spacing="4"><tspan fill="#50fa7b">$</tspan> ./hackmesh --break-all --observe</text>
+  <!-- QR: placeholder only - drop a real generated QR here before printing -->
+  <text x="200" y="700" font-size="180" font-weight="bold" fill="#ff5555" letter-spacing="8">MESHTASTIC IS DEAD</text>
+  <line x1="200" y1="762" x2="2280" y2="762" stroke="#6272a4" stroke-width="3" opacity="0.5"/>
+  <text x="2280" y="900" text-anchor="end" font-size="112" fill="#50fa7b" letter-spacing="4">long live meshtastic</text>
+  <text x="200" y="1044" font-size="46" fill="#f8f8f2" letter-spacing="2">Breaking a mesh network layer by layer</text>
+  <text x="200" y="1112" font-size="46" fill="#f8f8f2" letter-spacing="2" xml:space="preserve"><tspan fill="#6272a4">// </tspan>and why it survives anyway</text>
+  <text x="200" y="1300" font-size="34" fill="#6272a4" letter-spacing="6">LAYERS</text>
+  <rect x="200" y="1360" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
+  <text x="228" y="1414" font-size="38" fill="#8be9fd" letter-spacing="3">PAYLOAD</text>
+  <text x="228" y="1462" font-size="30" fill="#ff5555" letter-spacing="2">✗ broken</text>
+  <line x1="208" y1="1478" x2="662" y2="1376" stroke="#ff5555" stroke-width="2" opacity="0.55"/>
+  <rect x="200" y="1560" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
+  <text x="228" y="1614" font-size="38" fill="#8be9fd" letter-spacing="3">PORTNUM</text>
+  <text x="228" y="1662" font-size="30" fill="#ff5555" letter-spacing="2">✗ broken</text>
+  <line x1="208" y1="1678" x2="662" y2="1576" stroke="#ff5555" stroke-width="2" opacity="0.55"/>
+  <rect x="200" y="1760" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
+  <text x="228" y="1814" font-size="38" fill="#8be9fd" letter-spacing="3">ENCRYPTION</text>
+  <text x="228" y="1862" font-size="30" fill="#ff5555" letter-spacing="2">✗ broken</text>
+  <line x1="208" y1="1878" x2="662" y2="1776" stroke="#ff5555" stroke-width="2" opacity="0.55"/>
+  <rect x="200" y="1960" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
+  <text x="228" y="2014" font-size="38" fill="#8be9fd" letter-spacing="3">ROUTING</text>
+  <text x="228" y="2062" font-size="30" fill="#ff5555" letter-spacing="2">✗ broken</text>
+  <line x1="208" y1="2078" x2="662" y2="1976" stroke="#ff5555" stroke-width="2" opacity="0.55"/>
+  <rect x="200" y="2160" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
+  <text x="228" y="2214" font-size="38" fill="#8be9fd" letter-spacing="3">PHYSICAL</text>
+  <text x="228" y="2262" font-size="30" fill="#bd93f9" letter-spacing="2">? let the room decide</text>
+  <text x="820" y="1300" font-size="34" fill="#6272a4" letter-spacing="6">MESH</text>
+  <g stroke-linecap="round">
+    <line x1="900" y1="1480" x2="1180" y2="1372" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1180" y1="1372" x2="1500" y2="1520" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1500" y1="1520" x2="1852" y2="1398" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1852" y1="1398" x2="2186" y2="1548" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="900" y1="1480" x2="1020" y2="1782" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1180" y1="1372" x2="1020" y2="1782" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1500" y1="1520" x2="1360" y2="1884" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1852" y1="1398" x2="1700" y2="1760" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="2186" y1="1548" x2="2050" y2="1902" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1020" y1="1782" x2="1360" y2="1884" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1360" y1="1884" x2="1700" y2="1760" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1700" y1="1760" x2="2050" y2="1902" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="2050" y1="1902" x2="2252" y2="1770" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="2186" y1="1548" x2="2252" y2="1770" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1020" y1="1782" x2="1150" y2="2178" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1360" y1="1884" x2="1150" y2="2178" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1360" y1="1884" x2="1520" y2="2286" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1700" y1="1760" x2="1880" y2="2158" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="2050" y1="1902" x2="1880" y2="2158" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1150" y1="2178" x2="1520" y2="2286" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1520" y1="2286" x2="1880" y2="2158" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1880" y1="2158" x2="2178" y2="2318" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="2050" y1="1902" x2="2178" y2="2318" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="1500" y1="1520" x2="1700" y2="1760" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="14 18" opacity="0.85"/>
+    <line x1="1180" y1="1372" x2="1360" y2="1884" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+    <line x1="2252" y1="1770" x2="2178" y2="2318" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
+  </g>
+  <circle cx="900" cy="1480" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="900" cy="1480" r="5" fill="#6272a4"/>
+  <circle cx="1180" cy="1372" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1180" cy="1372" r="5" fill="#6272a4"/>
+  <circle cx="1500" cy="1520" r="46" fill="#ff5555" opacity="0.10"/>
+  <circle cx="1500" cy="1520" r="32" fill="none" stroke="#ff5555" stroke-width="2" opacity="0.45"/>
+  <circle cx="1500" cy="1520" r="19" fill="#282a36" stroke="#ff5555" stroke-width="5"/>
+  <circle cx="1500" cy="1520" r="7" fill="#ff5555"/>
+  <circle cx="1852" cy="1398" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1852" cy="1398" r="5" fill="#6272a4"/>
+  <circle cx="2186" cy="1548" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="2186" cy="1548" r="5" fill="#6272a4"/>
+  <circle cx="1020" cy="1782" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1020" cy="1782" r="5" fill="#6272a4"/>
+  <circle cx="1360" cy="1884" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1360" cy="1884" r="5" fill="#6272a4"/>
+  <circle cx="1700" cy="1760" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1700" cy="1760" r="5" fill="#6272a4"/>
+  <circle cx="2050" cy="1902" r="46" fill="#ff5555" opacity="0.10"/>
+  <circle cx="2050" cy="1902" r="32" fill="none" stroke="#ff5555" stroke-width="2" opacity="0.45"/>
+  <circle cx="2050" cy="1902" r="19" fill="#282a36" stroke="#ff5555" stroke-width="5"/>
+  <circle cx="2050" cy="1902" r="7" fill="#ff5555"/>
+  <circle cx="2252" cy="1770" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="2252" cy="1770" r="5" fill="#6272a4"/>
+  <circle cx="1150" cy="2178" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1150" cy="2178" r="5" fill="#6272a4"/>
+  <circle cx="1520" cy="2286" r="46" fill="#ff79c6" opacity="0.10"/>
+  <circle cx="1520" cy="2286" r="21" fill="#282a36" stroke="#ff79c6" stroke-width="5"/>
+  <text x="1520" y="2386" font-size="64" fill="#ff79c6" text-anchor="middle">☠</text>
+  <circle cx="1880" cy="2158" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="1880" cy="2158" r="5" fill="#6272a4"/>
+  <circle cx="2178" cy="2318" r="15" fill="#282a36" stroke="#6272a4" stroke-width="3"/>
+  <circle cx="2178" cy="2318" r="5" fill="#6272a4"/>
+  <text x="1500" y="1448" font-size="26" fill="#ff5555" text-anchor="middle" letter-spacing="2">compromised</text>
+  <text x="2050" y="1830" font-size="26" fill="#ff5555" text-anchor="middle" letter-spacing="2">compromised</text>
+  <g font-size="28" letter-spacing="2">
+    <circle cx="838" cy="2511" r="10" fill="#6272a4"/>
+    <text x="874" y="2520" fill="#6272a4">node</text>
+    <circle cx="1108" cy="2511" r="10" fill="#ff5555"/>
+    <text x="1144" y="2520" fill="#ff5555">owned</text>
+    <line x1="1400" y1="2511" x2="1490" y2="2511" stroke="#ff5555" stroke-width="2.5" stroke-dasharray="12 14"/>
+    <text x="1512" y="2520" fill="#6272a4">intercepted link</text>
+  </g>
+  <line x1="200" y1="2760" x2="2280" y2="2760" stroke="#6272a4" stroke-width="3" opacity="0.5"/>
+  <text x="200" y="2880" font-size="52" fill="#8be9fd" letter-spacing="4">BalCCon 2026 <tspan fill="#6272a4">&#183;</tspan> Tesla <tspan fill="#6272a4">&#183;</tspan> Sep 20, 12:00</text>
+  <text x="200" y="2996" font-size="76" fill="#f8f8f2" letter-spacing="2">nemanjan00 <tspan fill="#ff79c6">&#8212;</tspan> Nemanja Nedeljković</text>
+  <text x="200" y="3070" font-size="42" fill="#6272a4" letter-spacing="3">@nemanjan00</text>
+  <text x="200" y="3210" font-size="34" fill="#6272a4" letter-spacing="3"><tspan fill="#50fa7b">$</tspan> git clone hackmesh</text>
+  <rect x="1960" y="2830" width="320" height="320" fill="none" stroke="#6272a4" stroke-width="3"/>
+  <rect x="1984" y="2854" width="72" height="72" fill="none" stroke="#6272a4" stroke-width="8"/>
+  <rect x="2008" y="2878" width="24" height="24" fill="#6272a4"/>
+  <rect x="2184" y="2854" width="72" height="72" fill="none" stroke="#6272a4" stroke-width="8"/>
+  <rect x="2208" y="2878" width="24" height="24" fill="#6272a4"/>
+  <rect x="1984" y="3054" width="72" height="72" fill="none" stroke="#6272a4" stroke-width="8"/>
+  <rect x="2008" y="3078" width="24" height="24" fill="#6272a4"/>
+  <text x="2120" y="3012" font-size="30" fill="#6272a4" text-anchor="middle" letter-spacing="4">QR</text>
+  <text x="2120" y="3206" font-size="34" fill="#8be9fd" text-anchor="middle" letter-spacing="4">hackmesh</text>
+</svg>
