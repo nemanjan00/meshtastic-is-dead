@@ -1651,11 +1651,13 @@ function microsdTab() {
       el("button", { class: "btn del", onclick: sdDoFormat }, "format"),
     ]),
     el("div", { class: "section-title" }, "CAPTURES"),
-    () => el("div", {}, sd.captures.length
-      ? sd.captures.map((n) => el("div", { class: "keyrow" }, [
+    // reactive child must be a direct arg of an el(), not an array element (qrp
+    // stringifies a bare function found inside a children array).
+    el("div", {}, () => sd.captures.length
+      ? el("div", {}, sd.captures.map((n) => el("div", { class: "keyrow" }, [
           el("span", { class: "keylbl", style: "min-width:12rem" }, n),
           el("button", { class: "btn xs", onclick: () => sdDoReplay(n) }, "replay"),
-        ]))
+        ])))
       : el("p", { class: "dim" }, "no captures")),
   ]);
 }
