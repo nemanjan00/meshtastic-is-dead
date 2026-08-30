@@ -76,7 +76,7 @@ a('  <text x="%d" y="%d" font-size="24" fill="%s" xml:space="preserve">'
 
 # --- layer stack (left) ---
 layers = [("PAYLOAD","broken",RD),("PORTNUM","broken",RD),("ENCRYPTION","broken",RD),
-          ("ROUTING","broken",RD),("PHYSICAL","let the room decide",PU)]
+          ("ROUTING","broken",RD),("PHYSICAL","unbroken",GR)]
 bx, bw, bh, gap = 200, 470, 132, 68
 y0 = 1360
 a('  <text x="200" y="1300" font-size="34" fill="%s" letter-spacing="6">LAYERS</text>' % CM)
@@ -85,7 +85,7 @@ for i,(name,tag,col) in enumerate(layers):
     a('  <rect x="%d" y="%d" width="%d" height="%d" fill="none" stroke="%s" stroke-width="2.5" opacity="0.9"/>'
       % (bx, y, bw, bh, CY))
     a('  <text x="%d" y="%d" font-size="38" fill="%s" letter-spacing="3">%s</text>' % (bx+28, y+54, CY, name))
-    mark = "✗" if col == RD else "?"
+    mark = "✗" if col == RD else "✓"
     a('  <text x="%d" y="%d" font-size="30" fill="%s" letter-spacing="2">%s %s</text>'
       % (bx+28, y+102, col, mark, tag))
     if col == RD:

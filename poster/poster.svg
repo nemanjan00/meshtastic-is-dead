@@ -43,7 +43,7 @@
   <line x1="208" y1="2078" x2="662" y2="1976" stroke="#ff5555" stroke-width="2" opacity="0.55"/>
   <rect x="200" y="2160" width="470" height="132" fill="none" stroke="#8be9fd" stroke-width="2.5" opacity="0.9"/>
   <text x="228" y="2214" font-size="38" fill="#8be9fd" letter-spacing="3">PHYSICAL</text>
-  <text x="228" y="2262" font-size="30" fill="#bd93f9" letter-spacing="2">? let the room decide</text>
+  <text x="228" y="2262" font-size="30" fill="#50fa7b" letter-spacing="2">✓ unbroken</text>
   <text x="820" y="1300" font-size="34" fill="#6272a4" letter-spacing="6">MESH</text>
   <g stroke-linecap="round">
     <line x1="900" y1="1480" x2="1180" y2="1372" stroke="#6272a4" stroke-width="2" opacity="0.75"/>
