@@ -586,8 +586,11 @@ void setup() {
   gpsBegin();        // GPS for wardriving geotags
   logf("hackmesh booting - meshtastic multitool");
 
-  if (wifiWanted()) wifiApply();  // AP / STA / AP+STA from the stored (NVS) WiFi config
-  else { WiFi.mode(WIFI_OFF); logf("wifi: off (persisted)"); }
+  wifiApply();  // AP / STA / AP+STA from the stored (NVS) WiFi config. ALWAYS bring
+                // the stack up so AsyncTCP/server.begin() have a netif — going
+                // straight to WIFI_OFF here crashed boot (no lwIP interface). If
+                // WiFi is persisted-off we turn it off AFTER setup (queued below),
+                // which is the same path the runtime toggle uses safely.
 
   // WS leg first, so early logs reach any client that connects.
   ws.onEvent(onWsEvent);
@@ -848,6 +851,11 @@ void setup() {
   tools.add(&traceCrash);
   tools.beginAll(bus, api);
   logf("%u tool(s) registered", (unsigned)tools.all().size());
+
+  // WiFi persisted-off: turn it off now that the stack + server are fully up,
+  // via the same command the runtime toggle uses (queued -> loop task). Doing
+  // this at boot before server.begin() crashed (no netif); here it's safe.
+  if (!wifiWanted()) { uint8_t off = 0; controlPostBody(CMD_WIFI_ENABLE, &off, 1); }
 
   logf("hackmesh ready");
 }
