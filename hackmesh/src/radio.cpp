@@ -152,6 +152,23 @@ static void   rSetCodingRate(uint8_t c)   { radio.setCodingRate(c); }
 static void   rSetPreambleLength(size_t p){ radio.setPreambleLength(p); }
 #endif
 
+#if defined(HACKMESH_RADIO_SX1262)
+// (Re-)apply the SX1262 TX-critical config and LOG the result codes. The antenna
+// TX/RX switch is the chip's DIO2; if setDio2AsRfSwitch doesn't take, the antenna
+// never routes to the PA on transmit -> RX works but TX radiates nothing. This was
+// seen to fail intermittently at boot (TX worked on some boots, dead on others).
+// Apply error-checked with one retry, both here AND on every radioApplyConfig, so
+// a preset change re-arms TX without needing a lucky reboot. A non-zero code in
+// the log pinpoints which call failed on a bad boot.
+static void applySxTxConfig() {
+  int e1 = radio.setDio2AsRfSwitch(true);
+  if (e1 != RADIOLIB_ERR_NONE) { radio.standby(); e1 = radio.setDio2AsRfSwitch(true); }
+  int e2 = radio.setCurrentLimit(SX126X_OCP_MA);  // PA OCP: default ~60mA strangles 17dBm TX
+  int e3 = radio.setOutputPower(LORA_TX_POWER);    // explicit, like Meshtastic (not just begin's arg)
+  logf("radio: SX1262 tx-cfg dio2rf=%d ocp=%d pwr=%d", e1, e2, e3);
+}
+#endif
+
 // begin() the SELECTED radio + its per-chip RF-switch/TCXO setup. Returns the
 // RadioLib status. The built-in branch is byte-for-byte the original init.
 static int beginSelected(float freq, const Modem &m) {
@@ -171,7 +188,7 @@ static int beginSelected(float freq, const Modem &m) {
   return st;
 #elif defined(HACKMESH_RADIO_SX1262)
   int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, LORA_TCXO_V);
-  if (st == RADIOLIB_ERR_NONE) { radio.setDio2AsRfSwitch(true); radio.setCurrentLimit(SX126X_OCP_MA); }
+  if (st == RADIOLIB_ERR_NONE) applySxTxConfig();
   return st;
 #else
   return radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
@@ -224,6 +241,9 @@ void radioApplyConfig() {
   rSetBandwidth(m.bwKHz);
   rSetSpreadingFactor(m.sf);
   rSetCodingRate(m.cr);
+#if defined(HACKMESH_RADIO_SX1262)
+  applySxTxConfig();  // re-arm the DIO2 RF switch + PA on a preset change (recovers a bad boot)
+#endif
   rStartReceive();
   xSemaphoreGive(spiLock());
   logf("radio: %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
