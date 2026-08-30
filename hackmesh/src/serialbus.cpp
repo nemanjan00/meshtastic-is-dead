@@ -46,7 +46,10 @@ static void writeChunked(const uint8_t *p, size_t n) {
 
 void SerialBus::begin(PacketBus &bus) {
   if (!s_txMux) s_txMux = xSemaphoreCreateMutex();
-  Serial.setTxTimeoutMs(20);  // never let a single HWCDC write block the loop task for long
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+  Serial.setTxTimeoutMs(20);  // HWCDC only (native USB): don't let a write block the loop task.
+                              // On UART-Serial boards (heltec-paper, CDC_ON_BOOT=0) this doesn't exist.
+#endif
   bus_ = &bus;
   bus.subscribe([this](const Frame &f) { onFrame(f); });
 }

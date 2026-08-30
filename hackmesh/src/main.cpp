@@ -627,7 +627,7 @@ static void handleRoot(AsyncWebServerRequest *req) {
 // you can attach `cat /dev/ttyACM0`. Hold here, printing a countdown, so you have
 // time to connect. Set to 0 (or -D HACKMESH_BOOT_DELAY_MS=0) once done debugging.
 #ifndef HACKMESH_BOOT_DELAY_MS
-#define HACKMESH_BOOT_DELAY_MS 6000
+#define HACKMESH_BOOT_DELAY_MS 0  // set >0 (ms) to hold a countdown at boot for post-flash log capture
 #endif
 
 void setup() {
