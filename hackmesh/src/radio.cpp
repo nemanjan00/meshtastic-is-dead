@@ -349,6 +349,17 @@ void radioBegin() {
   // begin() runs before the UI/display task is spawned, but take the lock anyway
   // so the contract "all radio SPI is under spiLock" holds uniformly.
   xSemaphoreTake(spiLock(), portMAX_DELAY);
+#if defined(HACKMESH_RADIO_SX1262) && defined(LORA_RST)
+  // Explicit hardware reset before init. A USB/flash-triggered ESP reset does NOT
+  // power-cycle the SX1262, so the first boot after a flash can inherit a stale
+  // chip state (begin ok but TX dead, or "NO RADIO") that only a reboot clears.
+  // A clean RST pulse + settle guarantees a fresh chip on every boot, first included.
+  pinMode(LORA_RST, OUTPUT);
+  digitalWrite(LORA_RST, LOW);
+  delay(2);                 // >100us low per datasheet; 2ms is ample
+  digitalWrite(LORA_RST, HIGH);
+  delay(10);                // POR + BUSY settle before any SPI command
+#endif
   // The SX1262 is flaky right after power-up: begin() intermittently fails
   // outright ("NO RADIO") or half-initializes (RX works, TX dead). Give the chip
   // a moment to settle, then retry begin() a few times — a clean init on a warmer
