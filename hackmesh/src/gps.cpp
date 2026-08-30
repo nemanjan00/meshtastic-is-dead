@@ -1,5 +1,6 @@
 #include "gps.h"
 #include "power.h"  // outside namespace hm — power.h already declares namespace hm
+#include <Preferences.h>  // MUST be at file scope: inside namespace hm it'd become hm::Preferences
 
 namespace hm {
 
@@ -16,7 +17,6 @@ bool gpsEnabled() { return false; }
 #else
 
 #include <Arduino.h>
-#include <Preferences.h>
 #include <string.h>
 #include <time.h>
 
