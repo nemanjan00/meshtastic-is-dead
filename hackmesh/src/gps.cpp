@@ -29,6 +29,18 @@ static GpsFix fix;
 static bool s_gpsOn = true;
 bool gpsEnabled() { return s_gpsOn; }
 
+// Auto-baud: the T-Deck Plus ships with EITHER a u-blox or an L76K GPS (buyer's
+// choice), and the T-Pager's u-blox is pre-set to 38400 — so no single baud is
+// right for every board/unit. Start at the board default, and if we haven't
+// recognized an NMEA sentence within a few seconds, rotate through the candidates
+// until one locks. Once locked we never switch again. (Declared before the
+// on/off + wake helpers below, which reference these.)
+static const uint32_t GPS_BAUDS[] = {GPS_BAUDRATE, 9600, 38400, 115200};
+static const int GPS_BAUD_N = sizeof(GPS_BAUDS) / sizeof(GPS_BAUDS[0]);
+static int s_baudIdx = 0;
+static uint32_t s_baudSince = 0;
+static bool s_nmeaLocked = false;
+
 // The T-Deck can't cut GPS power (shared BOARD_POWERON rail), so to actually save
 // the receiver's ~20-30mA we tell the MODULE to sleep. We don't know which variant
 // is fitted (u-blox or L76K), so send both commands — each ignores the other's.
@@ -60,17 +72,6 @@ void gpsSetEnabled(bool on) {
 static char line[100];
 static uint8_t pos = 0;
 static uint32_t s_lastRx = 0;  // millis of the last byte off the UART (link liveness)
-
-// Auto-baud: the T-Deck Plus ships with EITHER a u-blox or an L76K GPS (buyer's
-// choice), and the T-Pager's u-blox is pre-set to 38400 — so no single baud is
-// right for every board/unit. Start at the board default, and if we haven't
-// recognized an NMEA sentence within a few seconds, rotate through the candidates
-// until one locks. Once locked we never switch again.
-static const uint32_t GPS_BAUDS[] = {GPS_BAUDRATE, 9600, 38400, 115200};
-static const int GPS_BAUD_N = sizeof(GPS_BAUDS) / sizeof(GPS_BAUDS[0]);
-static int s_baudIdx = 0;
-static uint32_t s_baudSince = 0;
-static bool s_nmeaLocked = false;
 
 // NMEA ddmm.mmmm + hemisphere -> decimal degrees.
 static float nmeaCoord(const char *v, const char *hemi) {
