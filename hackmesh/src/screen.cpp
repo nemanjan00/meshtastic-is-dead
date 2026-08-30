@@ -456,6 +456,7 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (webKeyService(data)) return;  // web-injected key takes idle cycles
   Wire.requestFrom((int)TDECK_KB_ADDR, 1);
   unsigned char c = Wire.available() ? Wire.read() : 0;
+  if (c) logf("kb: 0x%02x '%c'", c, (c >= 32 && c < 127) ? c : '.');  // TEMP: identify Alt+q byte
   if (c && screenWake()) { kbKey = 0; kbPressed = false; data->key = 0; data->state = LV_INDEV_STATE_RELEASED; return; }  // asleep: key only wakes
   if (c) {
     if (bingoOverlay) {  // any key dismisses the BINGO overlay
