@@ -342,7 +342,8 @@ static bool s_advanced = false;
 // Auto screen-sleep: backlight off after s_sleepMs of no input (0 = never). Any
 // input — encoder/keys/touch/USR button — or a notification wakes it, on the
 // lock screen too. The waking input is swallowed. Persisted.
-static uint32_t s_sleepMs = 30000;
+static bool s_sleepOn = true;            // auto-sleep enabled (separate from the duration)
+static uint32_t s_sleepMs = 30000;       // idle timeout when enabled
 static uint32_t s_lastInputMs = 0;
 static bool s_asleep = false;
 static volatile bool s_wakeReq = false;  // notification wake (may come from another task)
@@ -356,7 +357,8 @@ static void brightnessLoad() {
     s_bingoBeacon = p.getBool("bingoB", false);
     s_bingoAny = p.getBool("bingoA", false);
     s_advanced = p.getBool("adv", false);
-    s_sleepMs = p.getUInt("sleep", 30000);  // screen auto-off timeout (ms), 0 = never
+    s_sleepOn = p.getBool("sleepon", true);  // auto-sleep enabled
+    s_sleepMs = p.getUInt("sleep", 30000);   // idle timeout (ms) when enabled
     bool rel = p.getBool("relay", false);  // relay is a persisted background toggle
     p.end();
     relaySetActive(rel);  // apply after end() - relay.cpp owns the state
@@ -368,7 +370,7 @@ static void advancedSave() {
 }
 static void sleepMsSave() {
   Preferences p;
-  if (p.begin("hm-scr", false)) { p.putUInt("sleep", s_sleepMs); p.end(); }
+  if (p.begin("hm-scr", false)) { p.putBool("sleepon", s_sleepOn); p.putUInt("sleep", s_sleepMs); p.end(); }
 }
 // Wake the panel (UI task only — touches the display bus via the backlight).
 // Returns true if it was actually asleep, so the caller can swallow the input
@@ -3169,19 +3171,24 @@ static void openDisplay(lv_event_t *) {
   lv_obj_set_width(bri, LV_PCT(100));  // slider: full width but NOT the card row style
   lv_obj_add_event_cb(bri, brightSliderCb, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(bri);
-  // Screen timeout: auto-off after idle. Any input (or a notification) wakes it.
-  fieldLabel(page, "Screen timeout");
+  // Auto screen-sleep: an on/off toggle plus the idle duration. Any input (or a
+  // notification) wakes it.
+  switchRow(page, "Auto screen sleep", s_sleepOn, [](lv_event_t *e) {
+    s_sleepOn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    sleepMsSave();
+  });
+  fieldLabel(page, "Sleep after");
   lv_obj_t *dd = lv_dropdown_create(page);
-  lv_dropdown_set_options(dd, "15 s\n30 s\n1 min\n2 min\n5 min\nNever");
-  { static const uint32_t o[] = {15000, 30000, 60000, 120000, 300000, 0};
+  lv_dropdown_set_options(dd, "15 s\n30 s\n1 min\n2 min\n5 min");
+  { static const uint32_t o[] = {15000, 30000, 60000, 120000, 300000};
     uint8_t sel = 1;
-    for (uint8_t i = 0; i < 6; i++) if (o[i] == s_sleepMs) sel = i;
+    for (uint8_t i = 0; i < 5; i++) if (o[i] == s_sleepMs) sel = i;
     lv_dropdown_set_selected(dd, sel); }
   fullWidth(dd);
   lv_obj_add_event_cb(dd, [](lv_event_t *e) {
-    static const uint32_t o[] = {15000, 30000, 60000, 120000, 300000, 0};
+    static const uint32_t o[] = {15000, 30000, 60000, 120000, 300000};
     uint8_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i < 6) { s_sleepMs = o[i]; sleepMsSave(); }
+    if (i < 5) { s_sleepMs = o[i]; sleepMsSave(); }
   }, LV_EVENT_VALUE_CHANGED, NULL);
   focusable(dd);
 #if defined(KB_BL_PIN)
@@ -4201,7 +4208,7 @@ void screenService() {
   // s_lastInputMs a few ms AFTER `now` was captured — an unsigned subtract would
   // underflow to a huge value and sleep instantly on every input. int32 handles
   // the "just-updated, slightly ahead" case and normal wraparound.
-  if (!s_asleep && s_sleepMs && (int32_t)(now - s_lastInputMs) >= (int32_t)s_sleepMs) {
+  if (!s_asleep && s_sleepOn && s_sleepMs && (int32_t)(now - s_lastInputMs) >= (int32_t)s_sleepMs) {
     s_asleep = true;
     gfx.setBrightness(0);  // backlight off; LVGL keeps running underneath
   }
