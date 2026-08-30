@@ -137,7 +137,10 @@ function serialFramer({ onEnvelope, onScreen }) {
 // needed). Omit it for the first connect, which must be triggered by a click.
 export async function openSerial({ onEnvelope, onScreen, onClose, port } = {}) {
   if (!port) port = await navigator.serial.requestPort();
-  await port.open({ baudRate: 115200, bufferSize: 1 << 16 });
+  // 1 MB read buffer: the device dumps full state (NodeDb envelope can be tens
+  // of KB) in a burst right after HELLO. A small buffer overruns before the JS
+  // reader drains it, which Chrome surfaces as "device has been lost".
+  await port.open({ baudRate: 115200, bufferSize: 1 << 20 });
   // DTR only: HWCDC needs it asserted to emit. Do NOT touch RTS — with RTS the
   // ESP32 auto-reset line pulses and the device reboots the instant we open,
   // dropping the CDC (looked like "usb closed").

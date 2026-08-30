@@ -22,8 +22,31 @@ struct TxLock {
   ~TxLock() { if (held) xSemaphoreGive(s_txMux); }
 };
 
+// Write a (possibly large) buffer to the USB-CDC in host-digestible chunks.
+// A single 80 KB Serial.write (the NodeDb dump on HELLO) blasts the CDC bulk-IN
+// faster than the host drains -> overruns the browser's serial read buffer /
+// babbles the endpoint, which Web Serial reports as "device has been lost" even
+// though the ESP never leaves the bus (nothing in dmesg). Pace it to the FS bulk
+// max-packet (64 B): only wait when the TX ring is actually full, and bail after
+// a deadline so a stalled host drops bytes instead of wedging the loop task
+// (a partial frame just makes the host framer resync on the next 0xCECA magic).
+static void writeChunked(const uint8_t *p, size_t n) {
+  const size_t CHUNK = 64;
+  const uint32_t deadline = millis() + 1000;
+  for (size_t off = 0; off < n;) {
+    size_t want = n - off < CHUNK ? n - off : CHUNK;
+    while (Serial.availableForWrite() < (int)want) {
+      if ((int32_t)(millis() - deadline) >= 0) return;  // host stalled: drop the rest
+      delay(1);                                          // yield: let the USB task flush the ring
+    }
+    Serial.write(p + off, want);
+    off += want;
+  }
+}
+
 void SerialBus::begin(PacketBus &bus) {
   if (!s_txMux) s_txMux = xSemaphoreCreateMutex();
+  Serial.setTxTimeoutMs(20);  // never let a single HWCDC write block the loop task for long
   bus_ = &bus;
   bus.subscribe([this](const Frame &f) { onFrame(f); });
 }
@@ -35,7 +58,7 @@ void SerialBus::sendEnvelope(const uint8_t *buf, uint16_t len) {
   uint8_t hdr[5] = {MAGIC0, MAGIC1, 4, (uint8_t)(len & 0xff), (uint8_t)((len >> 8) & 0xff)};
   TxLock lk;
   Serial.write(hdr, sizeof(hdr));
-  if (len) Serial.write(buf, len);
+  if (len) writeChunked(buf, len);  // envelopes (esp. NodeDb) can be tens of KB — pace it
 }
 
 void SerialBus::sendScreen(uint16_t w, uint16_t h, const uint8_t *rle, uint16_t len) {
@@ -45,7 +68,7 @@ void SerialBus::sendScreen(uint16_t w, uint16_t h, const uint8_t *rle, uint16_t 
   TxLock lk;
   Serial.write(hdr, sizeof(hdr));
   Serial.write(dims, sizeof(dims));
-  if (len) Serial.write(rle, len);
+  if (len) writeChunked(rle, len);  // RLE screen frames are large — pace them too
 }
 
 void SerialBus::onFrame(const Frame &f) {
