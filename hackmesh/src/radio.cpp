@@ -168,12 +168,19 @@ static void applySxTxConfig() {
   logf("radio: SX1262 tx-cfg dio2rf=%d pwr=%d ocp=%d", e1, e3, e2);
 }
 // Silent version, re-run right before each transmit. Boot-time config writes are
-// flaky (TCXO/chip not settled -> RadioLib returns OK but the PA/switch state
-// doesn't latch, so RX works while TX is dead until reboot). By the time we TX the
-// chip is warm and stable, so re-arming the DIO2 antenna switch + PA power + OCP
-// here makes TX deterministic regardless of how boot went. Caller holds spiLock
-// and has put the radio in standby.
+// flaky (TCXO/chip not settled -> RadioLib returns OK but the setting doesn't
+// latch). Confirmed on-air: a cold first-after-flash boot transmits with the WRONG
+// (wider) BANDWIDTH so a 250kHz receiver can't demodulate it, and the PA/switch can
+// come up unarmed too. By TX time the chip is warm, so re-applying the modem params
+// (BW/SF/CR) AND the PA/switch here makes TX deterministic regardless of how boot
+// went. Frequency is left alone (the carrier is on-freq even on a bad boot, and
+// setFrequency would re-run image calibration every TX). Caller holds spiLock and
+// has put the radio in standby.
 static void armSxTx() {
+  const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
+  radio.setBandwidth(m.bwKHz);        // THE fix: cold-boot BW didn't latch -> undecodable TX
+  radio.setSpreadingFactor(m.sf);
+  radio.setCodingRate(m.cr);
   radio.setDio2AsRfSwitch(true);
   radio.setOutputPower(LORA_TX_POWER);
   radio.setCurrentLimit(SX126X_OCP_MA);  // after setOutputPower (see above)
@@ -382,6 +389,15 @@ void radioBegin() {
     return;
   }
   ready = true;
+  // Re-apply the modem params after a settle. On a cold first-after-flash boot the
+  // bandwidth latched at ~2x (500kHz vs the 250kHz MediumFast setting) — confirmed
+  // on a spectrum analyzer. RX tolerated the wide window so it looked fine, but TX
+  // went out at 2x BW and no 250kHz node could demodulate it. Re-setting once the
+  // chip is warm makes it stick; the per-TX armSxTx() re-applies it again as backup.
+  delay(20);
+  rSetBandwidth(m.bwKHz);
+  rSetSpreadingFactor(m.sf);
+  rSetCodingRate(m.cr);
   rSetPRA(onRx);
   rStartReceive();
   xSemaphoreGive(spiLock());
