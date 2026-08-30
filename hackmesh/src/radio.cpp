@@ -163,9 +163,20 @@ static void   rSetPreambleLength(size_t p){ radio.setPreambleLength(p); }
 static void applySxTxConfig() {
   int e1 = radio.setDio2AsRfSwitch(true);
   if (e1 != RADIOLIB_ERR_NONE) { radio.standby(); e1 = radio.setDio2AsRfSwitch(true); }
-  int e2 = radio.setCurrentLimit(SX126X_OCP_MA);  // PA OCP: default ~60mA strangles 17dBm TX
-  int e3 = radio.setOutputPower(LORA_TX_POWER);    // explicit, like Meshtastic (not just begin's arg)
-  logf("radio: SX1262 tx-cfg dio2rf=%d ocp=%d pwr=%d", e1, e2, e3);
+  int e3 = radio.setOutputPower(LORA_TX_POWER);   // explicit, like Meshtastic (not just begin's arg)
+  int e2 = radio.setCurrentLimit(SX126X_OCP_MA);  // OCP LAST: setOutputPower's SetPaConfig resets it
+  logf("radio: SX1262 tx-cfg dio2rf=%d pwr=%d ocp=%d", e1, e3, e2);
+}
+// Silent version, re-run right before each transmit. Boot-time config writes are
+// flaky (TCXO/chip not settled -> RadioLib returns OK but the PA/switch state
+// doesn't latch, so RX works while TX is dead until reboot). By the time we TX the
+// chip is warm and stable, so re-arming the DIO2 antenna switch + PA power + OCP
+// here makes TX deterministic regardless of how boot went. Caller holds spiLock
+// and has put the radio in standby.
+static void armSxTx() {
+  radio.setDio2AsRfSwitch(true);
+  radio.setOutputPower(LORA_TX_POWER);
+  radio.setCurrentLimit(SX126X_OCP_MA);  // after setOutputPower (see above)
 }
 #endif
 
@@ -261,6 +272,11 @@ static void txTask(void *) {
     txDone = false;
     s_lastTxMs = millis();  // top-bar TX indicator: lit FROM TX START (airtime visible)
     uint32_t t0 = millis();
+#if defined(HACKMESH_RADIO_SX1262)
+    rStandby();
+    armSxTx();  // re-arm the DIO2 antenna switch + PA power/OCP now (chip is warm);
+                // boot-time config is flaky and leaves TX dead-but-RX-fine otherwise
+#endif
     int tst = rStartTransmit(job.buf, job.len);
     xSemaphoreGive(spiLock());  // SPI is FREE during the airtime
     if (tst != RADIOLIB_ERR_NONE) {
