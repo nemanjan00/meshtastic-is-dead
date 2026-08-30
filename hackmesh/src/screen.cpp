@@ -448,6 +448,9 @@ static void updateModLbl() {  // reflect the latched keyboard modifier in the to
   lv_label_set_text(modLbl, kbMod == MOD_SYM ? "sym" : kbMod == MOD_SHIFT ? "CAP" : "");
 }
 static bool webKeyService(lv_indev_data_t *data);  // web-injected keys (defined below)
+static void openQuick(lv_event_t *);  // quick-toggle menu (defined below)
+#define QUICK_KEY 0x40  // '@' — T-Deck quick-menu hotkey (no dedicated button; Alt isn't
+                        // exposed by the keyboard MCU, so a Sym-layer char is used instead)
 #if defined(TDECK_KB_ADDR)
 // T-Deck: the keyboard MCU (I2C TDECK_KB_ADDR) returns one ASCII byte per
 // keypress (0 = none); shift/sym are resolved on the MCU, so no matrix/modifier
@@ -456,7 +459,6 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (webKeyService(data)) return;  // web-injected key takes idle cycles
   Wire.requestFrom((int)TDECK_KB_ADDR, 1);
   unsigned char c = Wire.available() ? Wire.read() : 0;
-  if (c) logf("kb: 0x%02x '%c'", c, (c >= 32 && c < 127) ? c : '.');  // TEMP: identify Alt+q byte
   if (c && screenWake()) { kbKey = 0; kbPressed = false; data->key = 0; data->state = LV_INDEV_STATE_RELEASED; return; }  // asleep: key only wakes
   if (c) {
     if (bingoOverlay) {  // any key dismisses the BINGO overlay
@@ -466,7 +468,11 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     } else {
       lv_obj_t *foc = group ? lv_group_get_focused(group) : nullptr;
       bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
-      if (!typing && c == 0x08) {  // Backspace outside a text field -> back to menu
+      if (!typing && c == QUICK_KEY) {  // '@' opens the quick menu (still types inside a field)
+        if (!s_locked) openQuick(nullptr);
+        kbKey = 0;
+        kbPressed = false;
+      } else if (!typing && c == 0x08) {  // Backspace outside a text field -> back to menu
         backReq = true;
         kbKey = 0;
         kbPressed = false;
@@ -4286,29 +4292,8 @@ void screenService() {
     usrPrev = usr;
   }
 #endif
-#if defined(BOARD_HAS_TRACKBALL)
-  {  // LONG-press the trackball centre button (ROTARY_PRESS) -> quick menu.
-    // Trackball boards (T-Deck) only: they have no separate USR button. On the
-    // T-Pager the wheel long-hold is NOT a quick-menu gesture (its USR1 button
-    // opens it) — a long wheel hold there was too easy to trigger by accident.
-    // A short press is still a normal select. openQuick() focuses a plain label
-    // first, so the eventual release can't fire one of its toggles; and
-    // lv_indev_wait_release() makes LVGL drop the keyup edge altogether.
-    static uint32_t pressStart = 0;
-    static bool fired = false;
-    bool down = digitalRead(ROTARY_PRESS) == LOW && !wokeGrace;
-    if (down) {
-      if (!pressStart) pressStart = millis();
-      else if (!fired && millis() - pressStart > 700) {
-        fired = true;
-        if (!bingoOverlay) {
-          openQuick(nullptr);
-          if (s_encIndev) lv_indev_wait_release(s_encIndev);  // swallow the keyup
-        }
-      }
-    } else { pressStart = 0; fired = false; }
-  }
-#endif
+  // (T-Deck has no USR button and no wheel long-hold for the quick menu — it uses
+  // the '@' keyboard hotkey instead; see kbReadCb.)
   }
   static uint32_t lastBatt = 0;
   if (now - lastBatt >= 5000 || lastBatt == 0) {  // poll the gauge every ~5s
