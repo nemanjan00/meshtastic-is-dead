@@ -1575,7 +1575,9 @@ static void impSendConfirmed(lv_event_t *) {
 }
 // Impersonate forges a message from another node - gate it behind a confirm.
 static void impSendCb(lv_event_t *) {
-  if (lv_obj_has_state(swImpWipe, LV_STATE_CHECKED))
+  bool wipe = lv_obj_has_state(swImpWipe, LV_STATE_CHECKED);
+  if (!wipe && !lv_textarea_get_text(taImpText)[0]) { screenNotify("enter a message first", true); return; }  // don't forge an empty text
+  if (wipe)
     confirmModal(LV_SYMBOL_WARNING " Identity-wipe this node?\nSends a NodeInfo AS the victim with a foreign MAC. On fw <= 2.7.4 the victim renumbers itself on next reboot — its id is abandoned.",
                  impSendConfirmed);
   else
@@ -1948,7 +1950,7 @@ static void trkillStopCb(lv_event_t *) { cmdTraceCrash(true); }
 static void trkillStartConfirmed(lv_event_t *) { cmdTraceCrash(false); }
 // Crashes/reboots a real node - gate it hard.
 static void trkillStartCb(lv_event_t *) {
-  if (!s_tkTarget) return;  // no victim picked
+  if (!s_tkTarget) { screenNotify("pick a target node from the Node DB first", true); return; }  // no victim picked
   confirmModal(LV_SYMBOL_WARNING " Crash this node?\nWatchdog-reboots the target (esp. ESP32-C6) for as long as it runs. Only on a mesh you are authorized to test.",
                trkillStartConfirmed);
 }
@@ -2696,6 +2698,7 @@ static void dfStartCb(lv_event_t *) {
   uint32_t num = strtoul(lv_textarea_get_text(taDfId), nullptr, 16);
   uint8_t chan = (uint8_t)strtoul(lv_textarea_get_text(taDfChan), nullptr, 16);
   if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
+  else screenNotify("pick a node, or enter a target id (hex)", true);  // was a silent no-op
 }
 static void openDF(lv_event_t *) {
   s_utilsFocus = 0;  // "Direction Find" in Utils
@@ -2770,12 +2773,15 @@ static void openSdFormatConfirm(lv_event_t *) {
   focusIdx(1);  // default to Cancel - Format is the deliberate choice
 }
 static lv_obj_t *taCapName = nullptr;  // capture name field ("" -> auto cap-NNNN)
-// Tap a previous capture -> replay it on-air (re-TX).
+// Tap a previous capture -> play it back. The mode toggle below picks whether
+// that means replay on-air (re-TX) or load into the bus as RX (analyze, no TX).
+static bool s_sdLoadMode = false;  // false = replay (on-air), true = load (as RX)
 static void capReplayCb(lv_event_t *e) {
   const char *name = (const char *)lv_obj_get_user_data(lv_event_get_current_target(e));
-  if (name) sdcapReplay(name);
-  openSdCap(nullptr);  // rebuild to show the replaying state
+  if (name) { if (s_sdLoadMode) sdcapLoad(name); else sdcapReplay(name); }
+  openSdCap(nullptr);  // rebuild to show the playback state
 }
+static void sdModeToggleCb(lv_event_t *) { s_sdLoadMode = !s_sdLoadMode; openSdCap(nullptr); }
 static void capStartCb(lv_event_t *) {
   if (sdcapCapturing()) sdcapStopCapture();
   else {
@@ -2799,15 +2805,18 @@ static void openSdCap(lv_event_t *) {
       snprintf(l, sizeof(l), "last: %s", sdcapLastFile());
       infoRow(page, l);
     }
-    if (sdcapReplaying()) infoRow(page, "replaying...");
+    if (sdcapReplaying()) infoRow(page, s_sdLoadMode ? "loading..." : "replaying...");
     // Named flows: blank = auto cap-NNNN; a name makes /cap-<name>.hmc.
     taCapName = txtField(page, "capture name (blank = auto)", "");
     addBtn(page, sdcapCapturing() ? "Stop capture" : "Start capture", capStartCb);
-    // Previous captures on the card, newest first; tap = replay.
+    // Playback mode: tapping a capture below either re-TXes it on-air (replay) or
+    // injects it into the bus as RX (load) for analysis without transmitting.
+    addBtn(page, s_sdLoadMode ? "Mode: LOAD (as RX)" : "Mode: REPLAY (on-air)", sdModeToggleCb);
+    // Previous captures on the card, newest first; tap = the mode above.
     static char names[12][32];  // static: rows reference them via user_data
     int nf = sdcapList(names, 12);
     if (nf) {
-      fieldLabel(page, "previous captures (tap = replay)");
+      fieldLabel(page, s_sdLoadMode ? "previous captures (tap = load as RX)" : "previous captures (tap = replay on-air)");
       for (int i = 0; i < nf; i++) {
         lv_obj_t *b = addBtn(page, names[i] + 1, capReplayCb);  // strip leading /
         lv_obj_set_user_data(b, (void *)names[i]);
