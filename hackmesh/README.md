@@ -78,7 +78,7 @@ hashes and keys where a channel dropdown is enough.
 | Env             | Board                     | Radio   | Notes |
 |-----------------|---------------------------|---------|-------|
 | `tlora-pager`   | LilyGo T‑Pager            | LR1121  | Default target. ST7796 + rotary + keyboard. Hardware‑validated. |
-| `tdeck`         | LilyGo T‑Deck **Plus**    | SX1262  | ST7789 + touch + trackball + I²C keyboard + I²S speaker + GPS. Hardware‑validated (RX + on‑air TX). |
+| `tdeck`         | LilyGo T‑Deck **Plus**    | SX1262  | ST7789 + touch + trackball + I²C keyboard + I²S speaker + GPS (u‑blox **or** L76K variant; auto‑baud). Hardware‑validated (RX + on‑air TX). |
 | `heltec-paper`  | Heltec Wireless Paper V2  | SX1262  | 2.13" e‑ink, headless (WiFi + serial + radio). |
 | `esp32-s3`      | ESP32‑S3 devkit           | SX1276* | Radio‑less stub for API/UI testing. |
 

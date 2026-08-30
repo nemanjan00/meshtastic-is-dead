@@ -28,10 +28,34 @@ static GpsFix fix;
 // ("hm-pwr"/"gps"), so the gated (T-Pager) and rail-shared (T-Deck) paths agree.
 static bool s_gpsOn = true;
 bool gpsEnabled() { return s_gpsOn; }
+
+// The T-Deck can't cut GPS power (shared BOARD_POWERON rail), so to actually save
+// the receiver's ~20-30mA we tell the MODULE to sleep. We don't know which variant
+// is fitted (u-blox or L76K), so send both commands — each ignores the other's.
+static void gpsSleep() {
+  gpsSerial.print("$PMTK161,0*28\r\n");  // MTK/L76K: standby (wakes on any UART byte)
+  // u-blox UBX-RXM-PMREQ: backup, duration 0 = until woken on UART.
+  static const uint8_t ubxPmreq[] = {0xB5, 0x62, 0x02, 0x41, 0x08, 0x00, 0x00, 0x00,
+                                     0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x4D, 0x3B};
+  gpsSerial.write(ubxPmreq, sizeof(ubxPmreq));
+  gpsSerial.flush();
+}
+static void gpsWake() {
+  gpsSerial.write((uint8_t)0xFF);  // any byte wakes L76K standby / u-blox from PMREQ backup
+  gpsSerial.flush();
+}
+
 void gpsSetEnabled(bool on) {
   s_gpsOn = on;
   { Preferences p; if (p.begin("hm-pwr", false)) { p.putBool("gps", on); p.end(); } }
-  if (!on) fix = GpsFix{};  // drop the last fix: no stale geotag / position display
+  if (!on) {
+    fix = GpsFix{};   // drop the last fix: no stale geotag / position display
+    gpsSleep();       // real power-save: the module stops the receiver
+  } else {
+    gpsWake();
+    s_nmeaLocked = false;  // re-lock the baud after a cold wake
+    s_baudSince = millis();
+  }
 }
 static char line[100];
 static uint8_t pos = 0;
@@ -116,6 +140,7 @@ void gpsBegin() {
   s_baudSince = millis();
   s_nmeaLocked = false;
   gpsSerial.begin(GPS_BAUDS[0], SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
+  if (!s_gpsOn) { delay(100); gpsSleep(); }  // persisted off -> sleep the module now, don't draw power
 }
 
 void gpsLoop() {
