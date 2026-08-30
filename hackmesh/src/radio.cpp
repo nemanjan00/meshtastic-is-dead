@@ -37,6 +37,12 @@ namespace hm {
 #define LORA_SYNCWORD 0x2b  // Meshtastic sync word
 #define LORA_PREAMBLE 16
 #define LORA_TX_POWER 17
+// SX1262 PA over-current limit. RadioLib's begin() leaves the OCP at ~60 mA, but
+// the SX1262 PA draws ~120 mA at 17 dBm — the OCP then strangles the PA, so the
+// packet transmits for its full airtime yet at crippled power no node can decode
+// (RX is unaffected: it never keys the PA). Meshtastic raises it to 140 mA. This
+// is THE fix for "T-Deck TX logged/full-airtime but nothing receives it".
+#define SX126X_OCP_MA 140.0f
 
 // SPI bus for the radio. When a board pins the LoRa SPI explicitly (LORA_SCK…)
 // we give the radio its OWN SPIClass (HSPI/SPI3 on the S3) begun on those pins —
@@ -153,7 +159,7 @@ static int beginSelected(float freq, const Modem &m) {
   int st;
   if (s_active == RADIO_EXT_SX) {
     st = extSx.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, EXT_TCXO_V);
-    if (st == RADIOLIB_ERR_NONE) extSx.setDio2AsRfSwitch(true);  // standard on SX1262 breakouts
+    if (st == RADIOLIB_ERR_NONE) { extSx.setDio2AsRfSwitch(true); extSx.setCurrentLimit(SX126X_OCP_MA); }  // standard on SX1262 breakouts
   } else if (s_active == RADIO_EXT_LR) {
     // External LR1121 breakout: RF-switch wiring is board-specific and unknown, so
     // no switch table (RX/DF still works; TX may need a table for this module).
@@ -165,7 +171,7 @@ static int beginSelected(float freq, const Modem &m) {
   return st;
 #elif defined(HACKMESH_RADIO_SX1262)
   int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, LORA_TCXO_V);
-  if (st == RADIOLIB_ERR_NONE) radio.setDio2AsRfSwitch(true);
+  if (st == RADIOLIB_ERR_NONE) { radio.setDio2AsRfSwitch(true); radio.setCurrentLimit(SX126X_OCP_MA); }
   return st;
 #else
   return radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
