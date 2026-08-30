@@ -4197,7 +4197,11 @@ void screenService() {
 #if defined(USR_BTN)
   if (digitalRead(USR_BTN) == LOW) screenWake();  // refreshes lastInput; wakes if asleep
 #endif
-  if (!s_asleep && s_sleepMs && (uint32_t)(now - s_lastInputMs) >= s_sleepMs) {
+  // Signed diff: read_cbs (in lv_timer_handler above) may have stamped
+  // s_lastInputMs a few ms AFTER `now` was captured — an unsigned subtract would
+  // underflow to a huge value and sleep instantly on every input. int32 handles
+  // the "just-updated, slightly ahead" case and normal wraparound.
+  if (!s_asleep && s_sleepMs && (int32_t)(now - s_lastInputMs) >= (int32_t)s_sleepMs) {
     s_asleep = true;
     gfx.setBrightness(0);  // backlight off; LVGL keeps running underneath
   }
