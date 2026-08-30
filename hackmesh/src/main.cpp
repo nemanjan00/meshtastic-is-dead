@@ -226,6 +226,17 @@ static void wifiClearSta() { g_st.sta_ip[0] = g_st.gateway[0] = g_st.dns[0] = g_
 // background and a WiFi event finishes the story (old code busy-waited up to 10s
 // on the loop task, starving RF/serial/GPS). The 'hackmesh' AP always stays up
 // while joining, so a bad credential can never lock you out.
+// WiFi radio on/off intent, persisted (separate from the AP/STA config) so a
+// deliberate "WiFi off" survives reboot instead of coming back up every boot.
+static bool wifiWanted() {
+  Preferences p; bool on = true;
+  if (p.begin("hm-net", true)) { on = p.getBool("on", true); p.end(); }
+  return on;
+}
+static void wifiWantedSave(bool on) {
+  Preferences p;
+  if (p.begin("hm-net", false)) { p.putBool("on", on); p.end(); }
+}
 static void wifiApply() {
   hackmesh_WifiConfig w;
   wifiGet(&w);
@@ -464,10 +475,13 @@ static void drainCommands() {
       case CMD_NVS_RESTORE:
         storeRestoreSd();
         break;
-      case CMD_WIFI_ENABLE:
-        if (c.len >= 1 && c.data[0]) { wifiApply(); logf("wifi: on"); }
+      case CMD_WIFI_ENABLE: {
+        bool on = c.len >= 1 && c.data[0];
+        wifiWantedSave(on);  // persist so it survives reboot
+        if (on) { wifiApply(); logf("wifi: on"); }
         else { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); logf("wifi: off"); }
         break;
+      }
       case CMD_REBOOT:
         logf("reboot requested");
         delay(100);
@@ -572,7 +586,8 @@ void setup() {
   gpsBegin();        // GPS for wardriving geotags
   logf("hackmesh booting - meshtastic multitool");
 
-  wifiApply();  // AP / STA / AP+STA from the stored (NVS) WiFi config
+  if (wifiWanted()) wifiApply();  // AP / STA / AP+STA from the stored (NVS) WiFi config
+  else { WiFi.mode(WIFI_OFF); logf("wifi: off (persisted)"); }
 
   // WS leg first, so early logs reach any client that connects.
   ws.onEvent(onWsEvent);

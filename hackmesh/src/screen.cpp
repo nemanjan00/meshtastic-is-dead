@@ -3339,6 +3339,7 @@ void screenBegin() {
   brightnessLoad();
   gfx.setBrightness(s_brightness);
   s_lastInputMs = millis();  // start the auto-sleep idle timer from UI init
+  { Preferences pn; if (pn.begin("hm-net", true)) { s_wifiOn = pn.getBool("on", true); pn.end(); } }  // UI reflects persisted WiFi state
   { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); audioSetSpeaker(p.getBool("spk", false)); p.end(); } }
 #if defined(BOARD_HAS_GT911)
   // Restore a saved GT911 touch calibration (if the user ran "Calibrate touch").
