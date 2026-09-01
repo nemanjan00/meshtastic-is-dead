@@ -2079,6 +2079,26 @@ static char s_chatKeyB64[48] = "AQ==";
 static uint32_t s_chatPort = 1;
 static bool s_chatInited = false;  // seed the session from the first stored channel once
 
+// Seed the chat session (channel hash + key) from the FIRST stored channel, so
+// device-initiated sends — the BINGO NodeInfo beacon and chat — default to the
+// user's ACTUAL primary channel from power-on. The raw 0x08 fallback is LongFast's
+// hash and is wrong on any other preset (e.g. MediumFast = 0x1f), so on-air nobody
+// could decode the beacon until the chat page was opened (which used to be the only
+// place this ran). Idempotent; safe to call at boot and on chat-page open.
+static void chatSeedFromPrimary() {
+  if (s_chatInited) return;
+  s_chatInited = true;
+  channelsGet(&g_chans);  // pull the stored channels/keys into the shared snapshots
+  keysGet(&g_keys);
+  if (g_chans.channels_count == 0) return;  // no stored channels: keep the 0x08/AQ== default
+  const hackmesh_Channel &c = g_chans.channels[0];
+  if (c.hash) s_chatChan = c.hash;
+  s_chatKeyB64[0] = 0;
+  for (int i = 0; i < (int)g_keys.keys_count; i++)
+    if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, s_chatKeyB64, sizeof(s_chatKeyB64)); break; }
+  if (!s_chatKeyB64[0]) strlcpy(s_chatKeyB64, "AQ==", sizeof(s_chatKeyB64));
+}
+
 static void postChatAction(uint32_t action, const char *text) {
   hackmesh_Chat ch = hackmesh_Chat_init_zero;
   ch.action = action;
@@ -2237,19 +2257,7 @@ static void openChat(lv_event_t *) {
   channelsGet(&g_chans);  // fresh, for the default-seed + the channel-name label
   keysGet(&g_keys);
 
-  // Default the chat to the FIRST stored channel (its hash + key), not the raw
-  // 0x08 fallback - do it once so later edits stick.
-  if (!s_chatInited) {
-    s_chatInited = true;
-    if (g_chans.channels_count > 0) {
-      const hackmesh_Channel &c = g_chans.channels[0];
-      s_chatChan = c.hash ? c.hash : 0x08;
-      s_chatKeyB64[0] = 0;
-      for (int i = 0; i < (int)g_keys.keys_count; i++)
-        if (g_keys.keys[i].id == c.key_id) { b64encode(g_keys.keys[i].psk.bytes, g_keys.keys[i].psk.size, s_chatKeyB64, sizeof(s_chatKeyB64)); break; }
-      if (!s_chatKeyB64[0]) strlcpy(s_chatKeyB64, "AQ==", sizeof(s_chatKeyB64));
-    }
-  }
+  chatSeedFromPrimary();  // default chat/beacon to the first stored channel (once)
 
   // Top bar: gear (Options) + Back, side by side.
   lv_obj_t *top = hBar(page);
@@ -3379,6 +3387,8 @@ void screenBegin() {
 
   gfx.init();
   brightnessLoad();
+  chatSeedFromPrimary();  // seed chat/BINGO-beacon channel from the first stored channel NOW,
+                          // not lazily on first chat-page open (else the beacon TXes on 0x08)
   gfx.setBrightness(s_brightness);
   s_lastInputMs = millis();  // start the auto-sleep idle timer from UI init
   { Preferences pn; if (pn.begin("hm-net", true)) { s_wifiOn = pn.getBool("on", true); pn.end(); } }  // UI reflects persisted WiFi state
