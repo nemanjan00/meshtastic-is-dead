@@ -1140,14 +1140,32 @@ function screenKey(e) {
   e.preventDefault();
   Promise.resolve(api.screenKey(code, raw)).catch(() => {});  // HTTP POST or serial cmd
 }
+// Mouse/trackpad scroll over the mirror -> device navigation, the same PREV/NEXT
+// the arrow keys and the on-device encoder wheel send (LVGL moves focus and scrolls
+// the view to it). Accumulate delta so a notch/flick maps to a sensible step count;
+// normalize line/page delta modes; cap per-event so a hard flick can't runaway.
+let scrWheelAcc = 0;
+function screenWheel(e) {
+  if (ui.tab !== "screen" || !screenCv) return;
+  e.preventDefault();  // don't scroll the page
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 320 : e.deltaY;
+  scrWheelAcc += dy;
+  const STEP = 50;  // px of scroll per nav step
+  for (let n = 0; Math.abs(scrWheelAcc) >= STEP && n < 8; n++) {
+    const down = scrWheelAcc > 0;
+    scrWheelAcc += down ? -STEP : STEP;
+    Promise.resolve(api.screenKey(down ? LV.NEXT : LV.PREV, true)).catch(() => {});  // HTTP or serial
+  }
+}
 function screenTab() {
   screenCv = el("canvas", {
     class: "screenview", width: 320, height: 240,
     style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid #444;background:#000;cursor:pointer;touch-action:none",
     onclick: screenClick,
+    onwheel: screenWheel,
   });
   return el("div", {}, [
-    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~5 fps · click to tap, keys drive it"),
+    el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~5 fps · click to tap, scroll to navigate, keys drive it"),
     screenCv,
     el("div", { class: "hint" }, () => (scr.err ? "no screen on this device" : "")),
   ]);
