@@ -664,6 +664,9 @@ void setup() {
   // Other bus legs.
   serialBus.begin(bus);  // serial leg (frames RF only; logs go via Serial.println)
   radioBegin();          // radio: RX->bus, TX-from-bus verbatim
+  radioApplyConfig();    // boot into the SAME state a web "Save Radio" produces (full
+                         // standby->freq/BW/SF/CR->PA-arm->RX apply) — some cold boots
+                         // otherwise needed a manual Save before TX went out decodable
   nodeDbBegin(bus);      // decode NodeInfo -> id->name registry (RAM, bounded)
   dfBegin(bus);          // direction finding: RSSI tracking + traceroute probes
   sdcapBegin(bus);       // microSD capture/replay leg (RF frames -> file)
