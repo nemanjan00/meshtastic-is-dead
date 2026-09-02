@@ -126,6 +126,26 @@ static void bingoTryDismiss() {
   if (millis() - s_bingoShownMs > 500) bingoDismiss = true;
 }
 static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
+// Per-node debounce: one node can fire BINGO at most once per 10 minutes.
+// (The global 3 s cooldown in screenPush only stops multi-node strobing.)
+#define BINGO_NODE_COOLDOWN_MS (10UL * 60 * 1000)
+#define BINGO_SEEN 32
+static struct { uint32_t node; uint32_t when; } s_bingoSeen[BINGO_SEEN];
+static bool bingoNodeCoolingDown(uint32_t node, uint32_t now) {
+  int slot = -1, oldest = 0;
+  for (int i = 0; i < BINGO_SEEN; i++) {
+    if (s_bingoSeen[i].when && s_bingoSeen[i].node == node) { slot = i; break; }
+    if (now - s_bingoSeen[i].when >= now - s_bingoSeen[oldest].when) oldest = i;  // empty slots (when==0) lose
+  }
+  if (slot < 0) {  // first contact (or evicted): remember it, let it fire
+    s_bingoSeen[oldest].node = node;
+    s_bingoSeen[oldest].when = now;
+    return false;
+  }
+  if (now - s_bingoSeen[slot].when < BINGO_NODE_COOLDOWN_MS) return true;  // wrap-safe
+  s_bingoSeen[slot].when = now;  // window expired: re-arm
+  return false;
+}
 
 // Bright-green focus highlight (outline + glow) so the selected widget is
 // obvious. Added per-widget with LV_STATE_FOCUSED, so LVGL shows it only while
@@ -4119,20 +4139,22 @@ void screenPush(unsigned char kind, const char *text, const unsigned char *raw,
     uint8_t flags = raw[12];
     static uint32_t lastBingo = 0;
     if ((flags & 0x07) == ((flags >> 5) & 0x07) && millis() - lastBingo > 3000) {
-      lastBingo = millis();
-      showBingo(rd32le(raw + 4), rssi);
-      {  // BINGO history: RAM ring always, SD append when a card is present
-        uint32_t from = rd32le(raw + 4);
-        char nm[40], ev[120];
-        if (!nodeDbName(from, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)from);
-        GpsFix fx = gpsFix();  // where WE were when we heard them
-        if (fx.valid)
-          snprintf(ev, sizeof(ev), "%lu  %s  %d dBm  %.5f,%.5f",
-                   (unsigned long)time(nullptr), nm, rssi, fx.lat, fx.lon);
-        else
-          snprintf(ev, sizeof(ev), "%lu  %s  %d dBm", (unsigned long)time(nullptr), nm, rssi);
-        bingoHistAdd(ev);
-        if (sdcapPresent()) sdcapLogEvent("/bingo.log", ev);
+      uint32_t from = rd32le(raw + 4);
+      if (!bingoNodeCoolingDown(from, millis())) {  // skip if this node BINGO'd < 10 min ago
+        lastBingo = millis();
+        showBingo(from, rssi);
+        {  // BINGO history: RAM ring always, SD append when a card is present
+          char nm[40], ev[120];
+          if (!nodeDbName(from, nm, sizeof(nm))) snprintf(nm, sizeof(nm), "!%08x", (unsigned)from);
+          GpsFix fx = gpsFix();  // where WE were when we heard them
+          if (fx.valid)
+            snprintf(ev, sizeof(ev), "%lu  %s  %d dBm  %.5f,%.5f",
+                     (unsigned long)time(nullptr), nm, rssi, fx.lat, fx.lon);
+          else
+            snprintf(ev, sizeof(ev), "%lu  %s  %d dBm", (unsigned long)time(nullptr), nm, rssi);
+          bingoHistAdd(ev);
+          if (sdcapPresent()) sdcapLogEvent("/bingo.log", ev);
+        }
       }
     }
   }

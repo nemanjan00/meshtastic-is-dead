@@ -25,7 +25,10 @@ Our own TX (`dir == TX`) never triggers it (crafted packets claim 0/0 hops).
   frame fires. For close-quarters work where "direct at all" is the signal.
 - **announce NodeInfo /10s (direct)** — the beacon, below.
 
-A 3 s cooldown between alerts keeps a chatty neighbor from strobing it.
+A 3 s global cooldown keeps a burst of direct frames from strobing the alert,
+and a per-node debounce lets any one node fire BINGO at most **once per 10
+minutes** (`BINGO_NODE_COOLDOWN_MS`, 32-slot table of node→last-trigger). The
+table is RAM-only: a reboot re-arms every node.
 
 ## Persistent history
 
