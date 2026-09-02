@@ -78,9 +78,11 @@ Needs the mesh channel key (the payload rides the mesh channel; the hiding
 is steganographic, not cryptographic — anyone who *knows the trick* can read
 it, but nobody's tooling shows it).
 
-Select mode in Covert options: **off** = PKI-DM (no mesh key needed), **on** =
-stego telemetry (key field = the mesh channel PSK; from = picked node or
-random). In stego mode X/Y are optional — broadcast needs no pair.
+Select the method from the dropdown in Covert options — the page rebuilds to
+show only that method's fields: **Covert DM** = PKI-DM (borrowed from/to pair
++ your own shared key; no mesh key needed), **Stego telemetry** = broadcast
+(channel hash + the mesh channel PSK; sender optional — random each message
+when "(random sender)" is picked, no recipient).
 
 **Detection side:** a defensive parser sees straight through it.
 [protokai](https://github.com/nemanjan00/protokai) compiles the schema into

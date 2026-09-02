@@ -2367,7 +2367,7 @@ static bool s_covStego = false;          // false = PKI-DM shape; true = stego t
 static char s_covChan[8] = "0x08";       // stego mode: mesh channel hash
 static uint32_t s_covSeqSeen = 0;
 static lv_obj_t *ddCovX = nullptr, *ddCovY = nullptr, *taCovKey = nullptr, *taCovText = nullptr;
-static lv_obj_t *swCovStego = nullptr, *taCovChan = nullptr;
+static lv_obj_t *ddCovMethod = nullptr, *taCovChan = nullptr;
 
 static void postCovertAction(uint32_t action, const char *text) {
   hackmesh_Covert cv = hackmesh_Covert_init_zero;
@@ -2393,45 +2393,76 @@ static void covNodeOptions(String &o) {
   if (!n) o = "(no nodes heard yet)";
 }
 static void openCovert(lv_event_t *);
+static void openCovertOptions(lv_event_t *);
 static void covertApplyCb(lv_event_t *) {
-  s_covStego = lv_obj_has_state(swCovStego, LV_STATE_CHECKED);
+  s_covStego = lv_dropdown_get_selected(ddCovMethod) == 1;
   uint32_t num = 0;
-  if (nodeDbAt(lv_dropdown_get_selected(ddCovX), &num, nullptr, 0, nullptr)) s_covX = num;
-  if (nodeDbAt(lv_dropdown_get_selected(ddCovY), &num, nullptr, 0, nullptr)) s_covY = num;
   strlcpy(s_covKeyB64, lv_textarea_get_text(taCovKey), sizeof(s_covKeyB64));
-  strlcpy(s_covChan, lv_textarea_get_text(taCovChan), sizeof(s_covChan));
   if (s_covStego) {
+    strlcpy(s_covChan, lv_textarea_get_text(taCovChan), sizeof(s_covChan));
+    int sel = lv_dropdown_get_selected(ddCovX);
+    if (sel <= 0) s_covX = 0;  // "(random sender)"
+    else if (nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) s_covX = num;
     postCovertAction(0, nullptr);  // stego needs only the mesh channel key
     openCovert(nullptr);
     return;
   }
+  if (nodeDbAt(lv_dropdown_get_selected(ddCovX), &num, nullptr, 0, nullptr)) s_covX = num;
+  if (nodeDbAt(lv_dropdown_get_selected(ddCovY), &num, nullptr, 0, nullptr)) s_covY = num;
   if (!s_covX || !s_covY || s_covX == s_covY || !s_covKeyB64[0]) return;  // need a real pair + key
   postCovertAction(0, nullptr);  // LISTEN
   openCovert(nullptr);
 }
+static void covMethodPickCb(lv_event_t *e) {
+  s_covStego = lv_dropdown_get_selected(lv_event_get_target(e)) == 1;
+  openCovertOptions(nullptr);  // rebuild: each method shows only its own fields
+}
 static void openCovertOptions(lv_event_t *) {
   page = newPage("Covert options");
-  swCovStego = switchRow(page, "stego telemetry broadcast (needs mesh key)", s_covStego, nullptr);
-  fieldLabel(page, "stego: text hides in an unknown protobuf field of normal-");
-  fieldLabel(page, "looking telemetry; decoders skip it, relays flood it.");
-  taCovChan = txtField(page, "stego channel hash (hex)", s_covChan);
-  fieldLabel(page, "send as (borrowed node, known to their mesh)");
-  ddCovX = lv_dropdown_create(page);
-  { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovX, o.c_str()); }
-  fullWidth(ddCovX);
-  focusable(ddCovX);
-  fieldLabel(page, "to (borrowed node they flood DMs to)");
-  ddCovY = lv_dropdown_create(page);
-  { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovY, o.c_str()); }
-  fullWidth(ddCovY);
-  focusable(ddCovY);
-  if (nodeDbCount() > 1) lv_dropdown_set_selected(ddCovY, 1);  // default: two different nodes
-  taCovKey = txtField(page, "key base64 (A<->B key, or mesh PSK in stego)", s_covKeyB64);
-  fieldLabel(page, "DM mode: relays flood channel-0 DMs with a known");
-  fieldLabel(page, "endpoint; the real nodes drop them as key-mismatch noise.");
+  fieldLabel(page, "method");
+  ddCovMethod = lv_dropdown_create(page);
+  lv_dropdown_set_options(ddCovMethod,
+      "Covert DM - borrowed pair (no mesh key)\n"
+      "Stego telemetry - broadcast (mesh key)");
+  lv_dropdown_set_selected(ddCovMethod, s_covStego ? 1 : 0);
+  lv_obj_add_event_cb(ddCovMethod, covMethodPickCb, LV_EVENT_VALUE_CHANGED, NULL);
+  fullWidth(ddCovMethod);
+  focusable(ddCovMethod);
+  if (!s_covStego) {
+    fieldLabel(page, "DMs ride channel 0 between two nodes the mesh KNOWS -");
+    fieldLabel(page, "relays flood them unread; the real endpoints drop them");
+    fieldLabel(page, "as key-mismatch noise. No mesh key needed.");
+    fieldLabel(page, "send as (borrowed node, known to their mesh)");
+    ddCovX = lv_dropdown_create(page);
+    { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovX, o.c_str()); }
+    fullWidth(ddCovX);
+    focusable(ddCovX);
+    fieldLabel(page, "to (borrowed node they flood DMs to)");
+    ddCovY = lv_dropdown_create(page);
+    { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovY, o.c_str()); }
+    fullWidth(ddCovY);
+    focusable(ddCovY);
+    if (nodeDbCount() > 1) lv_dropdown_set_selected(ddCovY, 1);  // default: two different nodes
+    taCovKey = txtField(page, "shared key base64 (yours, NOT the mesh PSK)", s_covKeyB64);
+    taCovChan = nullptr;
+  } else {
+    fieldLabel(page, "text hides in an unknown protobuf field of normal-looking");
+    fieldLabel(page, "telemetry: every decoder skips it silently, every relay");
+    fieldLabel(page, "floods it. Steganographic, not encrypted - needs the key.");
+    taCovChan = txtField(page, "channel hash (hex, 0x08 = LongFast)", s_covChan);
+    fieldLabel(page, "send as (borrowed sender; random each message if unset)");
+    ddCovX = lv_dropdown_create(page);
+    { String o = "(random sender)";
+      if (nodeDbCount()) { String rest; covNodeOptions(rest); o += "\n"; o += rest; }
+      lv_dropdown_set_options(ddCovX, o.c_str()); }
+    fullWidth(ddCovX);
+    focusable(ddCovX);
+    ddCovY = nullptr;  // broadcast - no recipient
+    taCovKey = txtField(page, "mesh channel PSK base64", s_covKeyB64);
+  }
   addBtn(page, LV_SYMBOL_OK " Apply & Listen", covertApplyCb);
   addBack(page, openCovert);
-  lv_group_focus_obj(swCovStego);
+  lv_group_focus_obj(ddCovMethod);
 }
 static void covertSendCb(lv_event_t *) {
   const char *t = lv_textarea_get_text(taCovText);
@@ -2452,9 +2483,10 @@ static void openCovert(lv_event_t *) {
   lv_obj_set_width(bk, LV_SIZE_CONTENT);
   s_backCb = utilsBackCb;
   lv_obj_t *chl = lv_label_create(top);
-  char cn[36];
-  snprintf(cn, sizeof(cn), "!%08x>!%08x", (unsigned)s_covX, (unsigned)s_covY);
-  lv_label_set_text(chl, s_covX && s_covY ? cn : "(set up identities + key)");
+  char cn[40];
+  if (s_covStego) snprintf(cn, sizeof(cn), "stego ch=0x%02x", (unsigned)strtoul(s_covChan, nullptr, 16));
+  else snprintf(cn, sizeof(cn), "!%08x>!%08x", (unsigned)s_covX, (unsigned)s_covY);
+  lv_label_set_text(chl, (s_covStego || (s_covX && s_covY)) ? cn : "(set up in the gear page)");
   lv_obj_set_flex_grow(chl, 1);
   lv_obj_set_style_text_color(chl, lv_color_hex(0xbd93f9), 0);
   lv_obj_set_style_text_align(chl, LV_TEXT_ALIGN_RIGHT, 0);
