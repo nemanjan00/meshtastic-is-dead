@@ -14,6 +14,7 @@
 #include <ESPAsyncWebServer.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_sntp.h>
 
 #include <pb_decode.h>
 #include <pb_encode.h>
@@ -251,6 +252,18 @@ static void wifiApply() {
         wifiCacheSta();
         g_wifiState = hackmesh_WifiState_WIFI_STATE_CONNECTED;
         logf("wifi: STA up ip=%s (reach the dashboard here)", g_st.sta_ip);
+        // NTP: real UTC epoch for logs/captures on RTC-less boards (Heltec) and
+        // drift correction on RTC ones. configTime starts SNTP (async); the sync
+        // callback adopts the time via powerSetTime (system clock + RTC write).
+        configTime(0, 0, "pool.ntp.org");  // device clock is UTC (TZ=UTC0)
+        static bool s_ntpHooked = false;
+        if (!s_ntpHooked) {
+          s_ntpHooked = true;
+          sntp_set_time_sync_notification_cb([](struct timeval *) {
+            powerSetTime(time(nullptr));  // sntp task: powerSetTime is any-task-safe
+            logf("ntp: time synced (%lu)", (unsigned long)time(nullptr));
+          });
+        }
       } else if (e == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
         bool wasUp = (g_wifiState == hackmesh_WifiState_WIFI_STATE_CONNECTED);
         wifiClearSta();
