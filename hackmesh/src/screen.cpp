@@ -2085,6 +2085,13 @@ static void idNodeInfoCb(lv_event_t *) {
   }
   postCmd(CMD_CHAT, hackmesh_Chat_fields, ch);
 }
+static void idRandomCb(lv_event_t *) {
+  uint32_t id = esp_random();
+  if (!id || id == 0xFFFFFFFF) id ^= 0x5A5A5A5A;  // dodge the empty/broadcast ids
+  char idhex[12];
+  snprintf(idhex, sizeof(idhex), "%08x", (unsigned)id);
+  lv_textarea_set_text(taIdId, idhex);  // fill only - Save still commits it
+}
 static void openIdentity(lv_event_t *) {
   s_meshFocus = 4;  // our entry in the Meshtastic settings menu
   page = newPage("Identity");
@@ -2095,6 +2102,7 @@ static void openIdentity(lv_event_t *) {
   char idhex[12];
   snprintf(idhex, sizeof(idhex), "%08x", (unsigned)me.id);
   taIdId = txtField(page, "node id (hex)", idhex);
+  addBtn(page, LV_SYMBOL_REFRESH " Random id", idRandomCb);
   taIdLong = txtField(page, "long name", me.long_name);
   taIdShort = txtField(page, "short name", me.short_name);
   addBtn(page, LV_SYMBOL_SAVE " Save identity", idSaveCb);
