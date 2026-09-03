@@ -25,7 +25,7 @@ static volatile bool s_active = false;
 static volatile int s_rssi = -999;
 static volatile uint32_t s_seen = 0;
 static volatile uint32_t s_last = 0;
-static volatile uint8_t s_hop = 1;   // 1 = direct only; bump if the target won't reply
+static volatile uint8_t s_hop = 0;   // 0 = direct only (hop_limit 0 => not rebroadcast); bump if the target won't reply direct
 static volatile bool s_probe = true;   // ON by default (can crash buggy 2.7.x nodes that
                                        // watchdog when replying to an unknown source id)
 static volatile uint32_t s_period = 1000;  // probe interval (ms), adjustable in the DF view
@@ -65,7 +65,7 @@ uint32_t dfAgeMs() { return s_seen ? millis() - s_seen : 0xFFFFFFFFu; }
 uint32_t dfTarget() { return s_target; }
 uint8_t dfTargetChan() { return s_chan; }
 uint32_t dfSource() { return s_from; }
-void dfSetHop(uint8_t h) { s_hop = h ? h : 1; }
+void dfSetHop(uint8_t h) { s_hop = h; }  // 0 allowed = direct only
 uint8_t dfHop() { return s_hop; }
 void dfSetPeriod(uint32_t ms) { s_period = ms < 200 ? 200 : ms; }
 uint32_t dfPeriod() { return s_period; }

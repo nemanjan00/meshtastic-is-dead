@@ -3151,7 +3151,7 @@ static void openDFView() {
   char h[20];
   snprintf(h, sizeof(h), "hop limit: %u", dfHop());
   addBtn(page, h, [](lv_event_t *e) {
-    dfSetHop(dfHop() >= 3 ? 1 : dfHop() + 1);
+    dfSetHop(dfHop() >= 3 ? 0 : dfHop() + 1);  // cycle 0(direct)->1->2->3->0
     char hh[20];
     snprintf(hh, sizeof(hh), "hop limit: %u", dfHop());
     lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
