@@ -3148,14 +3148,8 @@ static void openDFView() {
   lv_chart_set_all_value(dfChart, dfSeries, LV_CHART_POINT_NONE);  // empty until first reading
   // Relabel in place (never rebuild the page) so the encoder keeps its focus.
   switchRow(page, "probe (off = passive; may crash buggy nodes)", dfProbe(), dfProbeToggleCb);
-  char h[20];
-  snprintf(h, sizeof(h), "hop limit: %u", dfHop());
-  addBtn(page, h, [](lv_event_t *e) {
-    dfSetHop(dfHop() >= 3 ? 0 : dfHop() + 1);  // cycle 0(direct)->1->2->3->0
-    char hh[20];
-    snprintf(hh, sizeof(hh), "hop limit: %u", dfHop());
-    lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), hh);
-  });
+  // DF is always direct-only (hop 0): a relayed reply gives no direction, so there
+  // is no hop-limit control — the probe never leaves the direct RF neighborhood.
   addBtn(page, "Stop", [](lv_event_t *) { dfSetActive(false); audioStop(); openDF(nullptr); });
   addBack(page, [](lv_event_t *) { dfSetActive(false); audioStop(); openUtils(nullptr); });
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top so name + RSSI are visible
