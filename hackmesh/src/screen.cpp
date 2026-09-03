@@ -449,36 +449,40 @@ static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_RELEASED;
     return;
   }
-  // An OPEN dropdown owns the wheel: hand it focus + edit-mode, so a roll moves
-  // the SELECTION inside the list instead of moving FOCUS out (navigate mode)
-  // and closing it. A touch/tap opens the dropdown without touching the group,
-  // so without this the trackball/wheel can never scroll a touch-opened list.
-  // The reverse also needs handling: a dropdown CLOSED by touch or ESC leaves
-  // the group stuck in edit-mode (LVGL only resets it on ENCODER commits) and
-  // the next roll would REOPEN the list - so drop edit-mode then. But that reset
-  // must fire ONLY on a real open->close (touch/ESC), NOT during the encoder/ball
-  // OPEN transition (LVGL sets edit-mode a cycle before is_open() turns true) —
-  // clearing edit-mode there cancels the open and slams the list shut (the "dropdown
-  // instacloses with the ball" bug). s_ddWasOpen gates it to an actual prior-open.
-  static bool s_ddWasOpen = false;
+  // Dropdown + wheel. LVGL natively scrolls a dropdown OPENED by the encoder/ball
+  // press (it enters edit-mode, and a roll moves the highlighted option). But a
+  // dropdown opened by TOUCH leaves the group in NAV mode, so a ball roll would move
+  // FOCUS and close the list. The old approach forced the group into edit-mode +
+  // focus to "grab" it — which raced LVGL's own open/close and slammed the list shut
+  // (instaclose). Instead, when a touch-opened list is up, drive it DIRECTLY and
+  // never touch group focus/edit-mode: the ball rolls its selection, a ball press
+  // commits (fires VALUE_CHANGED) + closes. Encoder-opened lists (edit-mode already
+  // set) are left entirely to LVGL.
   lv_group_t *g = s_encIndev ? s_encIndev->group : nullptr;  // no lv_indev_get_group() in LVGL 8.4
-  if (g) {
-    lv_obj_t *open = nullptr;
+  lv_obj_t *ddOpen = nullptr;
+  if (g)
     for (lv_obj_t *o = (lv_obj_t *)_lv_ll_get_head(&g->obj_ll); o;
          o = (lv_obj_t *)_lv_ll_get_next(&g->obj_ll, o))
-      if (lv_obj_check_type(o, &lv_dropdown_class) && lv_dropdown_is_open(o)) { open = o; break; }
-    if (open) {
-      s_ddWasOpen = true;
-      if (!lv_group_get_editing(g) || lv_group_get_focused(g) != open) {
-        lv_group_set_editing(g, true);  // BEFORE focus: focusing an open dropdown in nav mode closes it
-        lv_group_focus_obj(open);
+      if (lv_obj_check_type(o, &lv_dropdown_class) && lv_dropdown_is_open(o)) { ddOpen = o; break; }
+  static bool s_ddPress = false;
+  if (ddOpen && !lv_group_get_editing(g)) {  // TOUCH-opened (encoder-open would be in edit-mode)
+    if (d) {  // roll the highlighted option, clamped; consume so the group can't move focus/close
+      uint16_t cnt = lv_dropdown_get_option_cnt(ddOpen);
+      if (cnt) {
+        int32_t sel = (int32_t)lv_dropdown_get_selected(ddOpen) + d;
+        sel = sel < 0 ? 0 : (sel >= (int32_t)cnt ? cnt - 1 : sel);
+        lv_dropdown_set_selected(ddOpen, (uint16_t)sel);
       }
-    } else if (s_ddWasOpen) {  // was open last cycle, now closed -> a real close, reset edit-mode
-      s_ddWasOpen = false;
-      lv_obj_t *foc = lv_group_get_focused(g);
-      if (foc && lv_group_get_editing(g) && lv_obj_check_type(foc, &lv_dropdown_class))
-        lv_group_set_editing(g, false);
+      d = 0;
     }
+    if (press && !s_ddPress) {  // ball press (rising edge): commit + close
+      lv_event_send(ddOpen, LV_EVENT_VALUE_CHANGED, nullptr);
+      lv_dropdown_close(ddOpen);
+    }
+    s_ddPress = press;
+    press = false;  // consume the press so LVGL doesn't toggle the list under us
+  } else {
+    s_ddPress = press;
   }
   data->enc_diff = (int16_t)d;
   data->state = press ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
