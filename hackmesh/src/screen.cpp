@@ -449,41 +449,13 @@ static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_RELEASED;
     return;
   }
-  // Dropdown + wheel. LVGL natively scrolls a dropdown OPENED by the encoder/ball
-  // press (it enters edit-mode, and a roll moves the highlighted option). But a
-  // dropdown opened by TOUCH leaves the group in NAV mode, so a ball roll would move
-  // FOCUS and close the list. The old approach forced the group into edit-mode +
-  // focus to "grab" it — which raced LVGL's own open/close and slammed the list shut
-  // (instaclose). Instead, when a touch-opened list is up, drive it DIRECTLY and
-  // never touch group focus/edit-mode: the ball rolls its selection, a ball press
-  // commits (fires VALUE_CHANGED) + closes. Encoder-opened lists (edit-mode already
-  // set) are left entirely to LVGL.
-  lv_group_t *g = s_encIndev ? s_encIndev->group : nullptr;  // no lv_indev_get_group() in LVGL 8.4
-  lv_obj_t *ddOpen = nullptr;
-  if (g)
-    for (lv_obj_t *o = (lv_obj_t *)_lv_ll_get_head(&g->obj_ll); o;
-         o = (lv_obj_t *)_lv_ll_get_next(&g->obj_ll, o))
-      if (lv_obj_check_type(o, &lv_dropdown_class) && lv_dropdown_is_open(o)) { ddOpen = o; break; }
-  static bool s_ddPress = false;
-  if (ddOpen && !lv_group_get_editing(g)) {  // TOUCH-opened (encoder-open would be in edit-mode)
-    if (d) {  // roll the highlighted option, clamped; consume so the group can't move focus/close
-      uint16_t cnt = lv_dropdown_get_option_cnt(ddOpen);
-      if (cnt) {
-        int32_t sel = (int32_t)lv_dropdown_get_selected(ddOpen) + d;
-        sel = sel < 0 ? 0 : (sel >= (int32_t)cnt ? cnt - 1 : sel);
-        lv_dropdown_set_selected(ddOpen, (uint16_t)sel);
-      }
-      d = 0;
-    }
-    if (press && !s_ddPress) {  // ball press (rising edge): commit + close
-      lv_event_send(ddOpen, LV_EVENT_VALUE_CHANGED, nullptr);
-      lv_dropdown_close(ddOpen);
-    }
-    s_ddPress = press;
-    press = false;  // consume the press so LVGL doesn't toggle the list under us
-  } else {
-    s_ddPress = press;
-  }
+  // Pure pass-through: the encoder/ball drives LVGL natively. Ball-open + ball-scroll
+  // of a dropdown works this way (LVGL enters edit-mode on the press). We do NOT try
+  // to make the ball scroll a TOUCH-opened dropdown here — every attempt to grab/drive
+  // an already-open list from this read_cb raced LVGL's own open/close state and
+  // produced instaclose / phantom-open glitches. Touch-opened dropdowns are selected
+  // by touch (tap an option); rolling the ball just navigates as usual. If ball-scroll
+  // of a touch-opened list is wanted, it needs to be done on-bench with indev logging.
   data->enc_diff = (int16_t)d;
   data->state = press ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
