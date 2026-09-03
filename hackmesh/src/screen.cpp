@@ -455,11 +455,12 @@ static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
   // so without this the trackball/wheel can never scroll a touch-opened list.
   // The reverse also needs handling: a dropdown CLOSED by touch or ESC leaves
   // the group stuck in edit-mode (LVGL only resets it on ENCODER commits) and
-  // the next roll would REOPEN the list - so drop edit-mode then.
-  // TOUCH BOARDS ONLY (T-Deck): on an encoder-only board (T-Pager) dropdowns are
-  // opened by the encoder press, which LVGL already edit-mode-handles natively —
-  // running this then races LVGL at the open transition and slams the list shut.
-#if defined(BOARD_HAS_GT911)
+  // the next roll would REOPEN the list - so drop edit-mode then. But that reset
+  // must fire ONLY on a real open->close (touch/ESC), NOT during the encoder/ball
+  // OPEN transition (LVGL sets edit-mode a cycle before is_open() turns true) —
+  // clearing edit-mode there cancels the open and slams the list shut (the "dropdown
+  // instacloses with the ball" bug). s_ddWasOpen gates it to an actual prior-open.
+  static bool s_ddWasOpen = false;
   lv_group_t *g = s_encIndev ? s_encIndev->group : nullptr;  // no lv_indev_get_group() in LVGL 8.4
   if (g) {
     lv_obj_t *open = nullptr;
@@ -467,17 +468,18 @@ static void encReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
          o = (lv_obj_t *)_lv_ll_get_next(&g->obj_ll, o))
       if (lv_obj_check_type(o, &lv_dropdown_class) && lv_dropdown_is_open(o)) { open = o; break; }
     if (open) {
+      s_ddWasOpen = true;
       if (!lv_group_get_editing(g) || lv_group_get_focused(g) != open) {
         lv_group_set_editing(g, true);  // BEFORE focus: focusing an open dropdown in nav mode closes it
         lv_group_focus_obj(open);
       }
-    } else {
+    } else if (s_ddWasOpen) {  // was open last cycle, now closed -> a real close, reset edit-mode
+      s_ddWasOpen = false;
       lv_obj_t *foc = lv_group_get_focused(g);
       if (foc && lv_group_get_editing(g) && lv_obj_check_type(foc, &lv_dropdown_class))
         lv_group_set_editing(g, false);
     }
   }
-#endif  // BOARD_HAS_GT911 (touch-opened dropdown scroll)
   data->enc_diff = (int16_t)d;
   data->state = press ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -573,11 +575,17 @@ static void sleepMsSave() {
 // Wake the panel (UI task only — touches the display bus via the backlight).
 // Returns true if it was actually asleep, so the caller can swallow the input
 // that woke it (a keypress that wakes shouldn't also register).
+#if defined(KB_BL_PIN)
+static uint8_t s_kbBright = 0;  // keyboard LED level (toggleKbBacklight, below)
+#endif
 static bool screenWake() {
   s_lastInputMs = millis();
   if (!s_asleep) return false;
   s_asleep = false;
   gfx.setBrightness(s_brightness);
+#if defined(KB_BL_PIN)
+  ledcWrite(KB_BL_PIN, s_kbBright);  // restore the keyboard LED (sleep killed it)
+#endif
   s_wokeGuardUntil = s_lastInputMs + 1500;  // don't let the waking hold fire a long-press
   return true;
 }
@@ -602,7 +610,6 @@ static void toggleBacklight() {
 // with KB_BL_PIN in board.h (T-Pager: GPIO46) get this; on the T-Deck GPIO46 is
 // a strapping pin and the keyboard has its own MCU-driven backlight.
 #if defined(KB_BL_PIN)
-static uint8_t s_kbBright = 0;
 static void kbBacklightSave() {
   Preferences p;
   if (p.begin("hm-scr", false)) { p.putUChar("kbbl", s_kbBright); p.end(); }
@@ -4748,6 +4755,9 @@ void screenService() {
   if (!s_asleep && s_sleepOn && s_sleepMs && (int32_t)(now - s_lastInputMs) >= (int32_t)s_sleepMs) {
     s_asleep = true;
     gfx.setBrightness(0);  // backlight off; LVGL keeps running underneath
+#if defined(KB_BL_PIN)
+    ledcWrite(KB_BL_PIN, 0);  // keyboard LED sleeps with the panel (restored on wake)
+#endif
   }
   bool wokeGrace = (int32_t)(now - s_wokeGuardUntil) < 0;  // just woke: ignore button-holds
 
