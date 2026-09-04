@@ -254,11 +254,17 @@ const nodeName = (nid) => {
 // the chat panel renders from the same stream (no separate on-device history feed).
 // Called INSIDE a reactive render so its ui.packets/dec reads track for updates.
 export function chatTextMessages(channelHash) {
-  const chan = channelHash | 0, out = [];
+  const chan = channelHash | 0, out = [], seen = new Set();
   for (const p of ui.packets) {
     const d = dec[p.id];
     if (d && d.mode === "schema" && d.data && d.data.portnum === "TEXT_MESSAGE_APP"
         && p.hdr && p.hdr.ok && p.hdr.channel === chan) {
+      // Collapse relayed copies of the same message — same origin + mesh packet id
+      // — to a single line, like the device's chat ring. The analyzer still keeps
+      // every hop; only this chat view dedupes. (mid is always nonzero for real text.)
+      const key = (p.hdr.from >>> 0) + ":" + (p.hdr.mid >>> 0);
+      if (seen.has(key)) continue;
+      seen.add(key);
       out.push({ id: p.id, from: p.hdr.from, name: nodeLabel(p.hdr.from), mine: p.direction === 2,
                  text: typeof d.data.payload === "string" ? d.data.payload : "" });
     }
@@ -392,7 +398,7 @@ export function addFrame(frame, meta) {
   const p = { id: ++seq, ...frame, ...(meta || {}) };
   byId.set(p.id, p);
   p.hdr = d.ok
-    ? { ok: true, from: hv(d, "from"), to: hv(d, "to"), channel: hv(d, "channel") }
+    ? { ok: true, from: hv(d, "from"), to: hv(d, "to"), channel: hv(d, "channel"), mid: hv(d, "id") >>> 0 }
     : { ok: false };
   if (p.hdr.ok && !seen.channels[p.hdr.channel]) seen.channels = { ...seen.channels, [p.hdr.channel]: 1 };
   if (p.hdr.ok) noteNodeChan(p.hdr.from, p.hdr.channel);  // remember this node's channel
