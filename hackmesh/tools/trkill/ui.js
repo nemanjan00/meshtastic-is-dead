@@ -15,7 +15,7 @@
 import { state, el, when } from "@nemanjan00/qrp";
 import { api, parseKeyB64, parseNodeId } from "../../web/src/client.js";  // shared transport (HTTP or USB serial) + input parsers
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
-import { pref } from "../../web/app.js";  // Simplified/Advanced mode (import cycle safe — render-time)
+import { pref, hx, numFromHex } from "../../web/app.js";  // Simplified/Advanced mode + channel-hash 0xNN formatting (import cycle safe — render-time)
 
 
 const tk = state({
@@ -131,7 +131,8 @@ function view() {
     // Advanced only: the channel dropdown above already prefills hash + key.
     when(() => pref.advanced, () => el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel hash"),
-      el("input", { class: "blast-in sm", bind: [tk, "channel"] }),
+      el("input", { class: "blast-in sm", spellcheck: "false", value: () => "0x" + hx(tk.channel & 0xff, 2),
+        onchange: (e) => { const v = numFromHex(e.target.value); if (v !== null) tk.channel = v & 0xff; } }),
       el("span", { class: "keylbl" }, "key (base64)"),
       el("input", { class: "blast-in", bind: [tk, "key"] }),
     ])),

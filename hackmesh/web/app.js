@@ -409,6 +409,7 @@ const portnumOf = (p) => (dec[p.id] ? dec[p.id].data && dec[p.id].data.portnum :
 export { ui };
 export { pref }; // Simplified/Advanced mode — tool modules hide hash/key on it
 export { nodes, nodesMeta, nodeChan }; // node registry + channel memory for tool UIs (attack pickers)
+export { hx, numFromHex }; // channel-hash formatting — tool UIs show the hash as 0xNN, like the analyzer/settings
 export { Envelope, NodeBlast } from "./src/meshschema.js"; // re-export for headless tests
 
 // --- filtering: ONE derived pass -> tracked view.list (newest-first) ----------
