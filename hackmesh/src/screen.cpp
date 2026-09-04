@@ -1007,7 +1007,27 @@ static void pageHeader(lv_obj_t *parent, const char *title) {
   lv_obj_set_style_bg_color(line, thm(C_LINE), 0);
   lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
 }
+// ---- On-device node typeahead: a filter box + a results dropdown ------------
+// Replaces the old node dropdowns that listed only the first 100 entries (so a
+// node heard after boot, landing past the slice, was unpickable). Type a name or
+// !hexid to filter the whole node DB; matches populate the dropdown and a parallel
+// hits[] maps the selection back to a node number (robust if the DB reorders
+// between build and pick). It composes the SAME textarea + dropdown widgets the
+// other pages use, so the encoder/keyboard input path is unchanged.
+#define TA_MAX_HITS 80
+struct NodeTA {
+  lv_obj_t *filter;
+  lv_obj_t *dd;
+  uint32_t *target;         // node number written on pick (0 = placeholder / none)
+  const char *placeholder;  // option-0 label, or nullptr when a node is required
+  uint32_t hits[TA_MAX_HITS];
+  int hitCount;
+};
+static NodeTA s_taPool[4];  // up to 4 pickers per page (routepoison/covert use 2)
+static int s_taUsed = 0;    // reset each page build (newPage)
+
 static lv_obj_t *newPage(const char *title) {
+  s_taUsed = 0;  // hand out fresh typeahead slots for this page
   killPage();  // delete the outgoing page (async) before building the new one
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
@@ -1226,36 +1246,96 @@ static lv_obj_t *switchRow(lv_obj_t *parent, const char *label, bool on, lv_even
 static lv_obj_t *ddRegion, *ddModem, *ddMode, *taSsid, *taPass, *taApSsid, *taApPass, *ddRadio, *ddHop;
 static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKey, *ddBlChan, *ddBlPreset;
 static lv_obj_t *swBlWantResp;  // "want response" toggle - provoke NodeInfo replies
-static lv_obj_t *ddImpNode, *ddImpChan, *taImpChan, *taImpKey, *taImpText, *swImpWipe;
+static lv_obj_t *ddImpChan, *taImpChan, *taImpKey, *taImpText, *swImpWipe;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
 static uint32_t s_atkNode = 0;  // attack target stashed via Node DB "Use for attacks"
-// Sync an armed-target static with its node dropdown on page open, so the
-// displayed selection always matches the node an attack would actually hit
-// (the statics survive page opens; the dropdowns otherwise default to the
-// first row and lie). off = index of the first real node in the options
-// (1 when a "(all)"-style placeholder leads, 0 otherwise). Returns true when
-// the node is still armed but BEYOND the dropdown's 100-entry slice - the
-// caller shows it in a label instead (the dropdown can't display it). A node
-// gone from the DB resets the static to 0, making "(all)"/nothing truthful.
-static bool atkSync(lv_obj_t *dd, uint32_t *target, int off) {
-  if (!*target) return false;
-  int n = nodeDbCount();
-  int slice = n > 100 ? 100 : n;  // the dropdowns only list the first 100
-  for (int i = 0; i < slice; i++) {
-    uint32_t num = 0;
-    if (nodeDbAt(i, &num, nullptr, 0, nullptr) && num == *target) {
-      lv_dropdown_set_selected(dd, i + off);
-      return false;
-    }
-  }
-  for (int i = 100; i < n; i++) {  // beyond the slice: still in the DB?
-    uint32_t num = 0;
-    if (nodeDbAt(i, &num, nullptr, 0, nullptr) && num == *target) return true;
-  }
-  *target = 0;  // gone from the DB (or DB empty)
-  return false;
+// --- node typeahead implementation (widgets composed in nodeTypeahead) -------
+static bool taMatch(const char *name, uint32_t num, const char *qLower) {
+  if (!qLower || !qLower[0]) return true;
+  char nl[48];
+  strlcpy(nl, name, sizeof(nl));
+  for (char *p = nl; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;  // lower-case, no ctype dep
+  char hex[12];
+  snprintf(hex, sizeof(hex), "!%08x", (unsigned)num);  // matches "!1a2b", "1a2b", …
+  return strstr(nl, qLower) || strstr(hex, qLower);
 }
-static lv_obj_t *ddTkNode, *ddTkChan, *taTkChan, *taTkKey, *taTkInt, *taTkCount;
+static void taSyncTarget(NodeTA *ta) {
+  if (!ta->target) return;
+  int sel = lv_dropdown_get_selected(ta->dd);
+  int idx = ta->placeholder ? sel - 1 : sel;  // placeholder occupies option 0
+  *ta->target = (idx >= 0 && idx < ta->hitCount) ? ta->hits[idx] : 0;
+}
+static void taRebuild(NodeTA *ta) {
+  char q[40];
+  strlcpy(q, lv_textarea_get_text(ta->filter), sizeof(q));
+  for (char *p = q; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;
+  String o;
+  if (ta->placeholder) o = ta->placeholder;
+  ta->hitCount = 0;
+  int n = nodeDbCount();
+  for (int i = 0; i < n && ta->hitCount < TA_MAX_HITS; i++) {
+    char nm[48];
+    uint32_t num;
+    if (!nodeDbAt(i, &num, nm, sizeof(nm), nullptr)) continue;
+    if (!taMatch(nm, num, q)) continue;
+    if (o.length()) o += "\n";
+    o += nm;
+    ta->hits[ta->hitCount++] = num;
+  }
+  if (o.length() == 0) o = "(no match)";  // no placeholder and nothing matched
+  lv_dropdown_set_options(ta->dd, o.c_str());
+  lv_dropdown_set_selected(ta->dd, 0);
+}
+static void taFilterCb(lv_event_t *e) {  // typing re-filters the results
+  NodeTA *ta = (NodeTA *)lv_event_get_user_data(e);
+  taRebuild(ta);
+  taSyncTarget(ta);
+}
+static void taSelCb(lv_event_t *e) { taSyncTarget((NodeTA *)lv_event_get_user_data(e)); }
+
+// Build a node picker: a search field + a results dropdown. Writes the chosen node
+// number into *target (0 when `placeholder` is shown / selected, e.g. "(all)").
+// Pass placeholder=nullptr when a node is required (option 0 is the first match).
+static NodeTA *nodeTypeahead(lv_obj_t *parent, const char *label, uint32_t *target,
+                             const char *placeholder) {
+  NodeTA *ta = &s_taPool[s_taUsed < 4 ? s_taUsed : 3];
+  if (s_taUsed < 4) s_taUsed++;
+  ta->target = target;
+  ta->placeholder = placeholder;
+  ta->hitCount = 0;
+  fieldLabel(parent, label);
+  ta->filter = lv_textarea_create(parent);
+  lv_textarea_set_one_line(ta->filter, true);
+  lv_textarea_set_placeholder_text(ta->filter, "type a name or !id to search");
+  fullWidth(ta->filter);
+  focusable(ta->filter);
+  lv_obj_add_event_cb(ta->filter, taFilterCb, LV_EVENT_VALUE_CHANGED, ta);
+  ta->dd = lv_dropdown_create(parent);
+  lv_dropdown_set_options(ta->dd, placeholder ? placeholder : "(no match)");
+  fullWidth(ta->dd);
+  focusable(ta->dd);
+  lv_obj_add_event_cb(ta->dd, taSelCb, LV_EVENT_VALUE_CHANGED, ta);
+  taRebuild(ta);
+  // Preselect (e.g. a node stashed by "Use for attacks", or the current target):
+  // if it isn't in the default unfiltered slice, seed the filter with its id so it
+  // shows, then select it. If it's gone from the DB, falls back to option 0.
+  if (target && *target) {
+    uint32_t want = *target;  // stable: set_text below fires taFilterCb, which can clear *target
+    int found = -1;
+    for (int i = 0; i < ta->hitCount; i++) if (ta->hits[i] == want) { found = i; break; }
+    if (found < 0) {
+      char idb[12];
+      snprintf(idb, sizeof(idb), "!%08x", (unsigned)want);
+      lv_textarea_set_text(ta->filter, idb);  // fires taFilterCb -> taRebuild (fills hits[])
+      for (int i = 0; i < ta->hitCount; i++) if (ta->hits[i] == want) { found = i; break; }
+    }
+    if (found >= 0) lv_dropdown_set_selected(ta->dd, found + (placeholder ? 1 : 0));
+  }
+  taSyncTarget(ta);  // *target := the selected hit (restores `want`, or first/placeholder)
+  return ta;
+}
+
+static lv_obj_t *ddTkChan, *taTkChan, *taTkKey, *taTkInt, *taTkCount;
 static uint32_t s_tkTarget = 0;  // victim node num picked in the TR-crash page
 static lv_obj_t *taIdId, *taIdLong, *taIdShort, *ddIdChan;  // Identity page fields
 static lv_obj_t *ddChatChan, *taChatChan, *taChatKey, *taChatPort, *taChatText;
@@ -1862,10 +1942,6 @@ static void openBlast(lv_event_t *) {
   lv_group_focus_obj(taBlNames);
 }
 // ---- Impersonate: send one spoofed text message as a picked node ------------
-static void impNodePickCb(lv_event_t *) {
-  uint32_t num = 0;
-  if (nodeDbAt(lv_dropdown_get_selected(ddImpNode), &num, nullptr, 0, nullptr)) s_impFrom = num;
-}
 static void impChanPickCb(lv_event_t *) {
   int sel = lv_dropdown_get_selected(ddImpChan);  // 0 = (custom) -> leave fields
   if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
@@ -1915,30 +1991,8 @@ static void openImpersonate(lv_event_t *) {
   page = newPage("Impersonate");
   channelsGet(&g_chans);
   keysGet(&g_keys);
-  fieldLabel(page, "spoof as node (from Node DB)");
-  ddImpNode = lv_dropdown_create(page);
-  { String o;
-    int n = nodeDbCount();
-    if (n > 100) n = 100;  // most-recent slice keeps the on-device picker usable
-    for (int i = 0; i < n; i++) {
-      char nm[48];
-      uint32_t num;
-      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-      if (i) o += "\n";
-      o += nm;
-    }
-    if (!n) o = "(no nodes heard yet)";
-    lv_dropdown_set_options(ddImpNode, o.c_str()); }
-  fullWidth(ddImpNode);
-  lv_obj_add_event_cb(ddImpNode, impNodePickCb, LV_EVENT_VALUE_CHANGED, NULL);
-  focusable(ddImpNode);
   if (s_atkNode) s_impFrom = s_atkNode;  // stashed via Node DB "Use for attacks"
-  if (atkSync(ddImpNode, &s_impFrom, 0)) {  // armed but beyond the shown slice
-    char t[48];
-    snprintf(t, sizeof(t), "spoof as: !%08x (from Node DB)", (unsigned)s_impFrom);
-    fieldLabel(page, t);
-  }
-  if (!s_impFrom) impNodePickCb(nullptr);  // arm the displayed (first) node
+  nodeTypeahead(page, "spoof as node (from Node DB)", &s_impFrom, nullptr);  // node required
   fieldLabel(page, "channel (prefills hash + key)");
   ddImpChan = lv_dropdown_create(page);
   { String o = "(custom)";
@@ -1963,7 +2017,7 @@ static void openImpersonate(lv_event_t *) {
 // heard nothing. Sniffing needs no key (plaintext header); the forged acks
 // use the channel key like everything else.
 static uint32_t s_gaVictim = 0;
-static lv_obj_t *ddGaVictim = nullptr, *ddGaChan = nullptr, *taGaChan = nullptr, *taGaKey = nullptr;
+static lv_obj_t *ddGaChan = nullptr, *taGaChan = nullptr, *taGaKey = nullptr;
 static lv_obj_t *swGaNak = nullptr;
 static void cmdGhostAck(bool stop) {
   hackmesh_GhostAck ga = hackmesh_GhostAck_init_zero;
@@ -2013,32 +2067,8 @@ static void openGhostAck(lv_event_t *) {
   gaStatus = lv_label_create(page);
   lv_label_set_text(gaStatus, ghostAckRunning() ? LV_SYMBOL_PLAY " running" : LV_SYMBOL_STOP " idle");
   lv_obj_set_style_text_color(gaStatus, ghostAckRunning() ? lv_color_hex(0xff5555) : thm(C_DIM2), 0);
-  fieldLabel(page, "victim (only DMs TO them; 1st = all)");
-  ddGaVictim = lv_dropdown_create(page);
-  { String o = "(all)";
-    int n = nodeDbCount();
-    if (n > 100) n = 100;
-    for (int i = 0; i < n; i++) {
-      char nm[48];
-      uint32_t num;
-      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-      o += "\n";
-      o += nm;
-    }
-    lv_dropdown_set_options(ddGaVictim, o.c_str()); }
-  fullWidth(ddGaVictim);
-  focusable(ddGaVictim);
-  lv_obj_add_event_cb(ddGaVictim, [](lv_event_t *) {
-    int sel = lv_dropdown_get_selected(ddGaVictim);
-    uint32_t num = 0;
-    s_gaVictim = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
-  }, LV_EVENT_VALUE_CHANGED, NULL);
   if (s_atkNode) s_gaVictim = s_atkNode;  // stashed via Node DB "Use for attacks"
-  if (atkSync(ddGaVictim, &s_gaVictim, 1)) {  // armed but beyond the shown slice
-    char t[48];
-    snprintf(t, sizeof(t), "victim: !%08x (from Node DB)", (unsigned)s_gaVictim);
-    fieldLabel(page, t);
-  }
+  NodeTA *taGa = nodeTypeahead(page, "victim (only DMs TO them; blank = all)", &s_gaVictim, "(all)");
   swGaNak = switchRow(page, "NAK mode (false failure; off = false \xE2\x9C\x93)", false, nullptr);
   fieldLabel(page, "channel (prefills hash + key)");
   ddGaChan = lv_dropdown_create(page);
@@ -2064,13 +2094,13 @@ static void openGhostAck(lv_event_t *) {
   addBtn(page, LV_SYMBOL_PLAY " Start ghost", gaStartCb);
   addBtn(page, LV_SYMBOL_STOP " Stop", gaStopCb);
   addBack(page, attackBackCb);
-  lv_group_focus_obj(ddGaVictim);
+  lv_group_focus_obj(taGa->filter);
 }
 
 // ---- Route Poison: forged traceroute responses rewrite next_hop tables ----
 // (tools/routepoison, docs/routing-forgery.md). route[] = [victim, US, target]
 // => every poisonable hearer routes DMs for the tail via our byte.
-static lv_obj_t *ddRpVictim = nullptr, *ddRpTarget = nullptr, *taRpUs = nullptr, *taRpInt = nullptr;
+static lv_obj_t *taRpUs = nullptr, *taRpInt = nullptr;
 static lv_obj_t *ddRpChan = nullptr, *taRpChan = nullptr, *taRpKey = nullptr;
 static uint32_t s_rpVictim = 0, s_rpTarget = 0;
 static void cmdRoutePoison(bool stop) {
@@ -2125,56 +2155,8 @@ static void openRoutePoison(lv_event_t *) {
   char usDef[12];
   snprintf(usDef, sizeof(usDef), "%08x", (unsigned)me.id);
   taRpUs = txtField(page, "steer traffic to id hex (usually us)", usDef);
-  fieldLabel(page, "victim whose table is poisoned (1st = any)");
-  ddRpVictim = lv_dropdown_create(page);
-  { String o = "(any hearer)";
-    int n = nodeDbCount();
-    if (n > 100) n = 100;
-    for (int i = 0; i < n; i++) {
-      char nm[48];
-      uint32_t num;
-      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-      o += "\n";
-      o += nm;
-    }
-    lv_dropdown_set_options(ddRpVictim, o.c_str()); }
-  fullWidth(ddRpVictim);
-  focusable(ddRpVictim);
-  lv_obj_add_event_cb(ddRpVictim, [](lv_event_t *) {
-    int sel = lv_dropdown_get_selected(ddRpVictim);
-    uint32_t num = 0;
-    s_rpVictim = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
-  }, LV_EVENT_VALUE_CHANGED, NULL);
-  fieldLabel(page, "target to steer traffic for (1st = blackhole)");
-  ddRpTarget = lv_dropdown_create(page);
-  { String o = "(blackhole byte)";
-    int n = nodeDbCount();
-    if (n > 100) n = 100;
-    for (int i = 0; i < n; i++) {
-      char nm[48];
-      uint32_t num;
-      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-      o += "\n";
-      o += nm;
-    }
-    lv_dropdown_set_options(ddRpTarget, o.c_str()); }
-  fullWidth(ddRpTarget);
-  focusable(ddRpTarget);
-  lv_obj_add_event_cb(ddRpTarget, [](lv_event_t *) {
-    int sel = lv_dropdown_get_selected(ddRpTarget);
-    uint32_t num = 0;
-    s_rpTarget = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
-  }, LV_EVENT_VALUE_CHANGED, NULL);
-  if (atkSync(ddRpVictim, &s_rpVictim, 1)) {  // armed but beyond the shown slice
-    char t[48];
-    snprintf(t, sizeof(t), "victim: !%08x (from Node DB)", (unsigned)s_rpVictim);
-    fieldLabel(page, t);
-  }
-  if (atkSync(ddRpTarget, &s_rpTarget, 1)) {  // armed but beyond the shown slice
-    char t[48];
-    snprintf(t, sizeof(t), "target: !%08x (from Node DB)", (unsigned)s_rpTarget);
-    fieldLabel(page, t);
-  }
+  nodeTypeahead(page, "victim whose table is poisoned (blank = any)", &s_rpVictim, "(any hearer)");
+  nodeTypeahead(page, "target to steer traffic for (blank = blackhole)", &s_rpTarget, "(blackhole byte)");
   taRpInt = numField(page, "interval ms", "2000");
   fieldLabel(page, "channel (prefills hash + key)");
   ddRpChan = lv_dropdown_create(page);
@@ -2207,7 +2189,7 @@ static void openRoutePoison(lv_event_t *) {
 // Re-sends every heard packet's header with a garbage payload instantly, so
 // relays record (from,id) and drop the real packet as a dupe. No key needed.
 static uint32_t s_sqVictim = 0;
-static lv_obj_t *ddSqVictim = nullptr, *swSqDms = nullptr;
+static lv_obj_t *swSqDms = nullptr;
 static void sqStopCb(lv_event_t *) {
   hackmesh_Squat sq = hackmesh_Squat_init_zero;
   sq.stop = true;
@@ -2231,46 +2213,18 @@ static void openSquat(lv_event_t *) {
   sqStatus = lv_label_create(page);
   lv_label_set_text(sqStatus, squatRunning() ? LV_SYMBOL_PLAY " squatting" : LV_SYMBOL_STOP " idle");
   lv_obj_set_style_text_color(sqStatus, squatRunning() ? lv_color_hex(0xff5555) : thm(C_DIM2), 0);
-  fieldLabel(page, "squat packets FROM (1st = all)");
-  ddSqVictim = lv_dropdown_create(page);
-  { String o = "(all)";
-    int n = nodeDbCount();
-    if (n > 100) n = 100;
-    for (int i = 0; i < n; i++) {
-      char nm[48];
-      uint32_t num;
-      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-      o += "\n";
-      o += nm;
-    }
-    lv_dropdown_set_options(ddSqVictim, o.c_str()); }
-  fullWidth(ddSqVictim);
-  focusable(ddSqVictim);
-  lv_obj_add_event_cb(ddSqVictim, [](lv_event_t *) {
-    int sel = lv_dropdown_get_selected(ddSqVictim);
-    uint32_t num = 0;
-    s_sqVictim = (sel > 0 && nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) ? num : 0;
-  }, LV_EVENT_VALUE_CHANGED, NULL);
   if (s_atkNode) s_sqVictim = s_atkNode;  // stashed via Node DB "Use for attacks"
-  if (atkSync(ddSqVictim, &s_sqVictim, 1)) {  // armed but beyond the shown slice
-    char t[48];
-    snprintf(t, sizeof(t), "victim: !%08x (from Node DB)", (unsigned)s_sqVictim);
-    fieldLabel(page, t);
-  }
+  NodeTA *taSq = nodeTypeahead(page, "squat packets FROM (blank = all)", &s_sqVictim, "(all)");
   swSqDms = switchRow(page, "DMs only (leave broadcasts alone)", false, nullptr);
   fieldLabel(page, "relays dedup by (from,id) before decrypting;");
   fieldLabel(page, "we re-send the header first, the real packet dies as dupe.");
   addBtn(page, LV_SYMBOL_PLAY " Start squat", sqStartCb);
   addBtn(page, LV_SYMBOL_STOP " Stop", sqStopCb);
   addBack(page, attackBackCb);
-  lv_group_focus_obj(ddSqVictim);
+  lv_group_focus_obj(taSq->filter);
 }
 
 // ---- Crash (trkill): DoS a node with known crash-causing packets ------------
-static void tkNodePickCb(lv_event_t *) {
-  uint32_t num = 0;
-  if (nodeDbAt(lv_dropdown_get_selected(ddTkNode), &num, nullptr, 0, nullptr)) s_tkTarget = num;
-}
 static void tkChanPickCb(lv_event_t *) {
   int sel = lv_dropdown_get_selected(ddTkChan);  // 0 = (custom) -> leave fields
   if (sel <= 0 || sel - 1 >= (int)g_chans.channels_count) return;
@@ -2326,30 +2280,8 @@ static void openTrkill(lv_event_t *) {
   keysGet(&g_keys);
   trkillStatus = lv_label_create(page);  // live running/idle indicator (screenService)
   lv_label_set_text(trkillStatus, "");
-  fieldLabel(page, "target node to crash (from Node DB)");
-  ddTkNode = lv_dropdown_create(page);
-  { String o;
-    int n = nodeDbCount();
-    if (n > 100) n = 100;
-    for (int i = 0; i < n; i++) {
-      char nm[48];
-      uint32_t num;
-      nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-      if (i) o += "\n";
-      o += nm;
-    }
-    if (!n) o = "(no nodes heard yet)";
-    lv_dropdown_set_options(ddTkNode, o.c_str()); }
-  fullWidth(ddTkNode);
-  lv_obj_add_event_cb(ddTkNode, tkNodePickCb, LV_EVENT_VALUE_CHANGED, NULL);
-  focusable(ddTkNode);
   if (s_atkNode) s_tkTarget = s_atkNode;  // stashed via Node DB "Use for attacks"
-  if (atkSync(ddTkNode, &s_tkTarget, 0)) {  // armed but beyond the shown slice
-    char t[48];
-    snprintf(t, sizeof(t), "target: !%08x (from Node DB)", (unsigned)s_tkTarget);
-    fieldLabel(page, t);
-  }
-  if (!s_tkTarget) tkNodePickCb(nullptr);  // arm the displayed (first) node
+  NodeTA *taTk = nodeTypeahead(page, "target node to crash (from Node DB)", &s_tkTarget, nullptr);
   taTkInt = numField(page, "interval ms", "500");
   taTkCount = numField(page, "count (0=continuous)", "0");
   fieldLabel(page, "channel (prefills hash + key)");
@@ -2371,7 +2303,7 @@ static void openTrkill(lv_event_t *) {
   trkillStartBtn = addBtn(page, LV_SYMBOL_PLAY " Start crash", trkillStartCb);
   trkillStopBtn = addBtn(page, LV_SYMBOL_STOP " Stop", trkillStopCb);
   addBack(page, attackBackCb);
-  lv_group_focus_obj(ddTkNode);
+  lv_group_focus_obj(taTk->filter);
 }
 
 // ---- Identity (our OWN node) ------------------------------------------------
@@ -2712,7 +2644,7 @@ static char s_covKeyB64[48] = "";
 static bool s_covStego = false;          // false = PKI-DM shape; true = stego telemetry
 static char s_covChan[8] = "0x08";       // stego mode: mesh channel hash
 static uint32_t s_covSeqSeen = 0;
-static lv_obj_t *ddCovX = nullptr, *ddCovY = nullptr, *taCovKey = nullptr, *taCovText = nullptr;
+static lv_obj_t *taCovKey = nullptr, *taCovText = nullptr;
 static lv_obj_t *ddCovMethod = nullptr, *taCovChan = nullptr;
 
 static void postCovertAction(uint32_t action, const char *text) {
@@ -2726,24 +2658,12 @@ static void postCovertAction(uint32_t action, const char *text) {
   if (text) strlcpy(cv.text, text, sizeof(cv.text));
   postCmd(CMD_COVERT, hackmesh_Covert_fields, cv);
 }
-static void covNodeOptions(String &o) {
-  int n = nodeDbCount();
-  if (n > 100) n = 100;
-  for (int i = 0; i < n; i++) {
-    char nm[48];
-    uint32_t num;
-    nodeDbAt(i, &num, nm, sizeof(nm), nullptr);
-    if (i) o += "\n";
-    o += nm;
-  }
-  if (!n) o = "(no nodes heard yet)";
-}
 static void openCovert(lv_event_t *);
 static void openCovertOptions(lv_event_t *);
 static void covertApplyCb(lv_event_t *) {
   s_covStego = lv_dropdown_get_selected(ddCovMethod) == 1;
-  uint32_t num = 0;
   strlcpy(s_covKeyB64, lv_textarea_get_text(taCovKey), sizeof(s_covKeyB64));
+  // s_covX / s_covY are kept in sync by the node typeahead(s) on this page.
   if (s_covStego) {
     if (!s_covKeyB64[0]) { screenNotify("need the mesh channel PSK", true); return; }
     uint32_t h;
@@ -2752,15 +2672,10 @@ static void covertApplyCb(lv_event_t *) {
       return;
     }
     strlcpy(s_covChan, lv_textarea_get_text(taCovChan), sizeof(s_covChan));
-    int sel = lv_dropdown_get_selected(ddCovX);
-    if (sel <= 0) s_covX = 0;  // "(random sender)"
-    else if (nodeDbAt(sel - 1, &num, nullptr, 0, nullptr)) s_covX = num;
-    postCovertAction(0, nullptr);  // stego needs only the mesh channel key
+    postCovertAction(0, nullptr);  // stego needs only the mesh channel key (s_covX = 0 -> random)
     openCovert(nullptr);
     return;
   }
-  if (nodeDbAt(lv_dropdown_get_selected(ddCovX), &num, nullptr, 0, nullptr)) s_covX = num;
-  if (nodeDbAt(lv_dropdown_get_selected(ddCovY), &num, nullptr, 0, nullptr)) s_covY = num;
   if (!s_covX || !s_covY || s_covX == s_covY) {  // need a real pair
     screenNotify("need two different borrowed nodes", true);
     return;
@@ -2788,17 +2703,8 @@ static void openCovertOptions(lv_event_t *) {
     fieldLabel(page, "DMs ride channel 0 between two nodes the mesh KNOWS -");
     fieldLabel(page, "relays flood them unread; the real endpoints drop them");
     fieldLabel(page, "as key-mismatch noise. No mesh key needed.");
-    fieldLabel(page, "send as (borrowed node, known to their mesh)");
-    ddCovX = lv_dropdown_create(page);
-    { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovX, o.c_str()); }
-    fullWidth(ddCovX);
-    focusable(ddCovX);
-    fieldLabel(page, "to (borrowed node they flood DMs to)");
-    ddCovY = lv_dropdown_create(page);
-    { String o; covNodeOptions(o); lv_dropdown_set_options(ddCovY, o.c_str()); }
-    fullWidth(ddCovY);
-    focusable(ddCovY);
-    if (nodeDbCount() > 1) lv_dropdown_set_selected(ddCovY, 1);  // default: two different nodes
+    nodeTypeahead(page, "send as (borrowed node, known to their mesh)", &s_covX, nullptr);
+    nodeTypeahead(page, "to (borrowed node they flood DMs to)", &s_covY, nullptr);
     taCovKey = txtField(page, "shared key base64 (yours, NOT the mesh PSK)", s_covKeyB64);
     taCovChan = nullptr;
   } else {
@@ -2806,14 +2712,7 @@ static void openCovertOptions(lv_event_t *) {
     fieldLabel(page, "telemetry: every decoder skips it silently, every relay");
     fieldLabel(page, "floods it. Steganographic, not encrypted - needs the key.");
     taCovChan = txtField(page, "channel hash (hex, 0x08 = LongFast)", s_covChan);
-    fieldLabel(page, "send as (borrowed sender; random each message if unset)");
-    ddCovX = lv_dropdown_create(page);
-    { String o = "(random sender)";
-      if (nodeDbCount()) { String rest; covNodeOptions(rest); o += "\n"; o += rest; }
-      lv_dropdown_set_options(ddCovX, o.c_str()); }
-    fullWidth(ddCovX);
-    focusable(ddCovX);
-    ddCovY = nullptr;  // broadcast - no recipient
+    nodeTypeahead(page, "send as (borrowed sender; blank = random each msg)", &s_covX, "(random sender)");
     taCovKey = txtField(page, "mesh channel PSK base64", s_covKeyB64);
   }
   addBtn(page, LV_SYMBOL_OK " Apply & Listen", covertApplyCb);
