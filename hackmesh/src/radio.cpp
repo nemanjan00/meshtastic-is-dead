@@ -135,6 +135,18 @@ static void   rSetBandwidth(float b)      { switch (s_active) { case RADIO_EXT_L
 static void   rSetSpreadingFactor(uint8_t s) { switch (s_active) { case RADIO_EXT_LR: extLr.setSpreadingFactor(s); break; case RADIO_EXT_SX: extSx.setSpreadingFactor(s); break; default: radio.setSpreadingFactor(s); } }
 static void   rSetCodingRate(uint8_t c)   { switch (s_active) { case RADIO_EXT_LR: extLr.setCodingRate(c); break;    case RADIO_EXT_SX: extSx.setCodingRate(c); break;    default: radio.setCodingRate(c); } }
 static void   rSetPreambleLength(size_t p){ switch (s_active) { case RADIO_EXT_LR: extLr.setPreambleLength(p); break; case RADIO_EXT_SX: extSx.setPreambleLength(p); break; default: radio.setPreambleLength(p); } }
+// Re-apply the PA output power right before each transmit. begin() sets it, but
+// cold-boot config writes on this chip are flaky (same class of latch bug as the
+// SX bandwidth saga), so re-arming the PA when the chip is warm makes TX power
+// deterministic. The ext SX also wants its OCP re-armed so the PA isn't strangled.
+// Caller holds spiLock and has the radio in standby.
+static void armLrTx() {
+  switch (s_active) {
+    case RADIO_EXT_SX: extSx.setOutputPower(LORA_TX_POWER); extSx.setCurrentLimit(SX126X_OCP_MA); break;
+    case RADIO_EXT_LR: extLr.setOutputPower(LORA_TX_POWER); break;
+    default:           radio.setOutputPower(LORA_TX_POWER); break;  // built-in LR1121 HP PA
+  }
+}
 #else  // single built-in radio: thin pass-throughs so the shared code has one form
 static int    rStandby()                  { return radio.standby(); }
 static int    rStartReceive()             { return radio.startReceive(); }
@@ -194,19 +206,24 @@ static int beginSelected(float freq, const Modem &m) {
   int st;
   if (s_active == RADIO_EXT_SX) {
     st = extSx.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, EXT_TCXO_V);
-    if (st == RADIOLIB_ERR_NONE) { extSx.setDio2AsRfSwitch(true); extSx.setCurrentLimit(SX126X_OCP_MA); }  // standard on SX1262 breakouts
+    if (st == RADIOLIB_ERR_NONE) { extSx.setDio2AsRfSwitch(true); extSx.setCurrentLimit(SX126X_OCP_MA); extSx.setRxBoostedGainMode(true); }  // standard on SX1262 breakouts
   } else if (s_active == RADIO_EXT_LR) {
     // External LR1121 breakout: RF-switch wiring is board-specific and unknown, so
     // no switch table (RX/DF still works; TX may need a table for this module).
     st = extLr.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, EXT_TCXO_V);
+    if (st == RADIOLIB_ERR_NONE) extLr.setRxBoostedGainMode(true);
   } else {
     st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, LORA_TCXO_V);
-    if (st == RADIOLIB_ERR_NONE) radio.setRfSwitchTable(rfswitch_dio_pins, rfswitch_table);
+    if (st == RADIOLIB_ERR_NONE) {
+      radio.setRfSwitchTable(rfswitch_dio_pins, rfswitch_table);
+      radio.setRxBoostedGainMode(true);          // boosted LNA gain, like Meshtastic's default sx126x_rx_boosted_gain
+      radio.setOutputPower(LORA_TX_POWER);        // explicit PA config, not just begin's arg (re-armed per-TX below)
+    }
   }
   return st;
 #elif defined(HACKMESH_RADIO_SX1262)
   int st = radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE, LORA_TCXO_V);
-  if (st == RADIOLIB_ERR_NONE) applySxTxConfig();
+  if (st == RADIOLIB_ERR_NONE) { applySxTxConfig(); radio.setRxBoostedGainMode(true); }  // boosted LNA gain (Meshtastic default)
   return st;
 #else
   return radio.begin(freq, m.bwKHz, m.sf, m.cr, LORA_SYNCWORD, LORA_TX_POWER, LORA_PREAMBLE);
@@ -283,6 +300,9 @@ static void txTask(void *) {
     rStandby();
     armSxTx();  // re-arm the DIO2 antenna switch + PA power/OCP now (chip is warm);
                 // boot-time config is flaky and leaves TX dead-but-RX-fine otherwise
+#elif defined(HACKMESH_RADIO_LR1121)
+    rStandby();
+    armLrTx();  // re-arm the PA power now the chip is warm (begin's write can miss at cold boot)
 #endif
     int tst = rStartTransmit(job.buf, job.len);
     xSemaphoreGive(spiLock());  // SPI is FREE during the airtime
