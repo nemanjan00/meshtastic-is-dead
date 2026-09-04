@@ -1020,6 +1020,7 @@ struct NodeTA {
   lv_obj_t *dd;
   uint32_t *target;         // node number written on pick (0 = placeholder / none)
   const char *placeholder;  // option-0 label, or nullptr when a node is required
+  void (*onPick)(uint32_t); // optional: called with the picked node on user selection (DF prefill)
   uint32_t hits[TA_MAX_HITS];
   int hitCount;
 };
@@ -1248,7 +1249,6 @@ static lv_obj_t *taBlNames, *taBlShort, *taBlInt, *taBlCount, *taBlChan, *taBlKe
 static lv_obj_t *swBlWantResp;  // "want response" toggle - provoke NodeInfo replies
 static lv_obj_t *ddImpChan, *taImpChan, *taImpKey, *taImpText, *swImpWipe;
 static uint32_t s_impFrom = 0;  // node num picked in the Impersonate page
-static uint32_t s_atkNode = 0;  // attack target stashed via Node DB "Use for attacks"
 // --- node typeahead implementation (widgets composed in nodeTypeahead) -------
 static bool taMatch(const char *name, uint32_t num, const char *qLower) {
   if (!qLower || !qLower[0]) return true;
@@ -1291,7 +1291,11 @@ static void taFilterCb(lv_event_t *e) {  // typing re-filters the results
   taRebuild(ta);
   taSyncTarget(ta);
 }
-static void taSelCb(lv_event_t *e) { taSyncTarget((NodeTA *)lv_event_get_user_data(e)); }
+static void taSelCb(lv_event_t *e) {
+  NodeTA *ta = (NodeTA *)lv_event_get_user_data(e);
+  taSyncTarget(ta);
+  if (ta->onPick && ta->target && *ta->target) ta->onPick(*ta->target);  // e.g. DF: mirror into manual id/chan
+}
 
 // Build a node picker: a search field + a results dropdown. Writes the chosen node
 // number into *target (0 when `placeholder` is shown / selected, e.g. "(all)").
@@ -1302,6 +1306,7 @@ static NodeTA *nodeTypeahead(lv_obj_t *parent, const char *label, uint32_t *targ
   if (s_taUsed < 4) s_taUsed++;
   ta->target = target;
   ta->placeholder = placeholder;
+  ta->onPick = nullptr;
   ta->hitCount = 0;
   fieldLabel(parent, label);
   ta->filter = lv_textarea_create(parent);
@@ -1991,7 +1996,6 @@ static void openImpersonate(lv_event_t *) {
   page = newPage("Impersonate");
   channelsGet(&g_chans);
   keysGet(&g_keys);
-  if (s_atkNode) s_impFrom = s_atkNode;  // stashed via Node DB "Use for attacks"
   nodeTypeahead(page, "spoof as node (from Node DB)", &s_impFrom, nullptr);  // node required
   fieldLabel(page, "channel (prefills hash + key)");
   ddImpChan = lv_dropdown_create(page);
@@ -2067,7 +2071,6 @@ static void openGhostAck(lv_event_t *) {
   gaStatus = lv_label_create(page);
   lv_label_set_text(gaStatus, ghostAckRunning() ? LV_SYMBOL_PLAY " running" : LV_SYMBOL_STOP " idle");
   lv_obj_set_style_text_color(gaStatus, ghostAckRunning() ? lv_color_hex(0xff5555) : thm(C_DIM2), 0);
-  if (s_atkNode) s_gaVictim = s_atkNode;  // stashed via Node DB "Use for attacks"
   NodeTA *taGa = nodeTypeahead(page, "victim (only DMs TO them; blank = all)", &s_gaVictim, "(all)");
   swGaNak = switchRow(page, "NAK mode (false failure; off = false \xE2\x9C\x93)", false, nullptr);
   fieldLabel(page, "channel (prefills hash + key)");
@@ -2213,7 +2216,6 @@ static void openSquat(lv_event_t *) {
   sqStatus = lv_label_create(page);
   lv_label_set_text(sqStatus, squatRunning() ? LV_SYMBOL_PLAY " squatting" : LV_SYMBOL_STOP " idle");
   lv_obj_set_style_text_color(sqStatus, squatRunning() ? lv_color_hex(0xff5555) : thm(C_DIM2), 0);
-  if (s_atkNode) s_sqVictim = s_atkNode;  // stashed via Node DB "Use for attacks"
   NodeTA *taSq = nodeTypeahead(page, "squat packets FROM (blank = all)", &s_sqVictim, "(all)");
   swSqDms = switchRow(page, "DMs only (leave broadcasts alone)", false, nullptr);
   fieldLabel(page, "relays dedup by (from,id) before decrypting;");
@@ -2280,7 +2282,6 @@ static void openTrkill(lv_event_t *) {
   keysGet(&g_keys);
   trkillStatus = lv_label_create(page);  // live running/idle indicator (screenService)
   lv_label_set_text(trkillStatus, "");
-  if (s_atkNode) s_tkTarget = s_atkNode;  // stashed via Node DB "Use for attacks"
   NodeTA *taTk = nodeTypeahead(page, "target node to crash (from Node DB)", &s_tkTarget, nullptr);
   taTkInt = numField(page, "interval ms", "500");
   taTkCount = numField(page, "count (0=continuous)", "0");
@@ -3043,10 +3044,8 @@ static void openBingo(lv_event_t *) {
   lv_group_focus_obj(lv_obj_get_child(page, 0));
 }
 // ---- Direction finding ------------------------------------------------------
-static lv_obj_t *taDfId, *taDfChan, *ddDf, *ddDfSrc;
-static uint32_t dfNums[32];
-static uint8_t dfChans[32];
-static int dfN = 0;
+static lv_obj_t *taDfId, *taDfChan;
+static uint32_t s_dfTgtPick = 0, s_dfSrc = 0;  // node typeahead targets (target / spoof source)
 static void openDF(lv_event_t *);
 static void dfProbeToggleCb(lv_event_t *e) {
   dfSetProbe(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
@@ -3082,10 +3081,9 @@ static void openDFView() {
   lv_group_focus_obj(lv_obj_get_child(page, 0));  // start at the top so name + RSSI are visible
 }
 static void dfStartCb(lv_event_t *) {
-  int ss = lv_dropdown_get_selected(ddDfSrc);  // spoofed source: 0 = default, else node
-  dfSetSource((ss > 0 && ss - 1 < dfN) ? dfNums[ss - 1] : 0);
-  int sel = lv_dropdown_get_selected(ddDf);  // target: 0 = "(manual)", else node index+1
-  if (sel > 0 && sel - 1 < dfN) { dfSetTarget(dfNums[sel - 1], dfChans[sel - 1]); dfSetActive(true); openDFView(); return; }
+  dfSetSource(s_dfSrc);  // spoofed source (0 = default) from its typeahead
+  // Target: the manual id/chan fields are the source of truth — the target
+  // typeahead fills them on pick, and they accept a hand-typed id too.
   uint32_t num = strtoul(lv_textarea_get_text(taDfId), nullptr, 16);
   uint8_t chan = (uint8_t)strtoul(lv_textarea_get_text(taDfChan), nullptr, 16);
   if (num) { dfSetTarget(num, chan); dfSetActive(true); openDFView(); }
@@ -3094,53 +3092,36 @@ static void dfStartCb(lv_event_t *) {
 // Picking a TARGET prefills the manual id + channel from that target's Node DB
 // entry (the channel it was heard on). The spoof-source dropdown must NOT touch
 // the channel — a probe rides the *target's* channel, not the impersonated node's.
-static void dfTargetPickCb(lv_event_t *) {
-  int sel = lv_dropdown_get_selected(ddDf);  // 0 = (manual entry)
-  if (sel <= 0 || sel - 1 >= dfN) return;
+// Picking a target in the typeahead mirrors its id + last-heard channel into the
+// manual fields below (which stay the source of truth at Start). The spoof-source
+// picker must NOT touch the channel - a probe rides the *target's* channel.
+static void dfTargetFill(uint32_t num) {
+  uint8_t chan = 0;
+  int n = nodeDbCount();
+  for (int i = 0; i < n; i++) {
+    uint32_t x;
+    uint8_t c;
+    if (nodeDbAt(i, &x, nullptr, 0, &c) && x == num) { chan = c; break; }
+  }
   char tid[12], tch[8];
-  snprintf(tid, sizeof(tid), "%08x", (unsigned)dfNums[sel - 1]);
-  snprintf(tch, sizeof(tch), "%02x", dfChans[sel - 1]);
+  snprintf(tid, sizeof(tid), "%08x", (unsigned)num);
+  snprintf(tch, sizeof(tch), "%02x", chan);
   if (taDfId) lv_textarea_set_text(taDfId, tid);
   if (taDfChan) lv_textarea_set_text(taDfChan, tch);
 }
 static void openDF(lv_event_t *) {
   s_utilsFocus = 0;  // "Direction Find" in Utils
   page = newPage("Direction Find");
-  dfN = nodeDbCount();
-  if (dfN > 32) dfN = 32;
-  String o = "(manual entry)";
-  for (int i = 0; i < dfN; i++) {
-    char nm[40];
-    nodeDbAt(i, &dfNums[i], nm, sizeof(nm), &dfChans[i]);
-    o += "\n";
-    o += nm;
-    o += " (0x";
-    o += String(dfChans[i], HEX);
-    o += ")";
-  }
-  fieldLabel(page, "target (node db)");
-  ddDf = lv_dropdown_create(page);
-  lv_dropdown_set_options(ddDf, o.c_str());
-  // Node DB "Use for attacks/utils" stashes s_atkNode; prefer it, else the last
-  // DF target. Also set it as the live target so the manual id/chan below match.
-  if (s_atkNode) for (int i = 0; i < dfN; i++) if (dfNums[i] == s_atkNode) { dfSetTarget(dfNums[i], dfChans[i]); break; }
-  for (int i = 0; i < dfN; i++) if (dfNums[i] == dfTarget()) { lv_dropdown_set_selected(ddDf, i + 1); break; }
-  lv_obj_add_event_cb(ddDf, dfTargetPickCb, LV_EVENT_VALUE_CHANGED, nullptr);  // prefill id+chan from the target
-  fullWidth(ddDf);
-  focusable(ddDf);
-  fieldLabel(page, "spoof source (real node = safe probe)");
-  ddDfSrc = lv_dropdown_create(page);
-  { String s = "(default)";
-    for (int i = 0; i < dfN; i++) { char nm[40]; nodeDbAt(i, nullptr, nm, sizeof(nm), nullptr); s += "\n"; s += nm; }
-    lv_dropdown_set_options(ddDfSrc, s.c_str()); }
-  for (int i = 0; i < dfN; i++) if (dfNums[i] == dfSource()) { lv_dropdown_set_selected(ddDfSrc, i + 1); break; }
-  fullWidth(ddDfSrc);
-  focusable(ddDfSrc);
   // Prefill manual id/channel from the last target so leaving + returning keeps
-  // them; blank (with a hint) otherwise - the old hardcoded "f115aa60"/"23"
-  // looked like a real target but were leftover bench values.
+  // them, and the target typeahead shows it selected. The manual fields are the
+  // source of truth at Start.
   char tid[12] = "", tch[8] = "";
   if (dfTarget()) { snprintf(tid, sizeof(tid), "%08x", (unsigned)dfTarget()); snprintf(tch, sizeof(tch), "%02x", dfTargetChan()); }
+  s_dfTgtPick = dfTarget();
+  NodeTA *taDf = nodeTypeahead(page, "target (node db, or type id below)", &s_dfTgtPick, "(manual entry)");
+  taDf->onPick = dfTargetFill;  // pick -> fill the manual id + channel
+  s_dfSrc = dfSource();
+  nodeTypeahead(page, "spoof source (real node = safe probe)", &s_dfSrc, "(default)");
   taDfId = txtField(page, "manual id (hex)", tid);
   lv_textarea_set_placeholder_text(taDfId, "node id, 8 hex digits");
   taDfChan = txtField(page, "channel hash (hex)", tch);
@@ -3162,7 +3143,7 @@ static void openDF(lv_event_t *) {
   }
   addBtn(page, "Start", dfStartCb);
   addBack(page, utilsBackCb);
-  lv_group_focus_obj(ddDf);
+  lv_group_focus_obj(taDf->filter);
 }
 
 static void openSdCap(lv_event_t *);
@@ -3279,10 +3260,8 @@ static void openAttack(lv_event_t *) {
   focusIdx(s_attackFocus);
 }
 // ---- per-node actions (tap a Node DB row) ------------------------------------
-// Node DB is searchable/paginated, so it's THE place to find a node; a 200-entry
-// unsorted dropdown on the attack pages is a nightmare. "Use for attacks" stashes
-// the node in s_atkNode (declared up top) and jumps to Attack utils -
-// Impersonate / Crash open prefilled with it.
+// Node DB is searchable/paginated, and every attack/util page has its own node
+// typeahead, so the only per-node action left here is cloning that identity.
 static int s_ndbSel = -1;       // row index the open action modal refers to
 static void ndbCloneCb(lv_event_t *) {  // adopt this node's identity as our OWN
   modalClose();
@@ -3293,20 +3272,6 @@ static void ndbCloneCb(lv_event_t *) {  // adopt this node's identity as our OWN
   strlcpy(id.short_name, sht, sizeof(id.short_name));
   postCmd(CMD_SET_IDENTITY, hackmesh_Identity_fields, id);  // persists on the loop task
   showMenu();  // done; open Meshtastic settings > Identity to verify the adopted id/names
-}
-static void ndbAtkCb(lv_event_t *) {  // stash as target -> open Attack utils
-  uint32_t num = 0;
-  nodeDbAtFull(s_ndbSel, &num, nullptr, 0, nullptr, 0);
-  if (num) s_atkNode = num;
-  modalClose();
-  openAttack(nullptr);  // lands on the attack menu; pages open prefilled
-}
-static void ndbUtilCb(lv_event_t *) {  // same stash -> open Utils (DF etc. prefill from it)
-  uint32_t num = 0;
-  nodeDbAtFull(s_ndbSel, &num, nullptr, 0, nullptr, 0);
-  if (num) s_atkNode = num;
-  modalClose();
-  openUtils(nullptr);
 }
 // The row's user_data holds the node index; tapping opens the action chooser
 // (an overlay like the quick menu - the page underneath stays put).
@@ -3344,9 +3309,9 @@ static void nodeRowCb(lv_event_t *e) {
   lv_obj_set_style_text_color(ttl, thm(C_ACCENT2), 0);
 
   s_modalGroup = lv_group_create();
-  lv_obj_t *first = modalBtn(card, LV_SYMBOL_PLAY " Use for attacks", ndbAtkCb);
-  modalBtn(card, LV_SYMBOL_GPS " Use in utils (DF…)", ndbUtilCb);
-  modalBtn(card, LV_SYMBOL_COPY " Clone identity", ndbCloneCb);
+  // No "Use for attacks/utils" prefill anymore: every attack/util page has its own
+  // node typeahead, so you just search the node there directly. Clone stays.
+  lv_obj_t *first = modalBtn(card, LV_SYMBOL_COPY " Clone identity", ndbCloneCb);
   modalBtn(card, LV_SYMBOL_CLOSE " Cancel", modalCancelCb);
   if (s_encIndev) lv_indev_set_group(s_encIndev, s_modalGroup);
   if (s_kbIndev) lv_indev_set_group(s_kbIndev, s_modalGroup);
