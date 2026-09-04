@@ -1,5 +1,5 @@
 % Channel-hash collision. hash = XOR(name bytes) XOR XOR(key bytes) -> 1 byte.
-% "MediumFast" and "MeshSerbia" both reduce to 0x1D, so they collide.
+% "MediumFast" and "hackmesh<3" both reduce to 0x1D, so they collide.
 % Usage: \fitfig{figures/channel-hash.tex}
 \begin{tikzpicture}[
     text=draculaForeground,
@@ -27,8 +27,8 @@
   \node[res] (r1) at (11.7,1.5){0x1D};
 
   % row 2
-  \node[nm]  (n2) at (0,0.3)   {"MeshSerbia"};
-  \node[by]  (b2) at (3.4,0.3) {4D 65 73 68 53 65 72 62 69 61};
+  \node[nm]  (n2) at (0,0.3)   {"hackmesh\textless{}3"};
+  \node[by]  (b2) at (3.4,0.3) {68 61 63 6B 6D 65 73 68 3C 33};
   \node[op]  (a2) at (9.6,0.3) {\(\to\) XOR \(=\)};
   \node[res] (r2) at (11.7,0.3){0x1D};
 
