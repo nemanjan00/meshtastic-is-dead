@@ -247,6 +247,23 @@ const nodeName = (nid) => {
   return n ? `${n.short || n.long} ${nid}` : nid;
 };
 
+// Decoded TEXT_MESSAGE_APP packets on a channel hash (oldest->newest), for the
+// chat message view: the analyzer already decrypts+decodes every text packet, so
+// the chat panel renders from the same stream (no separate on-device history feed).
+// Called INSIDE a reactive render so its ui.packets/dec reads track for updates.
+export function chatTextMessages(channelHash) {
+  const chan = channelHash | 0, out = [];
+  for (const p of ui.packets) {
+    const d = dec[p.id];
+    if (d && d.mode === "schema" && d.data && d.data.portnum === "TEXT_MESSAGE_APP"
+        && p.hdr && p.hdr.ok && p.hdr.channel === chan) {
+      out.push({ id: p.id, from: p.hdr.from, name: nodeLabel(p.hdr.from), mine: p.direction === 2,
+                 text: typeof d.data.payload === "string" ? d.data.payload : "" });
+    }
+  }
+  return out;
+}
+
 // Ordered key candidates: the manual key first, then every stored keyring PSK
 // (dedup'd). Decrypt tries EVERY key against EVERY message (wildcard/keyring,
 // same rule as the device) — a packet "matches" the key whose plaintext parses

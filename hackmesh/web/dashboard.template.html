@@ -172,7 +172,7 @@ button{font-family:inherit;font-size:.9rem}
 .blast-stat.on{color:var(--green)}
 
 /* --- map tab (Leaflet needs an explicitly sized container) --- */
-.mapview{height:min(70vh,560px);min-height:320px;margin-top:.5rem;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg2)}
+.mapview{height:82vh;min-height:400px;margin-top:.5rem;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg2)}
 .mapview .leaflet-container{height:100%;width:100%;background:var(--bg2)}
 .leaflet-popup-content{font-family:var(--mono);font-size:.82rem}
 
@@ -182,6 +182,13 @@ button{font-family:inherit;font-size:.9rem}
 .msg-in::placeholder{color:var(--dim)}
 .msg-in:focus{outline:none;border-color:var(--purple)}
 .msgbar .btn.go{border-radius:6px;padding:.55rem 1.3rem}
+/* chat message bubbles (rendered from the decoded packet stream) */
+.chatlog{max-height:18rem;overflow:auto;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:.5rem;display:flex;flex-direction:column;gap:.35rem}
+.chatmsg{display:flex;gap:.5rem;max-width:85%;padding:.35rem .6rem;border-radius:8px;background:var(--sel);align-self:flex-start;word-break:break-word}
+.chatmsg.mine{align-self:flex-end;background:var(--tint-green)}
+.chatwho{color:var(--cyan);font-size:.75rem;flex:none;opacity:.85;white-space:nowrap}
+.chatmsg.mine .chatwho{color:var(--green)}
+.chattxt{color:var(--fg);min-width:0}
 /* group the session/config rows into a subtle card so compose stands apart */
 .toolcfg{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.7rem .8rem;margin-top:.5rem}
 .toolcfg .blast-row:first-child{margin-top:0}

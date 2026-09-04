@@ -6,7 +6,7 @@
 import { state, el, when } from "@nemanjan00/qrp";
 import { api, parseKeyB64, parseNodeId } from "../../web/src/client.js";  // shared transport (HTTP or USB serial) + input parsers
 import { nodePicker } from "../../web/src/nodepicker.js";  // searchable node-db typeahead
-import { pref, ui } from "../../web/app.js";  // Simplified/Advanced mode + live log (import cycle safe — render-time)
+import { pref, ui, chatTextMessages } from "../../web/app.js";  // Simplified/Advanced mode + live log + decoded messages (import cycle safe — render-time)
 
 
 const ch = state({
@@ -137,9 +137,20 @@ function view() {
         onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } } }),
       el("button", { class: "btn go", onclick: send }, "send"),
     ]),
+    el("div", { class: "section-title" }, "MESSAGES"),
+    // Rendered from the analyzer's decoded packet stream (TEXT_MESSAGE_APP on this
+    // channel) — needs the channel key in the keyring to decrypt. Reactive: re-runs
+    // as packets arrive / decode. Direct arg of el() so qrp doesn't stringify it.
+    el("div", { class: "chatlog" }, () => {
+      const msgs = chatTextMessages(ch.channel).slice(-80);
+      if (!msgs.length) return el("p", { class: "dim" }, "no text messages decoded on this channel yet (needs its key in the keyring)");
+      return el("div", {}, msgs.map((m) => el("div", { class: "chatmsg" + (m.mine ? " mine" : "") }, [
+        el("span", { class: "chatwho" }, m.mine ? "me" : m.name),
+        el("span", { class: "chattxt" }, m.text),
+      ])));
+    }),
     el("div", { class: "section-title" }, "DEVICE LOG"),
     logTail("chat:"),
-    el("p", { class: "dim" }, "incoming messages render on the device screen only — the bus carries the tool's log lines, not the chat history"),
   ]);
 }
 
