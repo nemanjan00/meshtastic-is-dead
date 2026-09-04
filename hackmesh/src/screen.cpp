@@ -3380,7 +3380,7 @@ static void openNodeDb(lv_event_t *) {
   char h[64];
   if (!n) snprintf(h, sizeof(h), "(no nodes heard yet)");
   else if (!total) snprintf(h, sizeof(h), "no match for \"%s\"", s_ndbFilter);
-  else snprintf(h, sizeof(h), "tap: use for attacks / clone  (%d-%d of %d%s)", s_ndbOff + 1,
+  else snprintf(h, sizeof(h), "newest first · tap to clone  (%d-%d of %d%s)", s_ndbOff + 1,
                 s_ndbOff + rendered, total, s_ndbFilter[0] ? " matches" : "");
   lv_label_set_text(hdr, h);
 
@@ -4445,6 +4445,7 @@ static void showBingo(uint32_t from, int rssi) {
   bingoUntil = millis() + 6000;
   s_bingoShownMs = millis();  // start the dismiss grace period
   bingoDismiss = false;       // clear any dismiss latched before this alert
+  s_wakeReq = true;           // a BINGO lights the screen even if it had slept (serviced by the UI task)
   powerHaptic();
 }
 
