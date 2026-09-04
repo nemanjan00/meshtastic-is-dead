@@ -27,7 +27,7 @@ against relay floods.
 ## Usage (two devices, A and B)
 
 1. Both: listen to the target mesh for a bit (Node DB fills with its nodes).
-2. Both: Utils → **Covert** → gear. Pick the borrowed pair — **send as** (X)
+2. Both: Attack utils → **Covert** → gear. Pick the borrowed pair — **send as** (X)
    and **to** (Y) — from the heard nodes. A and B must configure the *same*
    pair, just opposite directions... or the same direction: traffic is
    matched on the pair, not on who is "really" sending.
@@ -105,4 +105,4 @@ stego channel is invisible to standard tooling, not to this one.
   Telemetry; RX scans for `9A 06 <len> "CV"`.
 - Command: `CMD_COVERT` / `hackmesh_Covert` (proto; `mode`, `channel` fields);
   endpoint `POST /api/tools/covert`.
-- Page: `src/screen.cpp` (`openCovert` + `openCovertOptions`), Utils menu.
+- Page: `src/screen.cpp` (`openCovert` + `openCovertOptions`), Attack utils menu.

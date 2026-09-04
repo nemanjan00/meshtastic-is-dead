@@ -29,6 +29,12 @@ export const WifiConfig = root.lookupType("hackmesh.WifiConfig");
 export const WifiStatus = root.lookupType("hackmesh.WifiStatus");
 export const GpsRtc = root.lookupType("hackmesh.GpsRtc");
 export const SetTime = root.lookupType("hackmesh.SetTime");
+// Tool commands (POST /api/tools/<name> bodies; serial CMD_* frames).
+export const Chat = root.lookupType("hackmesh.Chat");
+export const Covert = root.lookupType("hackmesh.Covert");
+export const GhostAck = root.lookupType("hackmesh.GhostAck");
+export const RoutePoison = root.lookupType("hackmesh.RoutePoison");
+export const Squat = root.lookupType("hackmesh.Squat");
 
 // portnum enum name -> concrete payload message type
 const PAYLOAD_TYPES = {

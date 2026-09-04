@@ -297,15 +297,15 @@ client lib + native nanopb decoder is how the wire/API is tested off-device.
   sets, virtualized sidebar, WS reconnect backoff 1 s→10 s, 1-byte PSK
   bruteforce is a button (on demand only).
 - ~~On-screen UI mirrors the web UI~~ DONE: root menu = Utils (DF, BINGO,
-  Relay, Chat, Covert) / Attack utils (Node Blast, Impersonate, Crash, Ghost ACK,
-  Route Poison) /
+  Relay, Chat) / Attack utils (Node Blast, Impersonate, Crash, Ghost ACK,
+  Route Poison, Squat, Covert) /
   Packets (real history: 24-frame ring, dupe-marked, upstream-schema decode,
   TX replay + id-shuffle re-encrypt + 1-byte bruteforce) / Log (logs-only) /
   Meshtastic settings (Radio, Channels, Keys, Node DB w/ per-node actions incl.
   "Use for attacks" prefill, Identity, Hop limit) / Settings (Networking w/ AP
   in all modes, GPS/Time, System submenu, microSD). Toasts for wifi:/WARN
   events; quick menu (USR1 / long-press) = BINGO/Relay/WiFi toggles.
-- ~~Web Settings tab~~ DONE. ~~On-device decrypt with the key store~~ DONE
+  ~~Web Settings tab~~ DONE. ~~On-device decrypt with the key store~~ DONE
   (packet detail keyring loop + meshpkt). ~~Packet craft/replay~~ DONE (web:
   full editor; device: replay + id shuffle).
 - Second USB-CDC (TinyUSB composite, `CFG_TUD_CDC=2`) for raw NMEA out → gpsd/kismet.

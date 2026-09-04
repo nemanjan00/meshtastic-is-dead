@@ -16,6 +16,13 @@ void screenPush(unsigned char kind, const char *text,  // 0 = RF, 1 = LOG
 void screenSetStatus(const char *text, bool warn = false);  // top status line (warn=red)
 void screenNotify(const char *text, bool warn = false);     // transient toast (auto-dismiss)
 void screenService();                                    // pump LVGL + inputs
+// UI theme (dark Dracula / light), NVS-persisted (hm-scr/"light").
+// screenThemeLight reads the live flag directly (benign small-data race, like
+// the other web GETs). screenThemeSet is callable from any task: it parks the
+// flip; screenService applies + persists it on the UI task (LVGL is not
+// thread-safe).
+bool screenThemeLight();
+void screenThemeSet(bool light);
 // Live screen mirror for the web dashboard (/api/screen). Produces one wire
 // frame: snapshot of the last flushed frame (stable, mutex-guarded — serving
 // can't tear), optionally 2x box-downscaled, RLE16-compressed (PackBits over

@@ -7,7 +7,7 @@
 //   await http("http://192.168.4.1").setConfig({ region: 1, modem: 0 });
 //   port.write(serial.command(CMD.REBOOT));            // over USB serial
 
-import { Config, NodeBlast, TraceCrash, Keys, Channels, Frame, Envelope, WifiConfig, WifiStatus, SetTime } from "./meshschema.js";
+import { Config, NodeBlast, TraceCrash, Keys, Channels, Frame, Envelope, WifiConfig, WifiStatus, SetTime, Chat, Covert, GhostAck, RoutePoison, Squat } from "./meshschema.js";
 
 // Must match the C CmdType enum order (control.h).
 export const CMD = {
@@ -50,6 +50,11 @@ export const build = {
   config: (o) => Config.encode(Config.create(o)).finish(),
   nodeBlast: (o) => NodeBlast.encode(NodeBlast.create(o)).finish(),
   traceCrash: (o) => TraceCrash.encode(TraceCrash.create(o)).finish(),
+  chat: (o) => Chat.encode(Chat.create(o)).finish(),
+  covert: (o) => Covert.encode(Covert.create(o)).finish(),
+  ghostAck: (o) => GhostAck.encode(GhostAck.create(o)).finish(),
+  routePoison: (o) => RoutePoison.encode(RoutePoison.create(o)).finish(),
+  squat: (o) => Squat.encode(Squat.create(o)).finish(),
   keys: (o) => Keys.encode(Keys.create(o)).finish(),
   channels: (o) => Channels.encode(Channels.create(o)).finish(),
   wifi: (o) => WifiConfig.encode(WifiConfig.create(o)).finish(),
@@ -101,6 +106,11 @@ export function http(base = "") {
     setTime: (o) => send("PUT", "/api/time", build.setTime(o)),
     nodeBlast: (o) => send("POST", "/api/tools/node-blast", build.nodeBlast(o)),
     traceCrash: (o) => send("POST", "/api/tools/trkill", build.traceCrash(o)),
+    chat: (o) => send("POST", "/api/tools/chat", build.chat(o)),
+    covert: (o) => send("POST", "/api/tools/covert", build.covert(o)),
+    ghostAck: (o) => send("POST", "/api/tools/ghostack", build.ghostAck(o)),
+    routePoison: (o) => send("POST", "/api/tools/routepoison", build.routePoison(o)),
+    squat: (o) => send("POST", "/api/tools/squat", build.squat(o)),
     tx: (payload) => send("POST", "/api/tx", build.txFrame(payload)),
     reboot: () => send("POST", "/api/reboot"),
     shutdown: () => send("POST", "/api/shutdown"),
@@ -110,12 +120,18 @@ export function http(base = "") {
     getWifi: () => send("GET", "/api/wifi").then((r) => r.arrayBuffer()).then((b) => WifiConfig.decode(new Uint8Array(b))),
     getWifiStatus: () => send("GET", "/api/wifi/status").then((r) => r.arrayBuffer()).then((b) => WifiStatus.decode(new Uint8Array(b))),
     getNodeDb: () => send("GET", "/api/nodedb").then((r) => r.arrayBuffer()).then((b) => Envelope.decode(new Uint8Array(b)).node_db || { nodes: [] }),
+    nodedbClear: () => send("POST", "/api/nodedb/clear"),
     getSd: () => send("GET", "/api/sd").then((r) => r.arrayBuffer()).then((b) => Envelope.decode(new Uint8Array(b)).sd_status || {}),
     sdCapture: (on) => send("POST", `/api/sd/capture?on=${on ? 1 : 0}`),
     sdReplay: (name) => send("POST", `/api/sd/replay?name=${encodeURIComponent(name || "")}`),
     sdLoad: (name) => send("POST", `/api/sd/load?name=${encodeURIComponent(name || "")}`),
     sdFormat: () => send("POST", "/api/sd/format"),
     scanWifi: () => send("GET", "/api/wifi/scan").then((r) => r.json()),
+    // Theme: bare ASCII "dark"/"light" (no JSON, no protobuf). Absent on the
+    // serial client — there's no theme command over USB; callers guard with
+    // conn.serial and fall back to browser-local behavior.
+    getTheme: () => send("GET", "/api/theme").then((r) => r.text()),
+    setTheme: (t) => send("POST", "/api/theme", t),
     // Screen mirror control. On HTTP the mirror image is a GET (kept in app.js);
     // these are the input pokes + (serial-only) frame request.
     screenTap: (x, y) => send("POST", `/api/screen/tap?x=${x}&y=${y}`),
@@ -215,6 +231,11 @@ export async function openSerial({ onEnvelope, onScreen, onClose, port } = {}) {
     setTime: (o) => cmd(CMD.SET_TIME, build.setTime(o)),
     nodeBlast: (o) => cmd(CMD.NODEBLAST, build.nodeBlast(o)),
     traceCrash: (o) => cmd(CMD.TRACECRASH, build.traceCrash(o)),
+    chat: (o) => cmd(CMD.CHAT, build.chat(o)),
+    covert: (o) => cmd(CMD.COVERT, build.covert(o)),
+    ghostAck: (o) => cmd(CMD.GHOSTACK, build.ghostAck(o)),
+    routePoison: (o) => cmd(CMD.ROUTEPOISON, build.routePoison(o)),
+    squat: (o) => cmd(CMD.SQUAT, build.squat(o)),
     // Raw payload, NOT Frame-wrapped: the serial command body goes straight to
     // the CMD_TX_FRAME handler, which TXes it verbatim. (The Frame protobuf is
     // only the HTTP /api/tx REST body — that endpoint decodes it first.) Wrapping
@@ -229,6 +250,7 @@ export async function openSerial({ onEnvelope, onScreen, onClose, port } = {}) {
     getWifi: async () => cache.wifi || {},
     getWifiStatus: async () => cache.wifiStatus || {},
     getNodeDb: async () => cache.nodeDb || { nodes: [] },
+    nodedbClear: () => cmd(CMD.NODEDB_CLEAR),
     getSd: async () => cache.sd || {},
     sdCapture: (on) => cmd(CMD.SD_CAPTURE, new Uint8Array([on ? 1 : 0])),
     sdReplay: (name) => cmd(CMD.SD_REPLAY, new TextEncoder().encode(name || "")),

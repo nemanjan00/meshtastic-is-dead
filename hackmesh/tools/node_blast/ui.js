@@ -21,22 +21,36 @@ const nb = state({
   wantResp: false,
   running: false,
   status: "",
+  sel: -1, // channel-picker selection, so a re-render can't snap back to "(custom)"
 });
 
 // Channel/key registry for the picker — fetched from the device (same store the
 // Channels/Keys editors use), so picking a channel prefills its hash + key.
-const picker = state({ channels: [], keys: [] });
+// Re-run on every tab activation (view) so Settings edits propagate.
+const picker = state({ channels: [], keys: [], err: "" });
 function loadPicker() {
-  api.getChannels().then((c) => (picker.channels = c.channels || [])).catch(() => {});
-  api.getKeys().then((k) => (picker.keys = k.keys || [])).catch(() => {});
+  Promise.all([api.getChannels(), api.getKeys()])
+    .then(([c, k]) => {
+      picker.channels = c.channels || [];
+      picker.keys = k.keys || [];
+      picker.err = "";
+    })
+    .catch(() => { picker.err = "channel/key fetch failed"; });
 }
 loadPicker();
 function pickChannel(idx) {
+  nb.sel = idx;
   const c = picker.channels[idx];
-  if (!c) return; // "(custom)"
+  if (!c) { nb.status = ""; return; } // "(custom)"
   nb.channel = c.hash || 0;
   const key = picker.keys.find((k) => k.id === c.key_id);
-  nb.key = key && key.psk && key.psk.length ? btoa(String.fromCharCode(...key.psk)) : "AQ==";
+  if (key && key.psk && key.psk.length) {
+    nb.key = btoa(String.fromCharCode(...key.psk));
+    nb.status = "";
+  } else {
+    nb.key = "AQ==";
+    nb.status = "channel key missing — using default key"; // don't silently substitute
+  }
 }
 
 async function start() {
@@ -49,6 +63,7 @@ async function start() {
   const from = parseNodeId(nb.from);
   if (nb.from && from == null) { nb.status = "base id: not hex (leave blank for random)"; return; }
   const interval = Math.max(20, nb.interval | 0);  // floor so a 0/typo can't hot-loop TX
+  if (!window.confirm("Blast spoofed nodes on-air?\nEvery hearing node's list fills with the fake names. Only on a mesh you are authorized to test.")) return;
   nb.status = "";
   try {
     await api.nodeBlast({
@@ -66,11 +81,14 @@ async function start() {
 }
 
 async function stop() {
-  await api.nodeBlast({ stop: true });
-  nb.running = false;
+  try {
+    await api.nodeBlast({ stop: true });
+    nb.running = false; // only on success — a failed stop keeps the honest "running" state
+  } catch (e) { nb.status = "stop failed: " + (e && e.message ? e.message : e); }
 }
 
 function view() {
+  loadPicker(); // tab activation — pick up channel/key edits made in Settings
   return el("div", { class: "blast" }, [
     el("div", { class: "section-title" }, "NODE BLAST"),
     el("p", { class: "dim" }, "one node name per line — each is a distinct spoofed NodeInfo"),
@@ -87,11 +105,12 @@ function view() {
     nodePicker(nb, "from", { label: "spoof id from node db", chanField: "channel", keyField: "key" }),
     el("div", {}, () => el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "channel"),
-      el("select", { class: "blast-in", onchange: (e) => pickChannel(+e.target.value) }, [
+      el("select", { class: "blast-in", value: () => String(nb.sel), onchange: (e) => pickChannel(+e.target.value) }, [
         el("option", { value: "-1" }, "(custom)"),
         ...picker.channels.map((c, i) => el("option", { value: String(i) }, c.name || "(unnamed)")),
       ]),
       el("button", { class: "btn", onclick: loadPicker, title: "reload channels" }, "↻"),
+      el("span", { class: "warn" }, () => picker.err),
     ])),
     // Advanced only: the channel dropdown above already prefills hash + key.
     when(() => pref.advanced, () => el("div", { class: "blast-row" }, [

@@ -35,7 +35,9 @@ table is RAM-only: a reboot re-arms every node.
 Every trigger appends one line to a 24-entry RAM ring AND to `/bingo.log`
 when a card is present (`epoch  node  rssi dBm  lat,lon` — our GPS position
 at the moment of the direct contact, when there's a fix; name resolved from
-the Node DB). The BINGO page lists the last 8 ring entries — works with no
+the Node DB). At boot the ring is seeded back from the last ≤24 lines of
+`/bingo.log` (`sdcapTail`), so the on-screen history survives reboots too.
+The BINGO page lists the last 8 ring entries — works with no
 card (Heltec included); the SD log is append-only and survives reboots for
 the full trail.
 

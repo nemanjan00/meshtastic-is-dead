@@ -24,10 +24,15 @@ import { hexView } from "./src/hexview.js";
 import { decrypt, encrypt, channelHash } from "./src/meshcrypto.js";
 import { decodeData, encodeData, hiddenFields, Envelope } from "./src/meshschema.js";
 import { decodeRaw } from "./src/protobuf.js";
-import { http, api, openSerial, setActiveClient, parseNodeId } from "./src/client.js";
+import { http, api, openSerial, setActiveClient, parseNodeId, parseKeyB64 } from "./src/client.js";
 import { nodePicker as nodeCombo } from "./src/nodepicker.js";  // searchable node-db typeahead
 import nodeBlastTool from "../tools/node_blast/ui.js";
 import trkillTool from "../tools/trkill/ui.js";
+import chatTool from "../tools/chat/ui.js";
+import covertTool from "../tools/covert/ui.js";
+import ghostAckTool from "../tools/ghostack/ui.js";
+import routePoisonTool from "../tools/routepoison/ui.js";
+import squatTool from "../tools/squat/ui.js";
 
 const DIR = { 1: "RX", 2: "TX" };
 // Row height is rem-based in the CSS (.packet: 2.1rem) so it scales with the
@@ -68,7 +73,7 @@ const ui = state({
 const net = state({
   mode: 0, ap_ssid: "", ap_pass: "", sta_ssid: "", sta_pass: "",
   st_state: "", st_ssid: "", st_ip: "", ap_ip: "", gw: "", dns: "", rssi: 0,
-  saved: false, scanning: false, scanResults: [],
+  saved: false, err: "", scanning: false, scanDone: false, scanErr: "", scanResults: [],
 });
 
 // GPS + RTC status (fed by the WS gps_rtc Envelope) + the manual set-time form.
@@ -76,7 +81,7 @@ const gps = state({
   present: false, fix: false, lat: 0, lon: 0, sats: 0, timeValid: false,
   rtcPresent: false, epoch: 0, tz: 0,
 });
-const timeform = state({ dt: "", tz: -new Date().getTimezoneOffset() });
+const timeform = state({ dt: "", tz: -new Date().getTimezoneOffset(), status: "" });
 
 // Live device status for the top-bar indicators (battery + TX/RX activity aren't
 // in the WS stream), polled from /api/status. Flat scalars so reads are reactive.
@@ -104,9 +109,41 @@ const store = state({ keys: [], channels: [] });
 // localStorage, exported so the tool modules can react to it too.
 const pref = state({ advanced: (() => { try { return localStorage.getItem("hm-advanced") === "1"; } catch { return false; } })() });
 function setAdvanced(on) { pref.advanced = !!on; try { localStorage.setItem("hm-advanced", on ? "1" : "0"); } catch { /* quota */ } }
+
+// Theme — the DEVICE owns it (persists it); the dashboard follows and can flip
+// it. localStorage "hm-theme" is only the no-flash boot hint (the template head
+// applies it pre-render); the device's value wins once we connect. Over USB
+// serial there is no theme command, so the toggle is browser-local there.
+const theme = state({ name: (() => { try { const t = localStorage.getItem("hm-theme"); return (t === "light" || t === "dark") ? t : "dark"; } catch { return "dark"; } })(), err: "" });
+function applyTheme(t) {
+  theme.name = t;
+  try { document.documentElement.dataset.theme = t; } catch { /* headless */ }
+  try { localStorage.setItem("hm-theme", t); } catch { /* quota */ }
+}
+// Adopt the device's theme (device wins). Silent on failure — older firmware
+// has no /api/theme; we keep the local hint.
+function syncTheme() {
+  if (conn.serial) return; // no theme command over USB serial
+  api.getTheme().then((t) => {
+    t = (t || "").trim();
+    if (t === "light" || t === "dark") applyTheme(t);
+  }).catch(() => {});
+}
+// Optimistic flip; on POST failure revert and say so (sysbar warn pattern).
+function toggleTheme() {
+  const prev = theme.name, next = prev === "dark" ? "light" : "dark";
+  theme.err = "";
+  applyTheme(next);
+  if (conn.serial) return; // USB: browser-local only, nothing to persist on-device
+  api.setTheme(next).catch((e) => {
+    applyTheme(prev);
+    theme.err = "theme not saved: " + ((e && e.status) || (e && e.message) || e);
+    setTimeout(() => (theme.err = ""), 4000);
+  });
+}
 // microSD capture/replay status — fed by the sd_status Envelope (WS + serial) and
 // the HTTP GET; drives the microSD tab. captures = newline-joined -> array.
-const sd = state({ present: false, capturing: false, replaying: false, count: 0, last: "", captures: [] });
+const sd = state({ present: false, capturing: false, replaying: false, count: 0, last: "", captures: [], err: "" });
 function applySd(s) {
   if (!s) return;
   sd.present = !!s.present; sd.capturing = !!s.capturing; sd.replaying = !!s.replaying;
@@ -227,6 +264,9 @@ const keyName = (b64) => {
   const k = store.keys.find((x) => b64enc(x.psk) === b64);
   return k ? k.name || "#" + k.id : null;
 };
+// Invalid manual key -> parseKeyB64's message ("" when ok), shown inline so a
+// malformed key can't silently turn every packet into "encrypted — no matching key".
+const keyErr = () => { try { parseKeyB64(ui.key); return ""; } catch (e) { return e.message; } };
 // Classify a decrypted payload: schema (named Data) | raw (schema-less
 // protobuf) | bare bytes.
 function classify(plain) {
@@ -506,6 +546,16 @@ function handleEnvelope(env) {
 
 // Transport: WiFi (WebSocket + same-origin HTTP, the default) or USB serial.
 const conn = state({ serial: false });
+// Status pill color: map the free-text ui.status onto one of the link-* CSS
+// classes (the raw text has spaces/colons, so it can't be a class itself).
+const linkCls = () => {
+  const s = ui.status;
+  if (s === "connected" || s === "usb connected") return "connected";
+  if (/reconnecting|dropped/.test(s)) return "reconnecting";
+  if (/^connecting|opening/.test(s)) return "connecting";
+  if (/^usb closed/.test(s)) return "usb"; // deliberate disconnect — neutral
+  return "disconnected";
+};
 let wsStop = false;  // set when USB takes over, so the WS stops reconnecting
 
 // Pull the NodeDB over HTTP (the WS push was timing-fragile). Works in both
@@ -590,10 +640,11 @@ function connect() {
   // wss:// — a ws:// from https is mixed-content and throws. It won't reach the
   // http-only device anyway; that's expected (use the USB button there). Wrapped
   // so a failed construct can't break page load.
+  const wasReconnect = wsReconnect;
   let ws;
   try {
     const scheme = (typeof location !== "undefined" && location.protocol === "https:") ? "wss" : "ws";
-    ws = new WebSocket(`${scheme}://${location.host}/ws${wsReconnect ? "?reconnect=1" : ""}`);
+    ws = new WebSocket(`${scheme}://${location.host}/ws${wasReconnect ? "?reconnect=1" : ""}`);
   } catch { ui.status = "no WiFi link (use USB)"; return; }
   wsSock = ws;
   wsReconnect = true; // every later connect() (from onclose) is a reconnect
@@ -603,10 +654,14 @@ function connect() {
     reconnectDelay = 1000;
     pushBrowserTime();  // seed the device clock from the browser (once per load)
     refreshNodeDb();    // NodeDB over HTTP (reliable), not the WS push
+    syncTheme();        // device owns the theme — adopt its value (reconnects too)
+    // Recover the frames heard during the outage (the device ignores
+    // ?reconnect=1; history is an HTTP pull, dedup'd in addFrame).
+    if (wasReconnect) loadHistory();
   };
   ws.onclose = () => {
     if (wsStop) return;
-    ui.status = "disconnected";
+    ui.status = "disconnected — reconnecting…";
     setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 10000);
   };
@@ -725,6 +780,8 @@ function sidebar() {
       },
       [
         // top spacer + window start share winFirst() -> rows align with scroll.
+        when(() => !ui.packets.length, () =>
+          el("p", { class: "empty", style: "padding:.7rem" }, "no packets heard yet — check region/preset match (Settings)")),
         el("div", { style: () => `height:${winFirst() * rowH()}px` }),
         list(
           () => view.list.slice(winFirst(), winFirst() + winCount()),
@@ -863,7 +920,8 @@ function analyzerTab() {
       el("div", { class: "section-title" }, "MESHTASTIC DATA"),
       el("div", { class: "keyrow" }, [
         el("span", { class: "keylbl", title: "tried first; every keyring key follows" }, "default key"),
-        el("input", { class: "keyin", spellcheck: "false", bind: [ui, "key"] }),
+        el("input", { class: () => "keyin" + (keyErr() ? " bad" : ""), spellcheck: "false", bind: [ui, "key"] }),
+        el("span", { class: "warn" }, () => keyErr()),
       ]),
       el("div", { class: "keyrow" }, [
         el("button", { class: "btn", title: "try all 255 one-byte PSKs (key index 0x01-0xFF) against this packet", onclick: bruteforceKey }, "bruteforce 1-byte key"),
@@ -965,6 +1023,7 @@ async function replayTx() {
   const bytes = editorBytes();
   if (!bytes.length) { editor.status = "empty"; return; }
   if (bytes.length > 256) { editor.status = "too long (>256 B)"; return; }
+  if (!confirm("Replay this packet on-air?\nThe device transmits the bytes verbatim. Only on a mesh you are authorized to test.")) return;
   try {
     await api.tx(bytes);
     editor.status = `sent ${bytes.length} B ✓`;
@@ -1068,7 +1127,11 @@ function logLine(l) {
 }
 function logTab() {
   // keyed list: only the new line is created per message (not the whole console)
-  return el("div", { class: "console" }, list(() => ui.logs.slice(-250), (l) => l.id, logLine));
+  return el("div", { class: "console" }, [
+    when(() => !ui.logs.length, () =>
+      el("div", { class: "logline" }, el("span", { class: "log-msg dim" }, "no log lines yet — device logs stream in here"))),
+    list(() => ui.logs.slice(-250), (l) => l.id, logLine),
+  ]);
 }
 // keep the console pinned to the newest line — only while the log tab is open
 effect(() => {
@@ -1104,7 +1167,7 @@ function rle16Decode(buf, npix) {
   }
   return out;
 }
-const scr = state({ err: false });
+const scr = state({ err: false, stale: false });
 let screenCv = null;  // canvas of the currently rendered tab (null once torn down)
 // Remote "touchscreen": a click on the mirror maps back to device-frame pixels
 // (undo the CSS upscale via the element's rendered rect) and POSTs a tap; the
@@ -1159,15 +1222,15 @@ function screenWheel(e) {
 }
 function screenTab() {
   screenCv = el("canvas", {
-    class: "screenview", width: 320, height: 240,
-    style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid #444;background:#000;cursor:pointer;touch-action:none",
+    class: () => "screenview" + (scr.stale ? " stale" : ""), width: 320, height: 240,
+    style: "image-rendering:pixelated;width:100%;max-width:640px;border:1px solid var(--sel);background:#000;cursor:pointer;touch-action:none",
     onclick: screenClick,
     onwheel: screenWheel,
   });
   return el("div", {}, [
     el("div", { class: "section-title" }, "DEVICE SCREEN — live, ~5 fps · click to tap, scroll to navigate, keys drive it"),
     screenCv,
-    el("div", { class: "hint" }, () => (scr.err ? "no screen on this device" : "")),
+    el("div", { class: "hint" }, () => (scr.err ? "no screen on this device" : scr.stale ? "⚠ stale — device unreachable, showing the last frame" : "")),
   ]);
 }
 // The fetch loop lives at module scope (no per-tab timer to leak): it just
@@ -1193,6 +1256,7 @@ function paintScreenFrame(w, h, rleBytes) {
   screenCv.getContext("2d").putImageData(img, 0, 0);
 }
 let scrBusy = false;
+let scrFail = 0;  // consecutive fetch failures -> mark the last frame stale
 if (typeof document !== "undefined") {
   window.addEventListener("keydown", screenKey);  // drives the device on the screen tab
   setInterval(async () => {
@@ -1204,11 +1268,13 @@ if (typeof document !== "undefined") {
         return;
       }
       const res = await fetch("/api/screen");
-      if (!res.ok) { scr.err = true; return; }
+      if (!res.ok) { scr.err = true; scrFail = 0; scr.stale = false; return; }
       const w = +res.headers.get("X-Width") || 0, h = +res.headers.get("X-Height") || 0;
       const body = new Uint8Array(await res.arrayBuffer());
       paintScreenFrame(w, h, body);
-    } catch { /* device unreachable: keep the last frame */ }
+      scrFail = 0;
+      scr.stale = false;
+    } catch { if (++scrFail >= 5) scr.stale = true; /* device unreachable: keep the last frame, flagged */ }
     finally { scrBusy = false; }
   }, 200);
 }
@@ -1218,24 +1284,38 @@ if (typeof document !== "undefined") {
 const REGIONS = ["EU_868", "EU_433", "US", "ANZ", "CN", "JP", "IN"];
 const MODEMS = ["LongFast", "LongSlow", "MediumSlow", "MediumFast", "ShortSlow", "ShortFast", "ShortTurbo"];
 
+// Shared save-with-status feedback (saveWifi's "saved ✓ (applying…)" pattern,
+// generalized): flash "saved ✓", and surface a failure as text instead of an
+// unhandled rejection. sv doubles as the KEYS/CHANNELS inline error line.
+const sv = state({ radio: "", keys: "", channels: "" });
+async function saveWithStatus(k, fn) {
+  try { await fn(); sv[k] = "saved ✓"; setTimeout(() => { sv[k] = ""; }, 2000); }
+  catch (e) { sv[k] = "save failed: " + (e && e.message ? e.message : e); }
+}
 async function saveRadio() {
-  await api.setConfig({ region: ui.region | 0, modem: ui.modem | 0 });
+  await saveWithStatus("radio", () => api.setConfig({ region: ui.region | 0, modem: ui.modem | 0 }));
 }
 async function saveWifi() {
-  await api.setWifi({
-    mode: net.mode, ap_ssid: net.ap_ssid, ap_pass: net.ap_pass,
-    sta_ssid: net.sta_ssid, sta_pass: net.sta_pass,
-  });
-  net.saved = true;
-  setTimeout(() => (net.saved = false), 2000);
+  net.err = "";
+  try {
+    await api.setWifi({
+      mode: net.mode, ap_ssid: net.ap_ssid, ap_pass: net.ap_pass,
+      sta_ssid: net.sta_ssid, sta_pass: net.sta_pass,
+    });
+    net.saved = true;
+    setTimeout(() => (net.saved = false), 2000);
+  } catch (e) { net.err = "save failed: " + (e && e.message ? e.message : e); }
 }
 // WiFi scan: poll /api/wifi/scan until it returns networks. A generation counter
 // guards the async completion so a newer scan (or navigating away) can't get
 // clobbered by a stale poll resolving late (keyGen pattern — see SHARP-EDGES).
 let scanGen = 0;
 function scanWifi() {
+  if (conn.serial) { net.scanErr = "scan not available over USB — WiFi only"; return; } // serial scanWifi() is an empty stub
   const gen = ++scanGen;
   net.scanning = true;
+  net.scanDone = false;
+  net.scanErr = "";
   net.scanResults = [];
   const poll = () => {
     if (gen !== scanGen) return; // superseded
@@ -1248,8 +1328,9 @@ function scanWifi() {
       const found = (res && res.networks) || [];
       net.scanResults = found.slice().sort((a, b) => b.rssi - a.rssi); // new array = reactive
       net.scanning = false;
+      net.scanDone = true;
     }).catch(() => {
-      if (gen === scanGen) net.scanning = false;
+      if (gen === scanGen) { net.scanning = false; net.scanErr = "scan failed"; }
     });
   };
   poll();
@@ -1257,8 +1338,8 @@ function scanWifi() {
 // immutable list edits so a reassign re-renders (and never orphans a bound input)
 // immutable update of element i in store[arr] (reassign re-renders; never orphans a bound input)
 const updAt = (arr, i, patch) => (store[arr] = store[arr].map((x, j) => (j === i ? { ...x, ...patch } : x)));
-const saveKeys = () => api.setKeys({ keys: store.keys.map((k) => ({ id: k.id, name: k.name, psk: k.psk })) });
-const saveChannels = () => api.setChannels({ channels: store.channels.map((c) => ({ name: c.name, hash: c.hash, key_id: c.key_id })) });
+const saveKeys = () => saveWithStatus("keys", () => api.setKeys({ keys: store.keys.map((k) => ({ id: k.id, name: k.name, psk: k.psk })) }));
+const saveChannels = () => saveWithStatus("channels", () => api.setChannels({ channels: store.channels.map((c) => ({ name: c.name, hash: c.hash, key_id: c.key_id })) }));
 
 function statusGrid() {
   const rows = [
@@ -1280,13 +1361,17 @@ function keysSection() {
   return el("div", {}, () => [
     ...store.keys.map((k, i) => el("div", { class: "keyrow" }, [
       el("input", { class: "keyin nm", maxlength: "15", spellcheck: "false", value: k.name, placeholder: "name", onchange: (e) => updAt("keys", i, { name: e.target.value }) }),
-      el("input", { class: "keyin", maxlength: "44", spellcheck: "false", value: b64enc(k.psk), placeholder: "PSK base64 (AQ==)", onchange: (e) => { const b = b64dec(e.target.value); if (b && b.length <= 32) updAt("keys", i, { psk: b }); } }),
+      el("input", { class: "keyin", maxlength: "44", spellcheck: "false", value: b64enc(k.psk), placeholder: "PSK base64 (AQ==)", onchange: (e) => {
+        try { updAt("keys", i, { psk: parseKeyB64(e.target.value) }); sv.keys = ""; }
+        catch (err) { sv.keys = err.message; } // reject visibly — only 1/16/32-byte keys are legal
+      } }),
       el("span", { class: "dim" }, "#" + k.id),
       el("button", { class: "btn", onclick: () => (store.keys = store.keys.filter((_, j) => j !== i)) }, "✕"),
     ])),
     el("div", { class: "keyrow" }, [
       el("button", { class: "btn", onclick: () => { const id = store.keys.reduce((m, k) => Math.max(m, k.id), 0) + 1; store.keys = [...store.keys, { id, name: "key" + id, psk: b64dec("AQ==") }]; } }, "+ key"),
       el("button", { class: "btn go", onclick: saveKeys }, "save keys"),
+      el("span", { class: () => sv.keys.includes("✓") ? "dim" : "warn" }, () => sv.keys),
     ]),
   ]);
 }
@@ -1296,7 +1381,11 @@ function channelsSection() {
     ...store.channels.map((c, i) => el("div", { class: "keyrow" }, [
       el("input", { class: "keyin nm", maxlength: "15", spellcheck: "false", value: c.name, placeholder: "name", onchange: (e) => updAt("channels", i, { name: e.target.value }) }),
       el("input", { class: "keyin sm", maxlength: "4", spellcheck: "false", value: "0x" + hx(c.hash, 2), placeholder: "hash", onchange: (e) => { const v = numFromHex(e.target.value); if (v !== null) updAt("channels", i, { hash: v & 0xff }); } }),
-      el("button", { class: "btn", title: "compute hash from name + key", onclick: () => { const k = store.keys.find((x) => x.id === c.key_id); updAt("channels", i, { hash: channelHash(c.name, k ? b64enc(k.psk) : "AQ==") }); } }, "⚙"),
+      el("button", { class: "btn", title: "compute hash from name + key", onclick: () => {
+        const k = store.keys.find((x) => x.id === c.key_id);
+        try { updAt("channels", i, { hash: channelHash(c.name, k ? b64enc(k.psk) : "AQ==") }); sv.channels = ""; }
+        catch (err) { sv.channels = "hash: " + err.message; } // channelHash throws on a bad key length
+      } }, "⚙"),
       el("select", { class: "keyin sm", value: String(c.key_id), onchange: (e) => updAt("channels", i, { key_id: +e.target.value }) },
         store.keys.map((k) => el("option", { value: String(k.id) }, k.name || "#" + k.id))),
       el("button", { class: "btn", onclick: () => (store.channels = store.channels.filter((_, j) => j !== i)) }, "✕"),
@@ -1304,6 +1393,7 @@ function channelsSection() {
     el("div", { class: "keyrow" }, [
       el("button", { class: "btn", onclick: () => (store.channels = [...store.channels, { name: "ch" + store.channels.length, hash: 8, key_id: store.keys[0]?.id || 1 }]) }, "+ channel"),
       el("button", { class: "btn go", onclick: saveChannels }, "save channels"),
+      el("span", { class: () => sv.channels.includes("✓") ? "dim" : "warn" }, () => sv.channels),
     ]),
   ]);
 }
@@ -1328,8 +1418,9 @@ function networkingTab() {
       el("button", { class: "btn", onclick: scanWifi }, () => (net.scanning ? "scanning…" : "scan for networks")),
     ]),
     el("div", {}, () => {
+      if (net.scanErr) return el("p", { class: "warn" }, net.scanErr);
       if (net.scanning && !net.scanResults.length) return el("p", { class: "todo" }, "// scanning…");
-      if (!net.scanResults.length) return el("span", {});
+      if (!net.scanResults.length) return net.scanDone ? el("p", { class: "dim" }, "no networks found") : el("span", {});
       return el("div", {}, net.scanResults.map((n) =>
         el("div", { class: "keyrow", style: "cursor:pointer", onclick: () => (net.sta_ssid = n.ssid) }, [
           el("span", { class: "keylbl" }, n.ssid || "(hidden)"),
@@ -1337,7 +1428,10 @@ function networkingTab() {
         ])));
     }),
     el("div", { class: "keyrow" }, [el("span", { class: "keylbl" }, "join pass"), el("input", { class: "keyin", type: "password", maxlength: "63", spellcheck: "false", bind: [net, "sta_pass"] })]),
-    el("button", { class: "btn", onclick: saveWifi }, () => (net.saved ? "saved ✓ (applying…)" : "save & apply")),
+    el("div", { class: "keyrow" }, [
+      el("button", { class: "btn", onclick: saveWifi }, () => (net.saved ? "saved ✓ (applying…)" : "save & apply")),
+      el("span", { class: "warn" }, () => net.err),
+    ]),
     el("p", { class: "todo" }, "// STA-join failure falls back to AP — you won't get locked out"),
   ]);
 }
@@ -1360,7 +1454,10 @@ function settingsTab() {
       el("select", { class: "keyin", value: () => String(ui.modem ?? 0), onchange: (e) => (ui.modem = +e.target.value) },
         MODEMS.map((n, i) => el("option", { value: String(i) }, n))),
     ]),
-    el("button", { class: "btn", onclick: saveRadio }, "apply radio"),
+    el("div", { class: "keyrow" }, [
+      el("button", { class: "btn", onclick: saveRadio }, "apply radio"),
+      el("span", { class: () => sv.radio.includes("✓") ? "dim" : "warn" }, () => sv.radio),
+    ]),
 
     el("div", { class: "section-title" }, "KEYS"),
     keysSection(),
@@ -1379,17 +1476,25 @@ function pushBrowserTime() {
   const tz = -new Date().getTimezoneOffset();
   api.setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true }).catch(() => {});
 }
-function syncBrowser() {
+async function syncBrowser() {
   const tz = -new Date().getTimezoneOffset();
-  api.setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true });
+  try {
+    await api.setTime({ epoch: Math.floor(Date.now() / 1000), tz_offset_min: tz, set_clock: true, set_tz: true });
+    timeform.status = "clock set from browser ✓";
+    setTimeout(() => (timeform.status = ""), 2500);
+  } catch (e) { timeform.status = "set failed: " + (e && e.message ? e.message : e); }
 }
-function applyManualTime() {
-  if (!timeform.dt) return;
+async function applyManualTime() {
+  if (!timeform.dt) { timeform.status = "pick a date/time first"; return; }
   const tz = parseInt(timeform.tz, 10) || 0;
   const wallMs = Date.parse(timeform.dt + ":00Z"); // datetime-local read as device-LOCAL wall time
-  if (isNaN(wallMs)) return;
+  if (isNaN(wallMs)) { timeform.status = "bad date/time"; return; }
   const epoch = Math.floor(wallMs / 1000) - tz * 60; // local = utc + tz  ->  utc = local - tz
-  api.setTime({ epoch, tz_offset_min: tz, set_clock: true, set_tz: true });
+  try {
+    await api.setTime({ epoch, tz_offset_min: tz, set_clock: true, set_tz: true });
+    timeform.status = "clock set ✓";
+    setTimeout(() => (timeform.status = ""), 2500);
+  } catch (e) { timeform.status = "set failed: " + (e && e.message ? e.message : e); }
 }
 const isoShort = (ms) => new Date(ms).toISOString().replace("T", " ").replace(/\..+/, "");
 const fmtUtc = (e) => (e ? isoShort(e * 1000) + " UTC" : "—");
@@ -1421,6 +1526,7 @@ function gpsRtcTab() {
       el("button", { class: "btn go", onclick: applyManualTime }, "set clock + tz"),
       el("button", { class: "btn", onclick: syncBrowser }, "sync from browser"),
     ]),
+    el("p", { class: "todo" }, () => timeform.status || "—"),
   ]);
 }
 
@@ -1468,6 +1574,18 @@ function exportNodeGpx(nodeId) {
   downloadFile(`hackmesh-${ids}.gpx`, "application/gpx+xml", gpx);
 }
 
+const ndb = state({ status: "" });
+// Clears the DEVICE's NodeDB (RAM + SD); the empty set then comes back over the
+// WS. Routes through the client api so it also works over USB serial.
+async function clearNodeDb() {
+  if (!confirm("Clear the device's NodeDB?\nEvery learned node is forgotten (RAM + SD).")) return;
+  try {
+    await api.nodedbClear();
+    ndb.status = "cleared ✓";
+    setTimeout(() => (ndb.status = ""), 2500);
+  } catch (e) { ndb.status = "clear failed: " + (e && e.message ? e.message : e); }
+}
+
 function nodesTab() {
   const idHex = (id) => "!" + ((id >>> 0).toString(16).padStart(8, "0"));
   return el("div", { class: "settings" }, [
@@ -1494,7 +1612,10 @@ function nodesTab() {
     }),
     // Clears the DEVICE's NodeDB (RAM + SD); the empty set then comes back over
     // the WS. Clearing only the local view would refill on the next push.
-    el("button", { class: "btn del", onclick: () => fetch("/api/nodedb/clear", { method: "POST" }).catch(() => {}) }, "clear node db (device)"),
+    el("div", { class: "keyrow" }, [
+      el("button", { class: "btn del", onclick: clearNodeDb }, "clear node db (device)"),
+      el("span", { class: () => ndb.status.includes("✓") ? "dim" : "warn" }, () => ndb.status),
+    ]),
   ]);
 }
 
@@ -1518,7 +1639,7 @@ function* collisions(target, keyB64, base) {
       if (c >= 0x20 && c <= 0x7e) yield base + String.fromCharCode(a, b, c);
     }
 }
-const coll = state({ target: "0x1f", key: "AQ==", base: "hackmesh", results: [], done: false });
+const coll = state({ target: "0x1f", key: "AQ==", base: "hackmesh", results: [], done: false, err: "" });
 let collGen = null;  // live generator (not plain — kept out of state)
 function collPage(n) {
   if (!collGen) return;
@@ -1526,12 +1647,20 @@ function collPage(n) {
   for (let i = 0; i < n; i++) {
     const r = collGen.next();
     if (r.done) { coll.done = true; break; }
-    out.push({ name: r.value, hash: channelHash(r.value, coll.key) });
+    let h;
+    try { h = channelHash(r.value, coll.key); }  // throws on a bad key length
+    catch (e) { coll.err = e.message; coll.done = true; break; }
+    out.push({ name: r.value, hash: h });
   }
   coll.results = out;  // reassign so the proxy sees the change
 }
 function collStart() {
-  collGen = collisions(parseInt(coll.target, 16) || 0, coll.key, coll.base);
+  // Validate first: garbage hex must not silently become hash 0, and a bad key
+  // makes channelHash throw (an uncaught throw here = dead button).
+  if (!/^(0x)?[0-9a-fA-F]{1,2}$/.test(coll.target.trim())) { coll.err = "target hash: not hex (0xNN)"; coll.results = []; return; }
+  try { channelHash(coll.base, coll.key); } catch (e) { coll.err = e.message; coll.results = []; return; }
+  coll.err = "";
+  collGen = collisions(parseInt(coll.target, 16) & 0xff, coll.key, coll.base);
   coll.results = [];
   coll.done = false;
   collPage(20);
@@ -1547,6 +1676,7 @@ function collisionTab() {
       el("button", { class: "btn go", onclick: () => collStart() }, "find colliding names"),
       el("button", { class: "btn", onclick: () => collPage(20) }, () => coll.done ? "(no more)" : "more"),
     ]),
+    el("p", { class: "warn" }, () => coll.err),
     el("div", { class: "netgrid" }, () => coll.results.flatMap((r) => [
       el("div", { class: "ng-k" }, "0x" + r.hash.toString(16).padStart(2, "0")),
       el("div", {}, JSON.stringify(r.name)),
@@ -1576,6 +1706,9 @@ async function sendPosition() {
   const lat = parseFloat(pos.lat), lon = parseFloat(pos.lon);
   if (!Number.isFinite(lat) || lat < -90 || lat > 90) { pos.status = "latitude must be -90..90"; return; }
   if (!Number.isFinite(lon) || lon < -180 || lon > 180) { pos.status = "longitude must be -180..180"; return; }
+  // validate the channel hash: garbage hex must not silently become channel 0
+  if (!/^(0x)?[0-9a-fA-F]{1,2}$/.test(pos.channel.trim())) { pos.status = "channel hash: not hex (0xNN)"; return; }
+  if (!confirm("Send a fake position as this node?\nPoisons its location in every peer's NodeDB. Only on a mesh you are authorized to test.")) return;
   const plain = encodeData({ portnum: "POSITION_APP", payload: {
     latitude_i: Math.round(lat * 1e7),
     longitude_i: Math.round(lon * 1e7),
@@ -1591,7 +1724,7 @@ async function sendPosition() {
     dv.setUint32(4, from, true);        // from = spoofed target
     dv.setUint32(8, id, true);          // id
     pkt[12] = 0x63;                     // flags: hop_limit 3, hop_start 3
-    pkt[13] = (parseInt(pos.channel, 16) || 0) & 0xff;  // channel hash (hex)
+    pkt[13] = (parseInt(pos.channel, 16) & 0xff);  // channel hash (validated hex above)
     pkt.set(ct, 16);
     await api.tx(pkt);
     pos.status = `sent ${pkt.length} B ✓`;
@@ -1634,6 +1767,9 @@ async function sendImpersonate() {
   // empty "to" = broadcast; a non-empty typo must not silently become a DM to id 0.
   let to = 0xffffffff;
   if (imp.to) { const t = parseNodeId(imp.to); if (t == null) { imp.status = "'to' is not hex (leave blank for broadcast)"; return; } to = t; }
+  // validate the channel hash: garbage hex must not silently become channel 0
+  if (!/^(0x)?[0-9a-fA-F]{1,2}$/.test(imp.channel.trim())) { imp.status = "channel hash: not hex (0xNN)"; return; }
+  if (imp.wipe && !confirm("Wipe the victim's NodeDB identity?\nSends a NodeInfo AS the victim with a foreign MAC — on fw ≤ 2.7.4 the victim is renumbered on reboot. Only on a mesh you are authorized to test.")) return;
   const plain = imp.wipe
     ? encodeData({ portnum: "NODEINFO_APP", payload: {
         id: "!" + from.toString(16).padStart(8, "0"),
@@ -1651,7 +1787,7 @@ async function sendImpersonate() {
     dv.setUint32(4, from, true);  // from = spoofed node
     dv.setUint32(8, id, true);
     pkt[12] = 0x63;               // flags: hop_limit 3, hop_start 3
-    pkt[13] = (parseInt(imp.channel, 16) || 0) & 0xff;  // channel hash
+    pkt[13] = (parseInt(imp.channel, 16) & 0xff);  // channel hash (validated hex above)
     pkt.set(ct, 16);
     await api.tx(pkt);
     imp.status = `sent ${pkt.length} B ✓`;
@@ -1686,20 +1822,33 @@ function impersonateTab() {
   ]);
 }
 
-const TOOLS = [nodeBlastTool, trkillTool];
+const TOOLS = [nodeBlastTool, trkillTool, chatTool, covertTool, ghostAckTool, routePoisonTool, squatTool];
 
 // microSD: RF capture/replay + format. Works over WiFi (HTTP) and USB serial —
 // api.getSd()/sdCapture/sdReplay/sdFormat route through the active transport, and
 // the device broadcasts sd_status on change so this stays live.
 async function refreshSd() { try { applySd(await api.getSd()); } catch { /* offline */ } }
-async function sdToggleCapture() { await api.sdCapture(!sd.capturing); setTimeout(refreshSd, 300); }
-async function sdDoReplay(name) { await api.sdReplay(name); setTimeout(refreshSd, 300); }
+// One wrapper for the SD actions: surface a failure as text instead of an
+// unhandled rejection, then re-pull status either way.
+async function sdRun(what, fn, delay = 300) {
+  try { await fn(); sd.err = ""; }
+  catch (e) { sd.err = what + " failed: " + (e && e.message ? e.message : e); }
+  setTimeout(refreshSd, delay);
+}
+async function sdToggleCapture() { await sdRun("capture", () => api.sdCapture(!sd.capturing)); }
+async function sdDoReplay(name) {
+  if (!name && !sd.captures.length) { sd.err = "no captures yet"; return; }
+  await sdRun("replay", () => api.sdReplay(name));
+}
 // Load = inject the capture into the bus as RX (feeds the analyzer/decode/history)
 // without re-TXing on-air. Same transport routing (HTTP + serial) as replay.
-async function sdDoLoad(name) { await api.sdLoad(name); setTimeout(refreshSd, 300); }
+async function sdDoLoad(name) {
+  if (!name && !sd.captures.length) { sd.err = "no captures yet"; return; }
+  await sdRun("load", () => api.sdLoad(name));
+}
 async function sdDoFormat() {
   if (!confirm("Format the microSD? This erases all captures.")) return;
-  await api.sdFormat(); setTimeout(refreshSd, 600);
+  await sdRun("format", () => api.sdFormat(), 600);
 }
 function microsdTab() {
   refreshSd();
@@ -1714,11 +1863,12 @@ function microsdTab() {
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (sd.capturing ? " on" : ""), onclick: sdToggleCapture },
         () => (sd.capturing ? "stop capture" : "start capture")),
-      el("button", { class: "btn", onclick: () => sdDoLoad(""), title: "inject last capture into the analyzer as RX (no on-air TX)" }, "load last (RX)"),
-      el("button", { class: "btn", onclick: () => sdDoReplay(""), title: "re-transmit last capture on-air" }, "replay last (TX)"),
+      el("button", { class: "btn", disabled: () => !sd.captures.length, onclick: () => sdDoLoad(""), title: "inject last capture into the analyzer as RX (no on-air TX)" }, "load last (RX)"),
+      el("button", { class: "btn", disabled: () => !sd.captures.length, onclick: () => sdDoReplay(""), title: "re-transmit last capture on-air" }, "replay last (TX)"),
       el("button", { class: "btn", onclick: refreshSd, title: "refresh" }, "↻"),
       el("button", { class: "btn del", onclick: sdDoFormat }, "format"),
     ]),
+    el("p", { class: "warn" }, () => sd.err),
     el("div", { class: "section-title" }, "CAPTURES"),
     // reactive child must be a direct arg of an el(), not an array element (qrp
     // stringifies a bare function found inside a children array).
@@ -1781,10 +1931,14 @@ if (root)
         // radio activity in the last ~2s (poll cadence)
         el("span", { class: () => { const t = sys.txAgo >= 0 && sys.txAgo < 2000, r = sys.rxAgo >= 0 && sys.rxAgo < 2000; return "sysind" + (t ? " warn" : r ? " on" : ""); } },
           () => (sys.txAgo >= 0 && sys.txAgo < 2000) ? "▲TX" : (sys.rxAgo >= 0 && sys.rxAgo < 2000) ? "▼RX" : "· rf"),
+        el("button", { class: "btn xs", onclick: toggleTheme,
+          title: "light/dark theme — saved on the device (over USB: this browser only)" },
+          () => (theme.name === "dark" ? "☾ dark" : "☀ light")),
         el("button", { class: () => "btn xs" + (conn.serial ? " on" : ""), onclick: connectSerial,
           title: "drive the node over USB serial (no WiFi) — Chrome/Edge/recent Firefox, HTTPS" },
           () => (conn.serial ? "● USB" : "USB")),
-        el("span", { class: () => "link link-" + ui.status }, () => "● " + ui.status),
+        el("span", { class: () => "link link-" + linkCls() }, () => "● " + ui.status),
+        el("span", { class: "sysind warn" }, () => theme.err),
       ]),
     ]),
     el("div", { class: "layout" }, [sidebar(), resizer(), main()]),

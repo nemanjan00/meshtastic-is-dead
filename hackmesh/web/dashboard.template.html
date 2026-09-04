@@ -7,14 +7,32 @@
 <style>
 /*__QRP_CSS__*/
 
-/* --- Dracula palette --- */
+/* --- Dracula palette (dark, default) / light override via [data-theme] --- */
 :root{
   --bg:#282a36; --bg2:#21222c; --panel:#1e1f29; --line:#191a21;
   --fg:#f8f8f2; --dim:#6272a4; --sel:#44475a;
   --cyan:#8be9fd; --green:#50fa7b; --orange:#ffb86c; --pink:#ff79c6;
   --purple:#bd93f9; --red:#ff5555; --yellow:#f1fa8c;
+  /* field-highlight tints + faint console hairlines (theme-sensitive rgba) */
+  --tint-cyan:rgba(139,233,253,.18); --tint-green:rgba(80,250,123,.18);
+  --tint-orange:rgba(255,184,108,.18); --tint-pink:rgba(255,121,198,.18);
+  --tint-purple:rgba(189,147,249,.18); --tint-yellow:rgba(241,250,140,.18);
+  --hairline:rgba(255,255,255,.03); --hover:rgba(255,255,255,.04);
   --mono:"SFMono-Regular",ui-monospace,"JetBrains Mono","Fira Code",Menlo,Consolas,monospace;
 }
+/* Light theme: same roles, darkened accents for contrast on a light surface. */
+[data-theme="light"]{
+  --bg:#f8f8f2; --bg2:#eef0f4; --panel:#e9ebf0; --line:#d0d4dc;
+  --fg:#282a36; --dim:#6a737d; --sel:#d8dce4;
+  --cyan:#0e7c86; --green:#1a7f37; --orange:#b35900; --pink:#b31d66;
+  --purple:#6f42c1; --red:#d73a49; --yellow:#9a6700;
+  --tint-cyan:rgba(14,124,134,.14); --tint-green:rgba(26,127,55,.14);
+  --tint-orange:rgba(179,89,0,.14); --tint-pink:rgba(179,29,102,.14);
+  --tint-purple:rgba(111,66,193,.14); --tint-yellow:rgba(154,103,0,.14);
+  --hairline:rgba(40,42,54,.07); --hover:rgba(40,42,54,.05);
+}
+/* --sel is a light surface in the light theme — unreadable as faint hex text. */
+[data-theme="light"] .hx-pay{color:var(--dim)}
 *{box-sizing:border-box}
 html,body{height:100%}
 /* Fluid root: the whole UI is sized in rem, so it scales with the viewport —
@@ -36,7 +54,11 @@ button{font-family:inherit;font-size:.9rem}
 .link{font-size:.82rem}
 .link-connected{color:var(--green)}
 .link-connecting{color:var(--yellow)}
+.link-reconnecting{color:var(--orange)}
 .link-disconnected{color:var(--red)}
+.link-usb{color:var(--dim)}
+.keyin.bad{border-color:var(--red)}
+.screenview.stale{opacity:.45}
 
 /* --- layout --- */
 .layout{flex:1;display:flex;min-height:0}
@@ -91,12 +113,12 @@ button{font-family:inherit;font-size:.9rem}
 .hexdump{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;line-height:1.8}
 .hx{padding:0 2px;border-radius:2px;color:var(--dim)}
 .hx-pay{color:var(--sel)}
-.hx-f0{background:rgba(139,233,253,.18);color:var(--cyan)}
-.hx-f1{background:rgba(80,250,123,.18);color:var(--green)}
-.hx-f2{background:rgba(255,184,108,.18);color:var(--orange)}
-.hx-f3{background:rgba(255,121,198,.18);color:var(--pink)}
-.hx-f4{background:rgba(189,147,249,.18);color:var(--purple)}
-.hx-f5{background:rgba(241,250,140,.18);color:var(--yellow)}
+.hx-f0{background:var(--tint-cyan);color:var(--cyan)}
+.hx-f1{background:var(--tint-green);color:var(--green)}
+.hx-f2{background:var(--tint-orange);color:var(--orange)}
+.hx-f3{background:var(--tint-pink);color:var(--pink)}
+.hx-f4{background:var(--tint-purple);color:var(--purple)}
+.hx-f5{background:var(--tint-yellow);color:var(--yellow)}
 
 .fields{border-collapse:collapse;width:100%;max-width:560px}
 .fields td{padding:2px 8px;border-bottom:1px solid var(--line)}
@@ -129,8 +151,8 @@ button{font-family:inherit;font-size:.9rem}
 .keyin:focus{outline:none;border-color:var(--purple)}
 .dim{color:var(--dim)}
 .badge{display:inline-block;font-size:10px;letter-spacing:.5px;padding:1px 6px;margin-bottom:6px;text-transform:uppercase}
-.badge-schema{background:rgba(80,250,123,.15);color:var(--green)}
-.badge-raw{background:rgba(255,184,108,.15);color:var(--orange)}
+.badge-schema{background:var(--tint-green);color:var(--green)}
+.badge-raw{background:var(--tint-orange);color:var(--orange)}
 
 /* --- node blast --- */
 .blast-names{width:100%;background:var(--bg2);color:var(--fg);border:1px solid var(--line);font-family:inherit;font-size:.85rem;padding:.4rem;resize:vertical}
@@ -169,8 +191,8 @@ button{font-family:inherit;font-size:.9rem}
 
 /* --- console log (devtools-style) --- */
 .console{flex:1;overflow:auto;background:var(--bg2);padding:.3rem 0;font-size:.82rem;line-height:1.55}
-.logline{display:flex;gap:.7rem;padding:.06rem .8rem;white-space:pre-wrap;word-break:break-word;border-bottom:1px solid rgba(255,255,255,.03);color:var(--fg)}
-.logline:hover{background:rgba(255,255,255,.04)}
+.logline{display:flex;gap:.7rem;padding:.06rem .8rem;white-space:pre-wrap;word-break:break-word;border-bottom:1px solid var(--hairline);color:var(--fg)}
+.logline:hover{background:var(--hover)}
 .log-ts{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
 .log-lvl{flex:none;width:2.8rem;font-weight:700;color:var(--cyan)}
 .log-warn{color:var(--yellow)} .log-warn .log-lvl{color:var(--yellow)}
@@ -196,6 +218,12 @@ button{font-family:inherit;font-size:.9rem}
   .hexdump{gap:2px}
 }
 </style>
+<script>
+// Theme boot hint, applied BEFORE first paint so there's no dark/light flash.
+// localStorage "hm-theme" is only a hint — the device owns the value; app.js
+// re-fetches GET /api/theme on connect and adopts whatever the device says.
+try{var t=localStorage.getItem("hm-theme");document.documentElement.dataset.theme=(t==="light"||t==="dark")?t:"dark"}catch(e){document.documentElement.dataset.theme="dark"}
+</script>
 </head>
 <body>
 <div id="app"></div>

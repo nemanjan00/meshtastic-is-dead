@@ -729,6 +729,21 @@ void setup() {
     } else { req->send(400, "text/plain", "need raw or c"); return; }
     req->send(200);
   });
+
+  // UI theme: bare ASCII "dark"|"light" (no JSON) — the same NVS-backed
+  // setting as Settings > Display > Light theme. GET reads the flag directly;
+  // POST parks the flip for the UI task (LVGL is UI-task-only), which applies
+  // + persists it in screenService().
+  api.get("/api/theme", [](Req &, Res &res) {
+    res.text(hm::screenThemeLight() ? "light" : "dark");
+  });
+  api.post("/api/theme", [](Req &req, Res &res) {
+    String b = req.body();
+    b.trim();
+    if (b != "light" && b != "dark") { res.status(400, "want 'light' or 'dark'"); return; }
+    hm::screenThemeSet(b == "light");
+    res.text(b);
+  });
 #endif
 
   // Control plane - protobuf bodies, executed on the loop task.
