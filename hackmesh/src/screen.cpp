@@ -133,20 +133,32 @@ static int s_bingoThresh = -50;  // dBm: a stronger (>=) DIRECT packet -> BINGO
 // Per-node debounce: one node can fire BINGO at most once per 10 minutes.
 // (The global 3 s cooldown in screenPush only stops multi-node strobing.)
 #define BINGO_NODE_COOLDOWN_MS (10UL * 60 * 1000)
-#define BINGO_SEEN 32
+// Sized for a busy conference mesh. With "any direct packet" on (and the beacon /
+// DF probes provoking dozens of nodes to reply direct), a 32-slot table filled up
+// and its plain-LRU eviction dropped nodes that were STILL cooling down -> they
+// re-alerted, i.e. the debounce "stopped working". 256 * 8 B = 2 KiB, cheap.
+#define BINGO_SEEN 256
 static struct { uint32_t node; uint32_t when; } s_bingoSeen[BINGO_SEEN];
 static bool bingoNodeCoolingDown(uint32_t node, uint32_t now) {
-  int slot = -1, oldest = 0;
+  int slot = -1, evict = 0;
   for (int i = 0; i < BINGO_SEEN; i++) {
     if (s_bingoSeen[i].when && s_bingoSeen[i].node == node) { slot = i; break; }
-    if (now - s_bingoSeen[i].when >= now - s_bingoSeen[oldest].when) oldest = i;  // empty slots (when==0) lose
+    // Pick an eviction victim, but NEVER drop a node that's still inside its
+    // window while a free/expired slot exists — that eviction is what let a
+    // still-cooling node re-fire. Empty (when==0) and expired slots are "free";
+    // among equally-free (or, if the table is genuinely full, equally-cooling)
+    // slots take the oldest (smallest `when`, soonest to expire).
+    bool iFree = !s_bingoSeen[i].when || now - s_bingoSeen[i].when >= BINGO_NODE_COOLDOWN_MS;
+    bool eFree = !s_bingoSeen[evict].when || now - s_bingoSeen[evict].when >= BINGO_NODE_COOLDOWN_MS;
+    if (iFree && !eFree) evict = i;
+    else if (iFree == eFree && now - s_bingoSeen[i].when >= now - s_bingoSeen[evict].when) evict = i;
   }
-  if (slot < 0) {  // first contact (or evicted): remember it, let it fire
-    s_bingoSeen[oldest].node = node;
-    s_bingoSeen[oldest].when = now;
+  if (slot < 0) {  // first contact (or reusing a free/expired slot): remember it, let it fire
+    s_bingoSeen[evict].node = node;
+    s_bingoSeen[evict].when = now;
     return false;
   }
-  if (now - s_bingoSeen[slot].when < BINGO_NODE_COOLDOWN_MS) return true;  // wrap-safe
+  if (now - s_bingoSeen[slot].when < BINGO_NODE_COOLDOWN_MS) return true;  // still cooling (wrap-safe)
   s_bingoSeen[slot].when = now;  // window expired: re-arm
   return false;
 }
