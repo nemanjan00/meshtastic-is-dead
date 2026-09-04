@@ -52,12 +52,18 @@ static void upsert(uint32_t num, const char *lng, const char *sht, uint8_t chan)
   for (int i = 0; i < s_count; i++)
     if (s_nodes[i].num == num) { idx = i; break; }
   if (idx < 0) {
-    if (s_count >= MAX_NODES) {  // bounded RAM: evict the oldest
-      memmove(&s_nodes[0], &s_nodes[1], sizeof(Node) * (MAX_NODES - 1));
-      s_count = MAX_NODES - 1;
-    }
-    idx = s_count++;
-    s_nodes[idx] = {num, {0}, {0}, 0};
+    // Insert a newly-discovered node at the FRONT. The on-device dropdowns only
+    // list the first 100 entries (nodeDbAt(0..99)), so a node heard for the first
+    // time after boot has to land there to be pickable — appending at the tail hid
+    // it behind an already-large restored table (its bug: "new nodes don't show in
+    // dropdowns / Use for attacks"). Front-insert also makes the Node DB browse
+    // list read most-recent-first. Existing nodes don't move on re-hear, so an open
+    // dropdown's indices stay stable. Evict the oldest (now the tail) when full.
+    if (s_count >= MAX_NODES) s_count = MAX_NODES - 1;  // drop the oldest (tail)
+    memmove(&s_nodes[1], &s_nodes[0], sizeof(Node) * s_count);  // shift everyone down
+    s_nodes[0] = {num, {0}, {0}, 0};
+    s_count++;
+    idx = 0;
   }
   if (lng && lng[0]) strlcpy(s_nodes[idx].lng, lng, sizeof(s_nodes[idx].lng));
   if (sht && sht[0]) strlcpy(s_nodes[idx].sht, sht, sizeof(s_nodes[idx].sht));
