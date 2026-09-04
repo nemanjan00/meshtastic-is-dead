@@ -538,6 +538,10 @@ function handleEnvelope(env) {
     gps.lat = g.lat || 0; gps.lon = g.lon || 0; gps.sats = g.sats || 0;
     gps.timeValid = !!g.gps_time_valid; gps.rtcPresent = !!g.rtc_present;
     gps.epoch = g.epoch || 0; gps.tz = g.tz_offset_min || 0;
+    // Top-bar indicators: over serial there's no /api/status poll, so this
+    // envelope carries battery + GPS-enabled too. (WS also gets it — harmless.)
+    sys.gEnabled = !!g.gps_enabled; sys.gfix = !!g.gps_fix; sys.gsats = g.sats || 0;
+    sys.battPresent = !!g.batt_present; sys.soc = g.batt_soc || 0; sys.charging = !!g.batt_charging;
   } else if (env.log) {
     const l = env.log;
     ui.logs = [...ui.logs.slice(-499), { id: ++logSeq, epoch: l.epoch || 0, ms: l.timestamp_ms || 0, lvl: typeof l.level === "number" ? l.level : 0, text: l.text || "" }];

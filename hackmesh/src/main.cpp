@@ -344,6 +344,11 @@ static size_t encodeGpsRtcEnvelope(uint8_t *buf, size_t cap) {
   g.rtc_present = powerRtcPresent();
   g.epoch = (uint32_t)time(nullptr);
   g.tz_offset_min = powerTzMin();
+  g.gps_enabled = gpsEnabled();
+  Power p = powerLast();  // I2C-free cached read (safe off the UI task)
+  g.batt_present = p.present;
+  g.batt_soc = p.soc;
+  g.batt_charging = p.charging;
   pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
@@ -975,7 +980,9 @@ void setup() {
 // Push GPS/RTC status to connected clients so the tab stays live.
 static void gpsRtcTick() {
   static uint32_t last = 0;
-  if (ws.count() && millis() - last > 2000) {
+  // Broadcast for serial dashboards too, not just WS — over serial there is no
+  // /api/status poll, so this envelope is the ONLY live battery/GPS/top-bar feed.
+  if ((ws.count() || serialBus.streamOn()) && millis() - last > 2000) {
     last = millis();
     broadcast(encodeGpsRtcEnvelope);
   }

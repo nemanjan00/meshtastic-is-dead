@@ -305,6 +305,12 @@ message GpsRtc {
   bool rtc_present = 7;
   uint32 epoch = 8;          // device clock, UTC seconds
   sint32 tz_offset_min = 9;  // display timezone offset (persisted)
+  // Top-bar status (so the serial dashboard, which can't poll /api/status, still
+  // gets live battery + GPS-enabled — this envelope is the serial status carrier).
+  bool gps_enabled = 10;     // software GPS on/off (not just compile-time present)
+  bool batt_present = 11;
+  uint32 batt_soc = 12;      // %
+  bool batt_charging = 13;
 }
 
 // microSD capture/replay status for the dashboard (HTTP GET /api/sd + serial
