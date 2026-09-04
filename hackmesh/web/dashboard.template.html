@@ -171,6 +171,16 @@ button{font-family:inherit;font-size:.9rem}
 .blast-stat{color:var(--dim)}
 .blast-stat.on{color:var(--green)}
 
+/* --- chat/covert: a real compose bar, not a cramped attack-form input --- */
+.msgbar{display:flex;gap:8px;margin-top:1rem}
+.msg-in{flex:1;min-width:0;background:var(--bg2);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.55rem .75rem;font-family:inherit;font-size:.95rem}
+.msg-in::placeholder{color:var(--dim)}
+.msg-in:focus{outline:none;border-color:var(--purple)}
+.msgbar .btn.go{border-radius:6px;padding:.55rem 1.3rem}
+/* group the session/config rows into a subtle card so compose stands apart */
+.toolcfg{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.7rem .8rem;margin-top:.5rem}
+.toolcfg .blast-row:first-child{margin-top:0}
+
 /* --- analyzer editor --- */
 .ana-head{display:flex;align-items:center;gap:.6rem;margin:0 0 .5rem}
 .ana-head .section-title{margin:0;border:none;padding:0;flex:none}

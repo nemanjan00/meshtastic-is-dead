@@ -100,6 +100,7 @@ function view() {
   return el("div", { class: "blast" }, [
     el("div", { class: "section-title" }, "COVERT"),
     el("p", { class: "dim" }, "talk OVER a foreign mesh you aren't part of — two hackmesh peers share a key and hide in its traffic"),
+    el("div", { class: "toolcfg" }, [
     el("div", { class: "blast-row" }, [
       el("span", { class: "keylbl" }, "method"),
       el("select", { class: "blast-in", value: () => (cv.stego ? "1" : "0"), onchange: (e) => { cv.stego = e.target.value === "1"; cv.status = ""; } }, [
@@ -143,12 +144,14 @@ function view() {
           el("input", { class: "blast-in", placeholder: "yours, NOT the mesh PSK", spellcheck: "false", bind: [cv, "key"] }),
         ]),
       ])),
+    ]),
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (cv.listening ? " on" : ""), onclick: applyListen }, "apply & listen"),
       el("span", { class: () => "blast-stat" + (cv.listening ? " on" : "") }, () => cv.status || (cv.listening ? "● listening" : "idle")),
     ]),
-    el("div", { class: "blast-row" }, [
-      el("input", { class: "blast-in", style: "flex:1;min-width:0", placeholder: "message", spellcheck: "false", bind: [cv, "text"] }),
+    el("div", { class: "msgbar" }, [
+      el("input", { class: "msg-in", placeholder: "message — Enter to send", spellcheck: "false", bind: [cv, "text"],
+        onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } } }),
       el("button", { class: "btn go", onclick: send }, "send"),
     ]),
     el("div", { class: "section-title" }, "DEVICE LOG"),

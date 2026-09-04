@@ -97,41 +97,44 @@ function view() {
   return el("div", { class: "blast" }, [
     el("div", { class: "section-title" }, "CHAT"),
     el("p", { class: "dim" }, "join a channel as the device's own identity — listen, send text, announce NodeInfo (any portnum, not just text)"),
-    el("div", {}, () => el("div", { class: "blast-row" }, [
-      el("span", { class: "keylbl" }, "channel"),
-      el("select", { class: "blast-in", value: () => String(ch.sel), onchange: (e) => pickChannel(+e.target.value) }, [
-        el("option", { value: "-1" }, "(custom)"),
-        ...picker.channels.map((c, i) => el("option", { value: String(i) }, c.name || "(unnamed)")),
+    el("div", { class: "toolcfg" }, [
+      el("div", {}, () => el("div", { class: "blast-row" }, [
+        el("span", { class: "keylbl" }, "channel"),
+        el("select", { class: "blast-in", value: () => String(ch.sel), onchange: (e) => pickChannel(+e.target.value) }, [
+          el("option", { value: "-1" }, "(custom)"),
+          ...picker.channels.map((c, i) => el("option", { value: String(i) }, c.name || "(unnamed)")),
+        ]),
+        el("button", { class: "btn", onclick: loadPicker, title: "reload channels" }, "↻"),
+        el("span", { class: "warn" }, () => picker.err),
+      ])),
+      // Advanced only: the channel dropdown above already prefills hash + key.
+      when(() => pref.advanced, () => el("div", { class: "blast-row" }, [
+        el("span", { class: "keylbl" }, "channel hash"),
+        el("input", { class: "blast-in sm", bind: [ch, "channel"] }),
+        el("span", { class: "keylbl" }, "key (base64)"),
+        el("input", { class: "blast-in", bind: [ch, "key"] }),
+      ])),
+      el("div", { class: "blast-row" }, [
+        el("span", { class: "keylbl" }, "portnum (1 = text)"),
+        el("input", { class: "blast-in sm", bind: [ch, "portnum"] }),
+        el("span", { class: "keylbl" }, "to hex"),
+        el("input", { class: "blast-in sm", placeholder: "broadcast", spellcheck: "false", bind: [ch, "to"] }),
       ]),
-      el("button", { class: "btn", onclick: loadPicker, title: "reload channels" }, "↻"),
-      el("span", { class: "warn" }, () => picker.err),
-    ])),
-    // Advanced only: the channel dropdown above already prefills hash + key.
-    when(() => pref.advanced, () => el("div", { class: "blast-row" }, [
-      el("span", { class: "keylbl" }, "channel hash"),
-      el("input", { class: "blast-in sm", bind: [ch, "channel"] }),
-      el("span", { class: "keylbl" }, "key (base64)"),
-      el("input", { class: "blast-in", bind: [ch, "key"] }),
-    ])),
-    el("div", { class: "blast-row" }, [
-      el("span", { class: "keylbl" }, "portnum (1 = text)"),
-      el("input", { class: "blast-in sm", bind: [ch, "portnum"] }),
-      el("span", { class: "keylbl" }, "to hex"),
-      el("input", { class: "blast-in sm", placeholder: "broadcast", spellcheck: "false", bind: [ch, "to"] }),
+      // DM a specific node: pick it from the mesh instead of typing hex.
+      nodePicker(ch, "to", { label: "dm a node from db", chanField: "channel", keyField: "key" }),
+      el("label", { class: "blast-row", title: "NODEINFO beacon: hop 0/0 (only direct nodes hear it) + want_response (they reply with their own NodeInfo)" }, [
+        el("input", { type: "checkbox", bind: [ch, "directOnly"] }),
+        el("span", { class: "keylbl" }, "direct-only announce beacon (nodes reply)"),
+      ]),
     ]),
-    // DM a specific node: pick it from the mesh instead of typing hex.
-    nodePicker(ch, "to", { label: "dm a node from db", chanField: "channel", keyField: "key" }),
     el("div", { class: "blast-row" }, [
       el("button", { class: () => "btn go" + (ch.listening ? " on" : ""), onclick: applyListen }, "apply & listen"),
       el("button", { class: "btn", onclick: announce, title: "announce our NodeInfo on this channel" }, "announce nodeinfo"),
       el("span", { class: () => "blast-stat" + (ch.listening ? " on" : "") }, () => ch.status || (ch.listening ? "● listening" : "idle")),
     ]),
-    el("label", { class: "blast-row", title: "NODEINFO beacon: hop 0/0 (only direct nodes hear it) + want_response (they reply with their own NodeInfo)" }, [
-      el("input", { type: "checkbox", bind: [ch, "directOnly"] }),
-      el("span", { class: "keylbl" }, "direct-only announce beacon (nodes reply)"),
-    ]),
-    el("div", { class: "blast-row" }, [
-      el("input", { class: "blast-in", style: "flex:1;min-width:0", placeholder: "message", spellcheck: "false", bind: [ch, "text"] }),
+    el("div", { class: "msgbar" }, [
+      el("input", { class: "msg-in", placeholder: "message — Enter to send", spellcheck: "false", bind: [ch, "text"],
+        onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } } }),
       el("button", { class: "btn go", onclick: send }, "send"),
     ]),
     el("div", { class: "section-title" }, "DEVICE LOG"),
