@@ -349,6 +349,8 @@ static size_t encodeGpsRtcEnvelope(uint8_t *buf, size_t cap) {
   g.batt_present = p.present;
   g.batt_soc = p.soc;
   g.batt_charging = p.charging;
+  g.batt_current_ma = p.currentMa;
+  g.batt_tte_min = p.tteMin;
   pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
   return pb_encode(&os, hackmesh_Envelope_fields, &env) ? os.bytes_written : 0;
 }
@@ -836,13 +838,13 @@ void setup() {
     snprintf(b, sizeof(b),
              "{\"radio\":{\"ready\":%s,\"tx_ago_ms\":%ld,\"rx_ago_ms\":%ld},"
              "\"gps\":{\"enabled\":%s,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sats\":%u,\"rx_ago_ms\":%ld},"
-             "\"batt\":{\"present\":%s,\"mv\":%u,\"soc\":%u,\"charging\":%s,\"current_ma\":%d,\"temp_c\":%d},"
+             "\"batt\":{\"present\":%s,\"mv\":%u,\"soc\":%u,\"charging\":%s,\"current_ma\":%d,\"temp_c\":%d,\"tte_min\":%u},"
              "\"sd\":{\"present\":%s,\"capturing\":%s,\"count\":%u},"
              "\"nodes\":%d,\"psram_free\":%u,\"heap_free\":%u,"
              "\"ws\":{\"count\":%u,\"conn\":%d,\"disc\":%d}}",
              radioReady() ? "true" : "false", txAgo, rxAgo,
              gpsEnabled() ? "true" : "false", g.valid ? "true" : "false", g.lat, g.lon, g.sats, gAgo,
-             p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC,
+             p.present ? "true" : "false", p.mv, p.soc, p.charging ? "true" : "false", p.currentMa, p.tempC, (unsigned)p.tteMin,
              sdcapPresent() ? "true" : "false", sdcapCapturing() ? "true" : "false", (unsigned)sdcapCount(),
              nodeDbCount(), (unsigned)ESP.getFreePsram(), (unsigned)ESP.getFreeHeap(),
              (unsigned)ws.count(), s_wsConn, s_wsDisc);

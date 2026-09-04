@@ -311,6 +311,8 @@ message GpsRtc {
   bool batt_present = 11;
   uint32 batt_soc = 12;      // %
   bool batt_charging = 13;
+  sint32 batt_current_ma = 14;  // signed: + charging, - consumption (draw)
+  uint32 batt_tte_min = 15;     // gauge time-to-empty, minutes (0/0xFFFF = N/A)
 }
 
 // microSD capture/replay status for the dashboard (HTTP GET /api/sd + serial

@@ -85,13 +85,15 @@ const timeform = state({ dt: "", tz: -new Date().getTimezoneOffset(), status: ""
 
 // Live device status for the top-bar indicators (battery + TX/RX activity aren't
 // in the WS stream), polled from /api/status. Flat scalars so reads are reactive.
-const sys = state({ battPresent: false, soc: 0, charging: false, txAgo: -1, rxAgo: -1, gEnabled: false, gfix: false, gsats: 0, gLink: -1 });
+const sys = state({ battPresent: false, soc: 0, charging: false, currentMa: 0, tteMin: 0, txAgo: -1, rxAgo: -1, gEnabled: false, gfix: false, gsats: 0, gLink: -1 });
 function pollStatus() {
   if (conn.serial) return;  // USB mode: no HTTP endpoint (hosted page 404s); status rides the Envelope stream
   fetch("/api/status").then((r) => r.json()).then((s) => {
     sys.battPresent = !!(s.batt && s.batt.present);
     sys.soc = s.batt ? s.batt.soc : 0;
     sys.charging = !!(s.batt && s.batt.charging);
+    sys.currentMa = s.batt ? (s.batt.current_ma || 0) : 0;
+    sys.tteMin = s.batt ? (s.batt.tte_min || 0) : 0;
     sys.txAgo = s.radio ? s.radio.tx_ago_ms : -1;
     sys.rxAgo = s.radio ? s.radio.rx_ago_ms : -1;
     sys.gEnabled = !!(s.gps && s.gps.enabled);
@@ -559,6 +561,7 @@ function handleEnvelope(env) {
     // envelope carries battery + GPS-enabled too. (WS also gets it — harmless.)
     sys.gEnabled = !!g.gps_enabled; sys.gfix = !!g.gps_fix; sys.gsats = g.sats || 0;
     sys.battPresent = !!g.batt_present; sys.soc = g.batt_soc || 0; sys.charging = !!g.batt_charging;
+    sys.currentMa = g.batt_current_ma || 0; sys.tteMin = g.batt_tte_min || 0;
   } else if (env.log) {
     const l = env.log;
     ui.logs = [...ui.logs.slice(-499), { id: ++logSeq, epoch: l.epoch || 0, ms: l.timestamp_ms || 0, lvl: typeof l.level === "number" ? l.level : 0, text: l.text || "" }];
@@ -1985,6 +1988,13 @@ function mapTab() {
 // Auto-replot when new geotagged packets arrive (only while the map tab is up + ready).
 effect(() => { ui.packets.length; if (ui.tab === "map" && mapState.ready) mapRedraw(false); });
 
+// Tab icons (emoji, keyed by tab id incl. the tool ids). Prepended to the label.
+const TAB_ICONS = {
+  analyzer: "📡", map: "🗺️", blast: "💥", trkill: "☠️", chat: "💬", covert: "🕶️",
+  ghostack: "👻", routepoison: "🧭", squat: "🪤", networking: "🌐", nodes: "🗂️",
+  impersonate: "🎭", position: "📍", collision: "🧬", settings: "⚙️", gps: "🛰️",
+  microsd: "💾", screen: "🖥️", log: "📜",
+};
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },
   map: { label: "map", view: mapTab },
@@ -2007,7 +2017,8 @@ function main() {
       "div",
       { class: "tabbar" },
       Object.entries(TABS).map(([k, t]) =>
-        el("button", { class: () => "tab" + (ui.tab === k ? " active" : ""), onclick: () => (ui.tab = k) }, t.label)
+        el("button", { class: () => "tab" + (ui.tab === k ? " active" : ""), onclick: () => (ui.tab = k) },
+          (TAB_ICONS[k] ? TAB_ICONS[k] + " " : "") + t.label)
       )
     ),
     el("div", { class: "tabbody" }, when(() => ui.tab, (k) => TABS[k].view())),
@@ -2032,6 +2043,16 @@ if (root)
         // battery: SoC % + charging bolt
         el("span", { class: () => "sysind" + (sys.charging ? " on" : sys.battPresent && sys.soc <= 15 ? " warn" : "") },
           () => sys.battPresent ? sys.soc + "%" + (sys.charging ? "⚡" : "") : "batt —"),
+        // power draw (signed mA) + gauge time-to-empty — watch it drop with the screen off
+        el("span", { class: () => "sysind" + (sys.currentMa < 0 ? "" : sys.currentMa > 0 ? " on" : ""),
+          title: "battery current (− = draw, + = charge) · gauge time-to-empty" },
+          () => {
+            if (!sys.battPresent || !sys.currentMa) return "";
+            const ma = (sys.currentMa > 0 ? "+" : "") + sys.currentMa + "mA";
+            const t = sys.tteMin;
+            const life = (sys.currentMa < 0 && t && t < 0xffff) ? " · " + (t >= 60 ? Math.floor(t / 60) + "h" + (t % 60 ? (t % 60) + "m" : "") : t + "m") : "";
+            return ma + life;
+          }),
         // radio activity in the last ~2s (poll cadence)
         el("span", { class: () => { const t = sys.txAgo >= 0 && sys.txAgo < 2000, r = sys.rxAgo >= 0 && sys.rxAgo < 2000; return "sysind" + (t ? " warn" : r ? " on" : ""); } },
           () => (sys.txAgo >= 0 && sys.txAgo < 2000) ? "▲TX" : (sys.rxAgo >= 0 && sys.rxAgo < 2000) ? "▼RX" : "· rf"),
