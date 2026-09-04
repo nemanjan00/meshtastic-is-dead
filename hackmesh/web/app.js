@@ -1886,8 +1886,91 @@ function microsdTab() {
   ]);
 }
 
+// --- map tab: geotagged RX points + decoded Position nodes on OpenStreetMap ----
+// Online-only: Leaflet + OSM tiles lazy-load from a CDN. The device-served page has
+// no internet so it degrades to a "needs internet" note; the hosted/WiFi-STA page
+// gets the real map. No offline basemap (deliberate — per the design decision).
+let leafletP = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletP) return leafletP;
+  leafletP = new Promise((resolve, reject) => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) { leafletP = null; reject(new Error("offline")); return; }
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+    document.head.appendChild(css);
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+    s.onload = () => resolve(window.L);
+    s.onerror = () => { leafletP = null; reject(new Error("CDN blocked / offline")); };
+    document.head.appendChild(s);
+  });
+  return leafletP;
+}
+const mapState = state({ status: "", ready: false });
+let lmap = null, lRx = null, lPos = null, lContainer = null;
+function mapCollect() {
+  const rx = [], pos = [];
+  for (const p of ui.packets) {
+    if (p.lat && p.lon) rx.push(p);  // RX geotag: where the device heard this frame
+    const d = dec[p.id];
+    if (d && d.mode === "schema" && d.data && d.data.portnum === "POSITION_APP" && d.data.payload) {
+      const la = d.data.payload.latitude_i, lo = d.data.payload.longitude_i;
+      if (la && lo) pos.push({ lat: la / 1e7, lon: lo / 1e7, from: p.hdr && p.hdr.ok ? p.hdr.from : 0 });
+    }
+  }
+  return { rx, pos };
+}
+function mapRedraw(fit) {
+  if (!lmap || !window.L) return;
+  const L = window.L, { rx, pos } = mapCollect(), b = [];
+  lRx.clearLayers(); lPos.clearLayers();
+  for (const p of rx) {
+    L.circleMarker([p.lat, p.lon], { radius: 4, weight: 1, color: p.direction === 2 ? "#ffb86c" : "#50fa7b", fillOpacity: 0.6 })
+      .bindPopup((DIR[p.direction] || "?") + " " + p.rssi + "dBm")
+      .on("click", () => { ui.selectedId = p.id; })
+      .addTo(lRx);
+    b.push([p.lat, p.lon]);
+  }
+  for (const q of pos) {
+    L.circleMarker([q.lat, q.lon], { radius: 7, weight: 2, color: "#bd93f9", fillColor: "#bd93f9", fillOpacity: 0.85 })
+      .bindPopup(nodeLabel(q.from) + " (position)")
+      .addTo(lPos);
+    b.push([q.lat, q.lon]);
+  }
+  if (fit && b.length) lmap.fitBounds(b, { maxZoom: 16, padding: [30, 30] });  // fit only on open/refresh, not every packet
+  mapState.status = rx.length + " geotagged · " + pos.length + " positions";
+}
+function mapInit() {
+  loadLeaflet().then((L) => {
+    if (lmap) { lmap.invalidateSize(); mapRedraw(true); return; }  // returning to the tab: recompute size
+    lmap = L.map(lContainer).setView([45.2517, 19.8369], 12);  // Novi Sad (BalCCon) until points arrive
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(lmap);
+    lRx = L.layerGroup().addTo(lmap); lPos = L.layerGroup().addTo(lmap);
+    mapState.ready = true;
+    mapRedraw(true);
+  }).catch((e) => { mapState.status = "map needs internet (" + (e && e.message ? e.message : e) + ")"; });
+}
+function mapTab() {
+  if (!lContainer) lContainer = el("div", { class: "mapview" });  // stable Leaflet host across tab switches
+  setTimeout(mapInit, 0);  // init (or resize) once the container is in the DOM
+  return el("div", {}, [
+    el("div", { class: "ana-head" }, [
+      el("div", { class: "section-title" }, "MAP"),
+      el("button", { class: "btn", onclick: () => mapRedraw(true), title: "re-plot + fit" }, "refresh"),
+      el("span", { class: "dim", style: "margin-left:auto" }, () => mapState.status || "loading OpenStreetMap…"),
+    ]),
+    lContainer,
+    el("p", { class: "dim" }, "green = RX / orange = TX geotag (where you heard it) · purple = decoded POSITION_APP node. OSM tiles need internet."),
+  ]);
+}
+// Auto-replot when new geotagged packets arrive (only while the map tab is up + ready).
+effect(() => { ui.packets.length; if (ui.tab === "map" && mapState.ready) mapRedraw(false); });
+
 const TABS = {
   analyzer: { label: "packet analyzer", view: analyzerTab },
+  map: { label: "map", view: mapTab },
   ...Object.fromEntries(TOOLS.map((t) => [t.id, { label: t.label, view: t.view }])),
   networking: { label: "networking", view: networkingTab },
   nodes: { label: "node db", view: nodesTab },

@@ -171,6 +171,11 @@ button{font-family:inherit;font-size:.9rem}
 .blast-stat{color:var(--dim)}
 .blast-stat.on{color:var(--green)}
 
+/* --- map tab (Leaflet needs an explicitly sized container) --- */
+.mapview{height:min(70vh,560px);min-height:320px;margin-top:.5rem;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg2)}
+.mapview .leaflet-container{height:100%;width:100%;background:var(--bg2)}
+.leaflet-popup-content{font-family:var(--mono);font-size:.82rem}
+
 /* --- chat/covert: a real compose bar, not a cramped attack-form input --- */
 .msgbar{display:flex;gap:8px;margin-top:1rem}
 .msg-in{flex:1;min-width:0;background:var(--bg2);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.55rem .75rem;font-family:inherit;font-size:.95rem}
