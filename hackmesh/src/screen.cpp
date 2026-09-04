@@ -214,6 +214,20 @@ static volatile int8_t s_themeReq = -1;  // -1 none, else requested light flag
 bool screenThemeLight() { return s_lightTheme; }
 void screenThemeSet(bool light) { s_themeReq = light ? 1 : 0; }
 
+// The LVGL default theme colors every widget/container we DON'T explicitly style
+// (page/card backgrounds, buttons, dropdowns, textareas, switches). Its dark flag
+// must follow s_lightTheme, else all of those stay dark in light mode (the "lots of
+// dark backgrounds" the light theme missed). Re-callable so a theme switch flips
+// the base too; the caller rebuilds the UI afterwards.
+static void applyLvBaseTheme() {
+  lv_disp_t *disp = lv_disp_get_default();
+  if (!disp) return;
+  lv_theme_t *th = lv_theme_default_init(disp, lv_palette_main(LV_PALETTE_PURPLE),
+                                         lv_palette_main(LV_PALETTE_RED),
+                                         !s_lightTheme, &hm_font);  // 3rd arg = dark flag
+  lv_disp_set_theme(disp, th);
+}
+
 // (Re)build the shared styles from the current palette. Called by screenBegin
 // and on a theme flip; lv_style_reset first so re-init doesn't leak the old
 // prop array.
@@ -953,6 +967,7 @@ static void showMenu() {
 // once at boot and don't follow the shared styles), then land back on the menu
 // so every page repaints on next open.
 static void themeApply() {
+  applyLvBaseTheme();  // flip the LVGL default theme's dark flag so base widgets follow
   stylesInit();
   lv_obj_t *scr = lv_scr_act();
   lv_obj_set_style_bg_color(scr, thm(C_BG), 0);
@@ -985,6 +1000,7 @@ static lv_obj_t *newPage(const char *title) {
   lv_obj_add_flag(menuList, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(logPage, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t *p = lv_obj_create(lv_scr_act());
+  lv_obj_set_style_bg_color(p, thm(C_BG), 0);  // follow our palette, not just the LVGL default
   lv_obj_set_size(p, lv_obj_get_width(menuList), lv_obj_get_height(menuList));
   lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -2);
   lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
@@ -1528,7 +1544,7 @@ static void lockNow() {
   s_lock = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_lock);
   lv_obj_set_size(s_lock, LV_PCT(100), LV_PCT(100));  // covers the app bar too
-  lv_obj_set_style_bg_color(s_lock, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(s_lock, thm(C_BG), 0);  // themed (was hardcoded black)
   lv_obj_set_style_bg_opa(s_lock, LV_OPA_COVER, 0);
   lv_obj_add_flag(s_lock, LV_OBJ_FLAG_CLICKABLE);  // swallow touch
   lv_obj_t *l = lv_label_create(s_lock);
@@ -1961,7 +1977,7 @@ static void gaStartConfirmed(lv_event_t *) {
   if (gaStatus) {
     lv_label_set_text(gaStatus, lv_obj_has_state(swGaNak, LV_STATE_CHECKED) ? LV_SYMBOL_PLAY " NAK-ing"
                                                                           : LV_SYMBOL_PLAY " ACK-ing (false \xE2\x9C\x93)");
-    lv_obj_set_style_text_color(gaStatus, lv_color_hex(0xff5555), 0);
+    lv_obj_set_style_text_color(gaStatus, thm(C_DANGER), 0);
   }
 }
 static void gaStartCb(lv_event_t *) {
@@ -2065,7 +2081,7 @@ static void rpStopCb(lv_event_t *) {
 }
 static void rpStartConfirmed(lv_event_t *) {
   cmdRoutePoison(false);
-  if (rpStatus) { lv_label_set_text(rpStatus, LV_SYMBOL_PLAY " poisoning"); lv_obj_set_style_text_color(rpStatus, lv_color_hex(0xff5555), 0); }
+  if (rpStatus) { lv_label_set_text(rpStatus, LV_SYMBOL_PLAY " poisoning"); lv_obj_set_style_text_color(rpStatus, thm(C_DANGER), 0); }
 }
 static void rpStartCb(lv_event_t *) {
   uint32_t h;
@@ -2191,7 +2207,7 @@ static void sqStartConfirmed(lv_event_t *) {
   sq.victim = s_sqVictim;
   sq.dms_only = lv_obj_has_state(swSqDms, LV_STATE_CHECKED);
   postCmd(CMD_SQUAT, hackmesh_Squat_fields, sq);
-  if (sqStatus) { lv_label_set_text(sqStatus, LV_SYMBOL_PLAY " squatting"); lv_obj_set_style_text_color(sqStatus, lv_color_hex(0xff5555), 0); }
+  if (sqStatus) { lv_label_set_text(sqStatus, LV_SYMBOL_PLAY " squatting"); lv_obj_set_style_text_color(sqStatus, thm(C_DANGER), 0); }
 }
 static void sqStartCb(lv_event_t *) {
   confirmModal(LV_SYMBOL_WARNING " Start squatting?\nSuppresses message propagation for matched packets network-wide. Only on a mesh you are authorized to test.",
@@ -3927,15 +3943,13 @@ void screenBegin() {
   dispDrv.ver_res = H;
   dispDrv.flush_cb = flushCb;
   dispDrv.draw_buf = &drawBuf;
-  lv_disp_t *disp = lv_disp_drv_register(&dispDrv);
+  lv_disp_drv_register(&dispDrv);  // registers as the default disp; applyLvBaseTheme() uses it
 
-  // Dark LVGL default theme for widget internals (switch/slider/dropdown) -
-  // stays dark in both of OUR palettes (see the theme note up top). The default
-  // theme does NOT set text_font on
-  // widgets (it inherits LV_FONT_DEFAULT), so passing the font here isn't enough.
-  lv_theme_t *th = lv_theme_default_init(disp, lv_palette_main(LV_PALETTE_PURPLE),
-                                         lv_palette_main(LV_PALETTE_RED), true, &hm_font);
-  lv_disp_set_theme(disp, th);
+  // LVGL default theme for widget internals (switch/slider/dropdown/containers).
+  // Its dark flag follows s_lightTheme (applyLvBaseTheme); the default theme does
+  // NOT set text_font on widgets (it inherits LV_FONT_DEFAULT), so the fontStyle
+  // below is still needed on top.
+  applyLvBaseTheme();
 
   // Force hm_font everywhere via the inheritable text_font style. Apply it to the
   // active screen AND the top/sys layers - dropdown lists & other popups render
@@ -4739,8 +4753,8 @@ void screenService() {
   const char *rf = (now - radioLastTxMs() < 250) ? "TX" : (now - radioLastRxMs() < 250) ? "RX" : "";
   if (rf != lastRf) {
     lv_label_set_text(rfLbl, rf);
-    if (rf[0] == 'T') lv_obj_set_style_text_color(rfLbl, lv_color_hex(0xff5555), 0);       // TX red
-    else if (rf[0] == 'R') lv_obj_set_style_text_color(rfLbl, lv_color_hex(0x50fa7b), 0);  // RX green
+    if (rf[0] == 'T') lv_obj_set_style_text_color(rfLbl, thm(C_DANGER), 0);       // TX red
+    else if (rf[0] == 'R') lv_obj_set_style_text_color(rfLbl, thm(C_ACCENT), 0);  // RX green
     lastRf = rf;
   }
   static int lastGps = -1;
