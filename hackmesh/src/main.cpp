@@ -415,8 +415,8 @@ static void broadcast(EnvEncoder enc) {
 // Serial dashboard handshake (CMD_HELLO): the serial equivalent of the WS
 // connect greeting — arm the serial Envelope stream, then dump full state
 // (config/channels/keys/wifi/gps/nodedb) so a USB-only client comes up populated
-// exactly like a WiFi one. Live frames then flow via streamFrame(). (RF history
-// backfill stays an HTTP-only nicety; serial shows traffic from HELLO onward.)
+// exactly like a WiFi one. Then the RF-history backfill (the WiFi client pulls it
+// over HTTP /api/history, which serial can't reach), then live frames via streamFrame().
 static void serialHello() {
   serialBus.enableStream();
   const size_t cap = 80 * 1024;  // nodedb envelope can be large (streamed nodes)
@@ -425,6 +425,16 @@ static void serialHello() {
   for (EnvEncoder enc : kStateEncoders) {
     size_t n = enc(buf, cap);
     if (n) serialBus.sendEnvelope(buf, (uint16_t)n);
+  }
+  // RF history backfill: replay the ring oldest->newest as frame Envelopes (same
+  // encoding as live frames + /api/history), so a serial dashboard prefills recent
+  // packets instead of only seeing traffic from HELLO onward. Paced by writeChunked.
+  if (s_rfRing) {
+    int start = (s_rfHead - s_rfCount + RF_RING) % RF_RING;
+    for (int i = 0; i < s_rfCount; i++) {
+      size_t n = encodeRfEntry(s_rfRing[(start + i) % RF_RING], buf, cap);
+      if (n) serialBus.sendEnvelope(buf, (uint16_t)n);
+    }
   }
   free(buf);
 }
