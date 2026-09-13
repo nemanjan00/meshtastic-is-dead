@@ -585,6 +585,38 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Relays overhearing the ACK cancel their own rebroadcast → the real message stops spreading
 
+# Covert channel
+
+## Talk over a mesh you aren't part of
+
+ * Two nodes chat **over someone else's mesh** — no PSK, nobody there opts in
+
+ * Borrow two identities the mesh already knows (harvested from plaintext headers)
+
+ * Message = a **PKI-shaped DM**: `from=X`, `to=Y`, channel hash `0`, payload under *your own* key
+
+     * relays can't read PKI DMs anyway → they just check the shape and **flood it**
+
+     * the real `Y` tries to decrypt, fails, drops it as routine noise — no alarm
+
+     * your peer listens promiscuously and decrypts with the shared key
+
+ * Reaches exactly as far as a real DM between X and Y would
+
+## Three cloaks
+
+ * **No mesh key** → the PKI-DM shape above (`PRIVATE_APP` + `CV` magic) — flooded, unread
+
+ * **Mesh key known** → ordinary channel DM with an **unknown portnum**
+
+     * no module claims the portnum → silently dropped (the Chat tool already does this)
+
+ * **Stego telemetry** → hide the text in a protobuf **unknown field** of a normal Telemetry broadcast
+
+     * decoders skip unknown fields (forward-compat) → **invisible in every standard tool**, shows as plain telemetry
+
+ * Only a parser that keeps unknown fields sees it (protokai / our analyzer's "HIDDEN FIELDS")
+
 # NodeInfo
 
 ## The User model
