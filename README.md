@@ -680,4 +680,8 @@ degrade your signal.
 \vspace{0.7em}
 
 {\ttfamily\large \textcolor{draculaComment}{email}\quad\href{mailto:nemanjan00@gmail.com}{nemanjan00@gmail.com}}
+
+\vspace{0.7em}
+
+{\ttfamily\large \textcolor{draculaComment}{Gonzo}\quad\href{mailto:djsale@gmail.com}{djsale@gmail.com}}
 \end{center}
