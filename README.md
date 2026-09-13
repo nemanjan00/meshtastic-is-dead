@@ -40,25 +40,27 @@ header-includes:
 
 ## About this presentation
 
- * Intended for all skill levels
+ * All skill levels
 
- * Stack is dissected from the bottom up, each layer showing its attacks
+ * Stack is dissected from the bottom up
 
-     * Bottom up so you always have full context for the layer above
+     * Batteries (attacks) included
 
- * Most attacks are conceptual: you will be able to reproduce them and fully understand them
+ * Conceptual attack
+
+     * Easy to reproduce, hard to fix
 
  * Live demos will be performed
 
      * Not all attacks shown for time's sake; PoC for all of them posted in the repo
 
- * Having nodes powered on is recommended for full experience
+ * Power on for fun
 
  * Most attacks I discovered independently, but a lot was already demonstrated elsewhere
 
      * By people who came to the same conclusion, without my involvement
 
- * Questions will be answered at the end
+ * Questions at end
 
 ## Disclaimers
 
@@ -66,7 +68,7 @@ header-includes:
 
  * Expect message history and node list to be poisoned
 
- * If you prefer for them to stay clean, power off your node
+ * If you prefer for them to stay clean, power off your node (no fun approach)
 
  * Do not be a dick: only mess with your own nodes and networks
 
