@@ -884,6 +884,8 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Ham bypass
 
+ * Root: on seeing the (spoofable) `is_licensed` flag, a peer **wipes that node's stored pubkey** (ham = no PKI)
+
  * Spoof a node as **ham** (`is_licensed`) → peers switch its entry to the **shared key**, not its pubkey
 
      * DMs to it now readable by anyone — a forced downgrade (CVE-2025-55292)
