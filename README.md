@@ -782,6 +782,16 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Signing (2.8) would authenticate NodeInfo — but unreleased
 
+## Node Blast: the rickroll
+
+ * **Node Blast** = flood a peer's NodeDB with fake nodes…
+
+ * …named after Rick Astley's finest work
+
+     * *Never gonna give you up · never gonna let you down · never gonna run around and desert you…*
+
+ * Their whole node list **is** the rickroll
+
 ## Poisoning the actual node
 
  * Send a node its **own** NodeInfo → it adopts it and keeps broadcasting it
