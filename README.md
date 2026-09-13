@@ -453,13 +453,7 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Default key is public — default channel traffic is readable by anyone
 
- * Deterministic IV → **keystream reuse** (a two-time pad)
-
-     * CTR: `C = P ⊕ keystream(key, IV)`, and `IV = id ‖ from`
-
-     * same `from` + a repeated `id` → identical keystream on two messages
-
-     * XOR the two ciphertexts → keystream cancels → `P1 ⊕ P2` (both plaintexts, no key)
+ * Deterministic IV → **keystream reuse** (next slide)
 
  * No integrity (CTR, no MAC) → bit-flip plaintext in place
 
@@ -470,6 +464,16 @@ And what we found... Ron Swanson, touching his mustache.
      * hold the (public) key + no auth → craft a valid broadcast with any `from`: spoof / impersonate any node
 
  * No forward secrecy — static PSK, never rotates
+
+## Keystream reuse (two-time pad)
+
+ * Deterministic IV → **keystream reuse**
+
+ * CTR: `C = P ⊕ keystream(key, IV)`, and `IV = id ‖ from`
+
+ * same `from` + a repeated `id` → identical keystream on two messages
+
+ * XOR the two ciphertexts → keystream cancels → `P1 ⊕ P2` (both plaintexts, no key)
 
 ## Direct
 
