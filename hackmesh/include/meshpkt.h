@@ -47,6 +47,8 @@ struct MeshSendOpts {
   bool stampEpoch = false;          // stamp the TX frame with wall-clock time
   bool rawData = false;             // payload = verbatim Data plaintext (skip Data
                                     // encoding; for deliberately malformed protobuf)
+  bool lowPower = false;            // key the PA at reduced power for this TX
+                                    // (proximity beacon — only very-close nodes hear it)
 };
 
 // Build Data{portnum,payload,want_response,dest,bitfield}, encrypt with the

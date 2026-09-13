@@ -145,6 +145,8 @@ message Chat {
   uint32 action = 6;    // 0 = LISTEN, 1 = SEND, 2 = NODEINFO
   bool direct_only = 7;   // NODEINFO beacon: hop 0/0 (only direct nodes hear it)
                           // + want_response (they reply with their own NodeInfo)
+  bool low_power = 8;      // NODEINFO beacon: transmit at reduced PA power so only
+                          // very-close nodes hear it (tightens the proximity ring)
 }
 
 // impersonate — send ONE spoofed text message as a chosen node on a chosen

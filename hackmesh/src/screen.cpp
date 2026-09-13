@@ -108,6 +108,7 @@ static uint32_t s_bingoShownMs = 0;  // when the overlay appeared (dismiss grace
 static bool bingoDismiss = false;  // set by any UI input while the overlay is up
 static bool s_bingoOn = false;  // off by default
 static bool s_bingoBeacon = false;  // announce our NodeInfo every 10 s, hop 0/0
+static bool s_bingoLowPwr = false;  // beacon: transmit at reduced PA power (proximity)
 static bool s_bingoAny = false;     // no RSSI threshold: every direct frame BINGOs
 // BINGO history lives in RAM first (no-SD boards too) AND appends to
 // /bingo.log when a card is present.
@@ -557,6 +558,7 @@ static void brightnessLoad() {
     s_bingoOn = p.getBool("bingo", false);
     s_bingoThresh = p.getInt("bingoT", -50);
     s_bingoBeacon = p.getBool("bingoB", false);
+    s_bingoLowPwr = p.getBool("bingoLP", false);
     s_bingoAny = p.getBool("bingoA", false);
     s_advanced = p.getBool("adv", false);
     s_sleepOn = p.getBool("sleepon", true);  // auto-sleep enabled
@@ -597,7 +599,7 @@ static void brightnessSave() {
 }
 static void bingoSave() {
   Preferences p;
-  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.putBool("bingoB", s_bingoBeacon); p.putBool("bingoA", s_bingoAny); p.end(); }
+  if (p.begin("hm-scr", false)) { p.putBool("bingo", s_bingoOn); p.putInt("bingoT", s_bingoThresh); p.putBool("bingoB", s_bingoBeacon); p.putBool("bingoLP", s_bingoLowPwr); p.putBool("bingoA", s_bingoAny); p.end(); }
 }
 static void relaySave() {  // persist the relay on/off choice (survives reboot)
   Preferences p;
@@ -3046,6 +3048,13 @@ static void openBingo(lv_event_t *) {
     s_bingoBeacon = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
   });
+  // Reduce the beacon's PA power so only nodes right next to you hear it — a
+  // tighter proximity ring than direct-only (hop 0) alone gives. Only affects
+  // the beacon TX; every other transmit stays at full power.
+  switchRow(page, "  beacon low power (proximity)", s_bingoLowPwr, [](lv_event_t *e) {
+    s_bingoLowPwr = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    bingoSave();
+  });
   switchRow(page, "any direct packet (no threshold)", s_bingoAny, [](lv_event_t *e) {
     s_bingoAny = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     bingoSave();
@@ -4909,6 +4918,7 @@ void screenService() {
     ch.channel = s_chatChan;
     ch.key.size = b64decode(s_chatKeyB64, ch.key.bytes, sizeof(ch.key.bytes));
     ch.direct_only = true;
+    ch.low_power = s_bingoLowPwr;  // proximity beacon: reduced PA power
     postChat(ch);
   }
   if (scanPending && ddScan) {  // async WiFi scan finished? fill the dropdown

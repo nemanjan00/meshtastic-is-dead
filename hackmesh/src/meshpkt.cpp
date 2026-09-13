@@ -70,6 +70,7 @@ uint32_t meshSendPacket(PacketBus *bus, const MeshSendOpts &o) {
   if (o.stampEpoch) f.epoch = (uint32_t)time(nullptr);
   f.payload = pkt;
   f.len = sizeof(h) + dataLen;
+  f.txLowPower = o.lowPower;
   bus->publish(f);
   return pid;
 }

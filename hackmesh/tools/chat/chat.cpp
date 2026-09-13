@@ -48,6 +48,7 @@ void Chat::applyCmd(const uint8_t *data, size_t len) {
                                             // BINGO beacon, Identity's announce)
                                             // must not reset a custom port to 1
   directOnly_ = cmd.direct_only;
+  lowPower_ = cmd.low_power;
   listening_ = true;
 
   switch (cmd.action) {
@@ -121,8 +122,10 @@ void Chat::sendNodeInfo() {
     o.hop = 0;         // hop_limit/start 0/0 -> nobody relays it
     o.wantResponse = true;
   }
+  o.lowPower = lowPower_;  // proximity beacon: key the PA low so only very-close nodes hear it
   meshSendPacket(bus_, o);
-  logf("chat: announced NodeInfo id=0x%08x \"%s\"", (unsigned)me.id, me.long_name);
+  logf("chat: announced NodeInfo id=0x%08x \"%s\"%s", (unsigned)me.id, me.long_name,
+       lowPower_ ? " (low power)" : "");
 }
 
 // True if this (from,id) was seen recently; otherwise records it and returns

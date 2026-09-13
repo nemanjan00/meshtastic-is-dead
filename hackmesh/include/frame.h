@@ -34,6 +34,7 @@ struct Frame {
   float snr = 0.0f;         // RF: dB
   uint32_t frequency = 0;   // RF: Hz
   uint8_t preset = 0;       // RF: modem index
+  bool txLowPower = false;  // RF TX: key the PA at reduced power (proximity beacon)
   uint8_t level = 0;        // LOG: LogLevel; CONTROL: Control code
   float lat = 0.0f;         // RF: receiver location at capture (wardriving)
   float lon = 0.0f;

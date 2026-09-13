@@ -37,6 +37,11 @@ namespace hm {
 #define LORA_SYNCWORD 0x2b  // Meshtastic sync word
 #define LORA_PREAMBLE 16
 #define LORA_TX_POWER 17
+// Reduced PA power for the proximity NodeInfo beacon (BINGO "low power" toggle).
+// -9 dBm is the PA minimum on both the LR1121 HP PA and the SX1262, ~26 dB below
+// the normal 17 dBm — the beacon reaches only nodes essentially on top of you,
+// tightening the proximity ring. Per-TX only; every other TX re-arms full power.
+#define LORA_TX_POWER_LOW -9
 // SX1262 PA over-current limit. RadioLib's begin() leaves the OCP at ~60 mA, but
 // the SX1262 PA draws ~120 mA at 17 dBm — the OCP then strangles the PA, so the
 // packet transmits for its full airtime yet at crippled power no node can decode
@@ -140,11 +145,12 @@ static void   rSetPreambleLength(size_t p){ switch (s_active) { case RADIO_EXT_L
 // SX bandwidth saga), so re-arming the PA when the chip is warm makes TX power
 // deterministic. The ext SX also wants its OCP re-armed so the PA isn't strangled.
 // Caller holds spiLock and has the radio in standby.
-static void armLrTx() {
+static void armLrTx(bool low = false) {
+  int pwr = low ? LORA_TX_POWER_LOW : LORA_TX_POWER;
   switch (s_active) {
-    case RADIO_EXT_SX: extSx.setOutputPower(LORA_TX_POWER); extSx.setCurrentLimit(SX126X_OCP_MA); break;
-    case RADIO_EXT_LR: extLr.setOutputPower(LORA_TX_POWER); break;
-    default:           radio.setOutputPower(LORA_TX_POWER); break;  // built-in LR1121 HP PA
+    case RADIO_EXT_SX: extSx.setOutputPower(pwr); extSx.setCurrentLimit(SX126X_OCP_MA); break;
+    case RADIO_EXT_LR: extLr.setOutputPower(pwr); break;
+    default:           radio.setOutputPower(pwr); break;  // built-in LR1121 HP PA
   }
 }
 #else  // single built-in radio: thin pass-throughs so the shared code has one form
@@ -188,13 +194,13 @@ static void applySxTxConfig() {
 // went. Frequency is left alone (the carrier is on-freq even on a bad boot, and
 // setFrequency would re-run image calibration every TX). Caller holds spiLock and
 // has put the radio in standby.
-static void armSxTx() {
+static void armSxTx(bool low = false) {
   const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
   radio.setBandwidth(m.bwKHz);        // THE fix: cold-boot BW didn't latch -> undecodable TX
   radio.setSpreadingFactor(m.sf);
   radio.setCodingRate(m.cr);
   radio.setDio2AsRfSwitch(true);
-  radio.setOutputPower(LORA_TX_POWER);
+  radio.setOutputPower(low ? LORA_TX_POWER_LOW : LORA_TX_POWER);
   radio.setCurrentLimit(SX126X_OCP_MA);  // after setOutputPower (see above)
 }
 #endif
@@ -284,7 +290,7 @@ void radioApplyConfig() {
   logf("radio: %s / %s @ %.4f MHz", REGIONS[config.region].name, m.name, freq);
 }
 
-struct TxJob { uint16_t len; uint8_t buf[256]; };
+struct TxJob { uint16_t len; bool lowPower; uint8_t buf[256]; };
 static QueueHandle_t s_txq = nullptr;
 
 static void txTask(void *) {
@@ -298,11 +304,11 @@ static void txTask(void *) {
     uint32_t t0 = millis();
 #if defined(HACKMESH_RADIO_SX1262)
     rStandby();
-    armSxTx();  // re-arm the DIO2 antenna switch + PA power/OCP now (chip is warm);
+    armSxTx(job.lowPower);  // re-arm the DIO2 antenna switch + PA power/OCP now (chip is warm);
                 // boot-time config is flaky and leaves TX dead-but-RX-fine otherwise
 #elif defined(HACKMESH_RADIO_LR1121)
     rStandby();
-    armLrTx();  // re-arm the PA power now the chip is warm (begin's write can miss at cold boot)
+    armLrTx(job.lowPower);  // re-arm the PA power now the chip is warm (begin's write can miss at cold boot)
 #endif
     int tst = rStartTransmit(job.buf, job.len);
     xSemaphoreGive(spiLock());  // SPI is FREE during the airtime
@@ -432,6 +438,7 @@ void radioBegin() {
     if (f.kind != Frame::RF || f.dir != Frame::TX || !ready) return;
     TxJob j;
     j.len = f.len < sizeof(j.buf) ? f.len : sizeof(j.buf);
+    j.lowPower = f.txLowPower;
     memcpy(j.buf, f.payload, j.len);
     if (xQueueSend(s_txq, &j, 0) != pdTRUE) logf("radio: TX queue full, frame dropped");
   });
