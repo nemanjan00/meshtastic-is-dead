@@ -669,6 +669,17 @@ static bool kbDropdownOpen() {
     if (lv_obj_check_type(o, &lv_dropdown_class) && lv_dropdown_is_open(o)) return true;
   return false;
 }
+// Backspace ladder, middle step: after "close an open dropdown" and before
+// "leave the page" — if the group is in edit-mode (encoder-clicked into a
+// scrollable log like chatLog), step OUT of edit-mode first. Without this there
+// is no way out of a focused log short of an undocumented long-press, and the
+// key that should mean "up one level" tears down the whole page instead.
+// (Textareas never reach here: typing routes Backspace to delete-char.)
+static bool kbExitEditing() {
+  lv_group_t *g = (s_kbIndev && s_kbIndev->group) ? s_kbIndev->group : group;
+  if (g && lv_group_get_editing(g)) { lv_group_set_editing(g, false); return true; }
+  return false;
+}
 static void updateModLbl() {  // reflect the latched keyboard modifier in the top bar
   if (!modLbl) return;
   lv_label_set_text(modLbl, kbMod == MOD_SYM ? "sym" : kbMod == MOD_SHIFT ? "CAP" : "");
@@ -701,6 +712,9 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
       } else if (!typing && c == 0x08 && kbDropdownOpen()) {  // Backspace closes the open list, not the page
         kbKey = LV_KEY_ESC;
         kbPressed = true;
+      } else if (!typing && c == 0x08 && kbExitEditing()) {  // in a log's edit-mode: step out, don't leave
+        kbKey = 0;
+        kbPressed = false;
       } else if (!typing && c == 0x08) {  // Backspace outside a text field -> back to menu
         backReq = true;
         kbKey = 0;
@@ -769,6 +783,9 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
         if (!typing && val == 0x08 && kbDropdownOpen()) {  // Backspace closes the open list, not the page
           kbKey = LV_KEY_ESC;
           kbPressed = true;
+        } else if (!typing && val == 0x08 && kbExitEditing()) {  // in a log's edit-mode: step out first
+          kbKey = 0;
+          kbPressed = false;
         } else if (!typing && val == 0x08) {  // Backspace outside a text field = back to menu
           backReq = true;
           kbKey = 0;
@@ -882,6 +899,7 @@ static bool webKeyService(lv_indev_data_t *data) {
     bool typing = foc && lv_obj_check_type(foc, &lv_textarea_class);
     if (!typing && wk.code == 0x08) {
       if (kbDropdownOpen()) key = LV_KEY_ESC;  // close the open list, keep the page
+      else if (kbExitEditing()) return false;  // step out of a log's edit-mode first
       else { backReq = true; return false; }   // Backspace = menu back
     } else key = translateKey((unsigned char)wk.code, typing);
   }
