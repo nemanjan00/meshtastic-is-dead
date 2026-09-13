@@ -930,6 +930,10 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Cross-channel — impact
 
+ * Resets `info->channel` → non-PKI unicast (**traceroute**, replies, keyless DMs) rides a channel it isn't on → **goes nowhere** (DoS, even on 2.8)
+
+     * PKI DMs use channel 0 — those are unaffected
+
  * Works for ~any state-updating message — position, telemetry, … not just NodeInfo
 
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
