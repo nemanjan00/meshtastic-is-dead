@@ -166,6 +166,50 @@ header-includes:
 {\color{draculaComment}\ttfamily\scriptsize EU\_868 = our region \quad·\quad some countries also have local region codes for regulation}
 \end{center}
 
+## Building the network
+
+ * Largest Meshtastic network in Serbia — fully solar, off-grid
+
+ * Pushing well over 100 km — standard boards aren't built for it
+
+     * Cheap, simplified design; not made for noisy RF or max distance
+
+ * A node is just a microcontroller + a dedicated LoRa RF transceiver
+
+ * Signal path: chip → TX / RX traces → RF switch → band-pass filter → antenna
+
+     * The stock band-pass filter performs poorly in noisy RF
+
+ * Better filtering was essential for our network
+
+     * First tried custom cavity filters — great, but heavy, bulky, costly, slow to build
+
+## The SAW filter hack
+
+\fitfig{figures/rf-chain.tex}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize ultra-compact 3$\times$3\,mm SAW on the RX trace alone — cleans up RX with zero insertion loss on TX power}
+\end{center}
+
+## Antenna & VNA
+
+ * Dedicated, resonant antenna tuned strictly to your target frequency
+
+     * No multi-band compromise antennas
+
+ * High-quality coax, as short as possible — ideally about 20 cm
+
+ * Tune it with a VNA (Vector Network Analyzer)
+
+     * Sweeps a signal to measure impedance, reflection and phase
+
+ * Millimeter precision matters — it's about resonant wavelength, not size
+
+ * Placement: propagation behaves almost like light
+
+     * If your eyes can't see it, your node probably can't cover it — shadowing kills the signal
+
 # MQTT
 
  * Bridges distant parts of the network (a shortcut)

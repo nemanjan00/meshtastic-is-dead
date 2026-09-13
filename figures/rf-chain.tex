@@ -1,0 +1,62 @@
+% Node RF front-end signal chain, with the SAW-filter hack on the RX trace.
+% Usage in README.md:  \fitfig{figures/rf-chain.tex}
+% Requires: tikz + calc + arrows.meta, dracula palette, header.tex loaded.
+\begin{tikzpicture}[
+    every node/.style={font=\ttfamily\scriptsize},
+    blk/.style={
+      draw=draculaComment, fill=draculaCurrentLine, text=draculaForeground,
+      minimum height=1.0cm, inner sep=4pt, align=center,
+      font=\ttfamily\scriptsize\bfseries, rounded corners=1pt
+    },
+    chip/.style={
+      draw=draculaPurple, fill=draculaBackground, text=draculaPurple,
+      minimum height=2.0cm, minimum width=1.9cm, inner sep=3pt, align=center,
+      font=\ttfamily\scriptsize\bfseries
+    },
+    saw/.style={
+      draw=draculaGreen, fill=draculaBackground, text=draculaGreen,
+      minimum height=1.0cm, inner sep=4pt, align=center,
+      font=\ttfamily\scriptsize\bfseries, rounded corners=1pt
+    },
+    wire/.style={draw=draculaForeground, -{Latex[length=2mm]}, line width=0.9pt},
+    txlbl/.style={text=draculaOrange, font=\ttfamily\tiny\bfseries},
+    rxlbl/.style={text=draculaCyan, font=\ttfamily\tiny\bfseries},
+    note/.style={text=draculaComment, font=\ttfamily\tiny},
+  ]
+
+  % --- blocks ---
+  \node[chip] (chip) at (0,0) {LoRa\\RF chip};
+  \node[blk, minimum height=2.0cm, text=draculaYellow, draw=draculaYellow]
+    (sw) at (5.4,0) {RF\\switch};
+  \node[blk] (bpf) at (8.2,0) {band-pass\\filter};
+  \node[note] at (8.2,-0.95) {stock, weak in noise};
+  \coordinate (ant) at (10.6,0);
+
+  % --- SAW on RX trace only ---
+  \node[saw] (saw) at (2.7,-0.75) {SAW\\3$\times$3\,mm};
+
+  % TX trace (top): chip -> switch
+  \draw[wire] ($(chip.east)+(0,0.75)$) -- ($(sw.west)+(0,0.75)$);
+  \node[txlbl] at (2.7, 1.15) {TX trace};
+  \node[note]  at (2.7, 0.45) {full output power, untouched};
+
+  % RX trace (bottom): chip -> SAW -> switch
+  \draw[wire] ($(chip.east)+(0,-0.75)$) -- (saw.west);
+  \draw[wire] (saw.east) -- ($(sw.west)+(0,-0.75)$);
+  \node[rxlbl] at (1.35, -0.45) {RX trace};
+
+  % switch -> BPF -> antenna
+  \draw[wire] (sw.east) -- (bpf.west);
+  \draw[wire] (bpf.east) -- (ant);
+
+  % antenna symbol
+  \draw[draw=draculaForeground, line width=0.9pt] (ant) -- ($(ant)+(0,0.55)$);
+  \draw[draw=draculaForeground, line width=0.9pt] ($(ant)+(0,0.55)$) -- ($(ant)+(-0.28,0.95)$);
+  \draw[draw=draculaForeground, line width=0.9pt] ($(ant)+(0,0.55)$) -- ($(ant)+(0.28,0.95)$);
+  \node[note] at (10.6,-0.55) {antenna};
+
+  % callout on the hack
+  \node[text=draculaGreen, font=\ttfamily\tiny\bfseries, align=center]
+    at (2.7, -1.75) {mounted on RX only\\clean RX, zero TX insertion loss};
+
+\end{tikzpicture}
