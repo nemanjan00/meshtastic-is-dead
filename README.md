@@ -220,6 +220,26 @@ great, but they proved way too heavy, big, expensive, and time-consuming to
 build.
 :::
 
+## Spot the modification
+
+\begin{center}
+\includegraphics[width=0.95\textwidth,height=0.62\textheight,keepaspectratio]{pics/spot-the-filter.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize a stock Heltec Wireless Paper — our RF hack is already on it. Spot it.}
+\end{center}
+
+## Spot the modification — closer
+
+\begin{center}
+\includegraphics[width=0.92\textwidth,height=0.62\textheight,keepaspectratio]{pics/spot-the-filter-2.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize closer — right by the SX1262 LoRa chip, on its RX path}
+\end{center}
+
 ## The SAW filter hack
 
 \fitfig{figures/rf-chain.tex}
@@ -234,6 +254,16 @@ loss on our transmit power, we mounted the SAW filter directly onto the RX trace
 alone. That was a true hardware-hack masterpiece — it dramatically cleans up the
 receiver side without killing the output power.
 :::
+
+## Installed inline on the RX trace
+
+\begin{center}
+\includegraphics[width=0.9\textwidth,height=0.62\textheight,keepaspectratio]{pics/filter.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize the reveal — RX trace cut, the SAW dropped in-line, ground pads scraped and tinned by hand}
+\end{center}
 
 ## Antenna & VNA
 
@@ -279,7 +309,7 @@ degrade your signal.
 \end{center}
 
 \begin{center}
-{\color{draculaComment}\ttfamily\scriptsize bare LoRa board to the window at cruising altitude — Gonzo, moments before nearly getting arrested}
+{\color{draculaComment}\ttfamily\scriptsize Meshtastic node to the window at cruising altitude — Gonzo, moments before nearly getting arrested}
 \end{center}
 
 # MQTT
