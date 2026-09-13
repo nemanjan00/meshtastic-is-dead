@@ -980,6 +980,20 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Get in first → peers trust your key; the real victim's NodeInfo drops as a mismatch → **locked out of their own id**
 
+## 2.8 signs the sender, not the envelope
+
+ * The signature covers only `from` + `id` + `portnum` + **payload**
+
+ * **Unsigned: `to`, `channel`, `hop_limit`, `relay_node`, `next_hop`** — the whole routing header
+
+ * So the addressing/routing layer stays forgeable **even on signed packets**:
+
+     * redirect a genuine signed packet — rewrite `to`, still verifies
+
+     * hop manipulation · Route Poison (`next_hop`) · relay spoofing — untouched
+
+     * Ghost ACK too — sign `from` + `request_id`; `to` needs no signature
+
 # Takeaways
 
  * Dissected bottom-up — every security layer fell
