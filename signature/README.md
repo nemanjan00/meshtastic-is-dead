@@ -443,7 +443,78 @@ Lesson worth keeping: an artifact that scales with a per-packet nuisance
 parameter is indistinguishable from a per-packet fingerprint. Both of my wrong
 answers had that shape.
 
-## 12. Status / next
+## 12. Capture 3 (15:19:32) -- the VNA method works
+
+87 s, 17 packets. Burst detection was also fixed here: it had been thresholding
+*wideband* power over 2.4 MHz while the signal occupies 250 kHz, throwing away
+~9.8 dB of processing gain. Filtering to the channel first dropped the detection
+floor 8.6 dB -- which is the difference between seeing a distant node and not.
+
+### At least six transmitters
+
+```
+A  #13 #15            +1809.02 +- 0.16 Hz    t 67.2, 70.7
+B  #8 #10 #12 #14     +1842.03 +- 4.41 Hz    t 35.0, 40.7, 64.6, 69.4
+C  #3 #5 #9 #11       +1869.55 +- 3.36 Hz    t 13.0, 17.8, 39.9, 44.0
+D  #0 #1 #2 #6        +1903.01 +- 10.11 Hz   t 6.4, 9.9, 10.4, 20.6
+E  #16  +2497.79      F  #7  +2528.78        G  #4  +3838.78
+```
+
+Not one radio drifting: adjacent-in-time packets jump 32-39 Hz in under a
+second (#9->#10, 0.81 s, -36.9 Hz), far too fast for the -0.58 Hz/s thermal
+drift measured in capture 1. The groups interleave in time, which is what
+breaks the confound in the next section.
+
+### Device or environment?
+
+```
+pairs < 10 s apart (environment held nearly fixed):
+  same radio      n= 6   response distance 0.0205 +- 0.0063 dB
+  different radio n=16   response distance 0.0429 +- 0.0109 dB   -> 2.09x
+
+same radio, > 30 s apart:   0.0216 dB   vs   0.0205 dB close in time
+```
+
+Two things follow. Same-radio packets agree to **0.0205 dB**, which is *below*
+the 0.0274 dB measurement floor -- they are identical within noise. And moving
+30+ seconds away changes that by 5%, so the environment contributes almost
+nothing on these timescales. What separates packets is which radio sent them.
+
+### Classification from the response alone
+
+Labels from CFO (never from the response). Hide one packet, build each radio's
+mean response from the rest, ask which radio it looks like:
+
+```
+accuracy 10/14 = 71%        chance 25%        P(>= by chance) = 3.4e-4
+confusion:  A->D:2   B->B:3,C:1   C->C:4   D->D:3,A:1
+CFO alone, same test: 14/14
+```
+
+Both A errors are radio A, which has only 2 packets so leave-one-out gives it a
+single training example. On B/C/D the response scores 10/12.
+
+**So the in-band response does carry device information.** It is weaker than
+CFO -- 71% vs 100%, and the per-packet margins are only 1.1-1.9x -- but it is
+real and it is not the environment.
+
+### What sections 3-11 got wrong, and why
+
+Every earlier negative was measured on responses corrupted by the stage-4 CFO
+(section 11). With the fix the measurement floor went 0.019 -> 0.007 dB on
+capture 1, and on capture 3 the same-radio response distance sits *below* the
+floor instead of scattered across it. There was never enough headroom to see a
+0.03 dB device term through a 0.4 dB artifact.
+
+### The one confound left
+
+Each radio sits at a different place, so hardware and position are still
+entangled. The time tests rule out the environment *changing*, not position
+*differing*. For fingerprinting fixed mesh nodes that distinction may not
+matter; for identifying a radio that moves, it decides everything. One capture
+settles it: the same radio transmitting from two positions.
+
+## 13. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating

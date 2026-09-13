@@ -30,18 +30,35 @@ if __name__ == "__main__":
     N = raw.shape[0]
     print(f"fs={fs}  N={N}  dur={N/fs:.3f}s")
 
-    # --- 1 ms power envelope -------------------------------------------------
+    # --- 1 ms power envelope, CHANNEL-FILTERED -------------------------------
+    # Detecting on wideband power throws away the 2.4 MHz / 250 kHz processing
+    # gain (~9.8 dB), which is the difference between seeing a distant node and
+    # not.  Mix the channel to DC and low-pass before taking the envelope.
+    # Chunked, with an overlap discarded each side for filter transients.
+    from lib.lora import F_OFF
+    from scipy import signal as sps
+    h = sps.firwin(257, 150e3/(fs/2)).astype(np.float32)
     D = fs // 1000
     n = (N // D) * D
-    b = raw[:n].astype(np.float32)
-    env = (b[:, 0]**2 + b[:, 1]**2).reshape(-1, D).mean(axis=1)
+    CH, OV = 12_000_000, 4096
+    env = np.empty(n//D, dtype=np.float64)
+    pos = 0
+    while pos < n:
+        a0 = max(0, pos-OV); b0 = min(n, pos+CH+OV)
+        s_ = raw[a0:b0].astype(np.float32)
+        z = (s_[:, 0] + 1j*s_[:, 1])*np.exp(-2j*np.pi*F_OFF*np.arange(a0, b0)/fs)
+        z = sps.lfilter(h, 1.0, z)[pos-a0 + 128: pos-a0 + 128 + min(CH, n-pos)]
+        m = (len(z)//D)*D
+        env[pos//D: pos//D + m//D] = (np.abs(z[:m])**2).reshape(-1, D).mean(axis=1)
+        pos += CH
+    env = env[:n//D]
     np.save(f"{OUT}/env_1ms.npy", env)
     edb = 10*np.log10(env + 1e-12)
     floor = np.median(edb)
     print(f"floor={floor:.1f} dB  max={edb.max():.1f} dB  peak SNR~{edb.max()-floor:.1f} dB")
 
     # --- burst segmentation --------------------------------------------------
-    thr = floor + 6.0
+    thr = floor + float(os.environ.get("THR", 4.0))
     on = edb > thr
     d = np.diff(on.astype(np.int8))
     starts = np.flatnonzero(d == 1) + 1
