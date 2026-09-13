@@ -308,7 +308,7 @@ receiver side without killing the output power.
 
  * tune with a VNA → impedance / reflection / phase
 
- * placement = line-of-sight; shadowing kills signal
+ * placement = line-of-sight; an obstacle's **RF shadow** kills signal
 
 ::: notes
 Beyond the PCB, your antenna setup is critical. You need a dedicated, resonant
