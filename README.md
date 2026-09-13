@@ -397,7 +397,7 @@ degrade your signal.
 
      * e.g. a message can be replayed with a different `from` / `to`
 
- * `from` is spoofable
+ * `from` is spoofable (until 2.8)
 
  * `channel` is vulnerable to collision
 
