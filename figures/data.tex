@@ -52,11 +52,9 @@
 
   % --- bitfield (field 9) unpacked ---
   \node[hd] at (-0.25,-2.3) {bitfield \textcolor{draculaComment}{(field 9)}};
-  \node[draw=draculaGreen, text=draculaGreen, rounded corners=2pt, inner sep=3pt,
-        anchor=base west, font=\ttfamily\small\bfseries] at (0,-2.95) {bit 1 = want\_response};
   \node[draw=draculaCyan, text=draculaCyan, rounded corners=2pt, inner sep=3pt,
-        anchor=base west, font=\ttfamily\small\bfseries] at (0,-3.6) {bit 0 = OK\_TO\_MQTT};
-  \node[num] at (0,-4.15) {bits 2..31 unused};
+        anchor=base west, font=\ttfamily\small\bfseries] at (0,-2.95) {bit 0 = OK\_TO\_MQTT};
+  \node[num] at (0,-3.5) {bits 1..31 unused};
   % connector from the bitfield struct row down to the expansion
   \draw[draculaComment, dotted, thick] (2.4,-1.55) .. controls (2.0,-1.9) and (1.4,-1.9) .. (1.4,-2.55);
 
