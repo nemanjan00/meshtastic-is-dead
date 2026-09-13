@@ -3,3 +3,4 @@
 include/wifi_secrets.h
 tools/fonts/*.ttf
 tools/fonts/*.woff
+scripts/.venv/
