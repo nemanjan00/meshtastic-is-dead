@@ -16,9 +16,7 @@ header-includes:
   - \usepackage{fontspec}
 ---
 
-## About us
-
- * nemanjan00 & Gonzo
+## About nemanjan00
 
  * I like to take things apart
 
@@ -31,6 +29,14 @@ header-includes:
  * \strike{My opinions do not reflect my employer's opinion}
 
  * My employer is cool and does not care what I say
+
+## About Gonzo
+
+ * Aleksandar Stojić — codename Gonzales or Gonzo
+
+ * Electronics and RF radio tech have been my passions ever since I was a kid
+
+ * Messing around with hardware and the radio spectrum is pretty much me
 
 ## About this presentation
 
@@ -168,47 +174,51 @@ header-includes:
 
 ## Building the network
 
- * Largest Meshtastic network in Serbia — fully solar, off-grid
+ * The largest Meshtastic network in Serbia — a fully solar-powered mesh, completely off the grid
 
- * Pushing well over 100 km — standard boards aren't built for it
+ * To push well over 100 kilometers, we heavily upgraded the standard hardware
 
-     * Cheap, simplified design; not made for noisy RF or max distance
+     * Standard commercial boards aren't built for noisy RF environments or maximum distance
 
- * A node is just a microcontroller + a dedicated LoRa RF transceiver
+ * A typical node: a microcontroller + a dedicated LoRa RF transceiver chip
 
- * Signal path: chip → TX / RX traces → RF switch → band-pass filter → antenna
+ * The RF chip has two traces — one Transmit (TX), one Receive (RX)
 
-     * The stock band-pass filter performs poorly in noisy RF
+ * Both go into an RF switch (controlled by the chip), then a band-pass filter
 
- * Better filtering was essential for our network
+     * That band-pass filter really doesn't perform well in noisy RF environments
 
-     * First tried custom cavity filters — great, but heavy, bulky, costly, slow to build
+ * Because of this cheap, simplified design, better filtering was essential
+
+     * First tried custom cavity filters — work great, but too heavy, big, expensive, and time-consuming to build
 
 ## The SAW filter hack
 
 \fitfig{figures/rf-chain.tex}
 
 \begin{center}
-{\color{draculaComment}\ttfamily\scriptsize ultra-compact 3$\times$3\,mm SAW on the RX trace alone — cleans up RX with zero insertion loss on TX power}
+{\color{draculaComment}\ttfamily\scriptsize ultra-compact 3$\times$3\,mm SAW mounted on the RX trace alone — dramatically cleans up the receiver without killing the output power}
 \end{center}
 
 ## Antenna & VNA
 
- * Dedicated, resonant antenna tuned strictly to your target frequency
+ * A dedicated, resonant antenna tuned strictly to your target frequency
 
      * No multi-band compromise antennas
 
- * High-quality coax, as short as possible — ideally about 20 cm
+ * Between board and antenna: high-quality coax, as short as possible — ideally around 20 cm
 
- * Tune it with a VNA (Vector Network Analyzer)
+ * Millimeter precision matters immensely at these frequencies
 
-     * Sweeps a signal to measure impedance, reflection and phase
+     * Size doesn't matter — it's strictly about resonant wavelength
 
- * Millimeter precision matters — it's about resonant wavelength, not size
+ * Use a VNA (Vector Network Analyzer)
 
- * Placement: propagation behaves almost like light
+     * Injects a sweep signal to measure impedance, reflection, and phase
 
-     * If your eyes can't see it, your node probably can't cover it — shadowing kills the signal
+ * Placement: RF propagation at these frequencies behaves almost like light
+
+     * If your eyes can't see it, your node probably can't cover it — any shadowing object degrades the signal
 
 # MQTT
 
