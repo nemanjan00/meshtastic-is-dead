@@ -936,6 +936,20 @@ And what we found... Ron Swanson, touching his mustache.
 
      * …yet the client that flags a changed key was itself broken until (unreleased) 2.8.2
 
+## …but 2.8's identity is 32 bits
+
+ * 2.8 anchors identity: `node_num == crc32(public_key)` **+** an XEdDSA signature
+
+     * first-contact trust checks both (`verifyFirstContactNodeInfo`)
+
+ * `crc32` is **32-bit, non-crypto** → **grind** a keypair until `crc32(pubkey) == victim's id`
+
+     * ~2³² keygens — hours on a CPU, minutes on a GPU
+
+ * Now you're a **valid, signed** node at the victim's id — the signature doesn't help
+
+ * Get in first → peers trust your key; the real victim's NodeInfo drops as a mismatch → **locked out of their own id**
+
 # Takeaways
 
  * Dissected bottom-up — every security layer fell
