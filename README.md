@@ -882,19 +882,21 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Cross-channel
 
- * NodeDB is keyed by `node_num` — global, not per-channel
+ * NodeDB is keyed by `node_num` — **global, not per-channel**
 
- * `channelIndex` only records the reply channel (`info->channel`), no isolation
+ * `channelIndex` only records the reply channel (`info->channel`) — no isolation
 
  * Attacker on channel A spoofs a node that lives on channel B
 
-     * No need to share channel B with the victim
+     * no need to share channel B with the victim
 
- * Any node carrying both channels applies the spoof to that node
+ * Any node carrying **both** channels applies the spoof
 
- * Bonus: the spoof resets `info->channel` → redirects DMs / replies *to* that node onto the attacker's channel
+## Cross-channel — impact
 
- * Same for ~any state-updating message — position, telemetry, … not just NodeInfo (any channel a bridge carries)
+ * Resets `info->channel` → **redirects DMs / replies** to that node onto the attacker's channel
+
+ * Works for ~any state-updating message — position, telemetry, … not just NodeInfo
 
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
 
