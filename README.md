@@ -930,9 +930,11 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Cross-channel — impact
 
- * Resets `info->channel` → non-PKI unicast (**traceroute**, replies, keyless DMs) rides a channel it isn't on → **goes nowhere** (DoS, even on 2.8)
+ * Resets `info->channel` → **non-PKI unicast** rides a channel the node isn't on → **goes nowhere** (DoS, even on 2.8)
 
-     * PKI DMs use channel 0 — those are unaffected
+     * never PKI, always channel-directed: **traceroute · NodeInfo · position · ACKs** (+ keyless-node DMs, ham)
+
+     * PKI (text/telemetry/admin to a keyed node) = channel 0 → unaffected
 
  * Works for ~any state-updating message — position, telemetry, … not just NodeInfo
 
