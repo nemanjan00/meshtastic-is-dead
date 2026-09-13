@@ -384,6 +384,20 @@ degrade your signal.
 
  * `hop_limit` to `hop_start` ratio can be faked (forge apparent hop distance)
 
+## Impersonate
+
+ * Send **one** text message with an arbitrary `from` → shows up as *any node*
+
+ * The talk's first law, proven live: **nothing on the RF header is verified — `from` is just a claim**
+
+ * Pick any node from the Node DB (or a random id); `to` = broadcast
+
+     * channel key needed only to be *readable* — LongFast is public, so everyone reads it
+
+ * Forge `from` = the victim's **own** id → lands in their store as if *they* sent it (thread-view gaslighting)
+
+ * The seed of everything later: spoof `from` → poison NodeInfo → steal the PKI identity
+
 ## Channel collision
 
 \fitfig{figures/channel-hash.tex}
