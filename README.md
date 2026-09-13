@@ -26,7 +26,7 @@ header-includes:
 
  * I do not fucking curse
 
- * \strike{My opinions do not reflect my employer's opinion}
+ * \strike{\small My opinions do not reflect my employer's opinion}
 
  * My employer is cool and does not care what I say
 
