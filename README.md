@@ -526,9 +526,9 @@ And what we found... Ron Swanson, touching his mustache.
 
  * PKI — direct messages (DM) and Admin
 
-     * X25519 keypair (256-bit), shared secret hashed with SHA-256
+     * X25519 keypair (256-bit) — really **ECDH (Diffie–Hellman)**, not encrypt-to-pubkey
 
-     * Key fed to AES-256-CCM
+     * shared secret = *your private × their public* → SHA-256 → AES-256-CCM
 
 ## Key and nonce
 
