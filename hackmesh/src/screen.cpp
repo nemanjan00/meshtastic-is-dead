@@ -9,8 +9,6 @@
 #include <lvgl.h>
 #include <time.h>
 
-#include <esp_ota_ops.h>
-#include <esp_partition.h>
 #include <pb_encode.h>
 
 #include "channels.h"
@@ -124,6 +122,28 @@ static void bingoHistAdd(const char *line) {
   strlcpy(s_bingoHist[s_bingoHistHead], line, 64);
   s_bingoHistHead = (s_bingoHistHead + 1) % BINGO_HIST;
   if (s_bingoHistCount < BINGO_HIST) s_bingoHistCount++;
+}
+// A BINGO line starts with time(nullptr) at capture. On an RTC/NTP/GPS-synced
+// board that's a real epoch; on an RTC-less board with no time source it's
+// uptime-ish seconds (tiny). Render the leading token as local time ONLY when
+// it's in the human range [2020-09-13 .. 2033-05-18] (same >1.6e9 heuristic the
+// web app uses); otherwise leave the raw line so a bogus small value is visible
+// as-is rather than as a 1970 date.
+static void bingoHistFmt(const char *line, char *out, size_t cap) {
+  char *end = nullptr;
+  unsigned long ep = strtoul(line, &end, 10);
+  const char *rest = end;
+  while (*rest == ' ') rest++;  // skip the separator after the epoch token
+  if (end != line && ep >= 1600000000UL && ep < 2000000000UL) {
+    time_t local = (time_t)ep + powerTzMin() * 60;  // stored epoch is UTC
+    struct tm t;
+    gmtime_r(&local, &t);
+    char ts[24];
+    strftime(ts, sizeof(ts), "%m-%d %H:%M:%S", &t);
+    snprintf(out, cap, "%s  %s", ts, rest);
+  } else {
+    strlcpy(out, line, cap);  // not a human time — show it verbatim
+  }
 }
 // Request a BINGO dismiss, but ignore input for the first 500 ms so a stray
 // trackball pulse / phantom touch can't kill the alert the instant it appears.
@@ -3060,10 +3080,14 @@ static void openBingo(lv_event_t *) {
     bingoSave();
   });
   if (s_bingoHistCount) {  // persistent history (RAM ring; SD gets a copy)
-    fieldLabel(page, "recent BINGOs (epoch  node  rssi  pos)");
+    fieldLabel(page, "recent BINGOs (time  node  rssi  pos)");
     int start = s_bingoHistCount > 8 ? s_bingoHistCount - 8 : 0;
-    for (int i = start; i < s_bingoHistCount; i++)
-      infoRow(page, s_bingoHist[(s_bingoHistHead - s_bingoHistCount + i + BINGO_HIST) % BINGO_HIST]);
+    for (int i = start; i < s_bingoHistCount; i++) {
+      char row[80];
+      bingoHistFmt(s_bingoHist[(s_bingoHistHead - s_bingoHistCount + i + BINGO_HIST) % BINGO_HIST],
+                   row, sizeof(row));
+      infoRow(page, row);
+    }
   } else {
     infoRow(page, "(no BINGOs yet)");
   }
@@ -3507,31 +3531,6 @@ static void doTouchCalibrate(lv_event_t *) {
   showMenu();
 }
 #endif
-// Return to a multi-app launcher (bmorcelli/Launcher etc.): set the boot
-// partition to another bootable app slot - the launcher - and restart. Prefer a
-// factory partition, else any OTA app slot that isn't the one we're running from.
-// If there's no such slot (our own single-app flash), it degrades to a plain
-// reboot, so the button is harmless when no launcher is installed.
-static void returnToLauncherCb(lv_event_t *) {
-  const esp_partition_t *running = esp_ota_get_running_partition();
-  const esp_partition_t *target =
-      esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
-  if (target == running) target = nullptr;  // we ARE factory -> look for an OTA slot
-  if (!target) {
-    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
-    for (; it; it = esp_partition_next(it)) {
-      const esp_partition_t *p = esp_partition_get(it);
-      if (p != running) { target = p; break; }
-    }
-    if (it) esp_partition_iterator_release(it);
-  }
-  if (target && esp_ota_set_boot_partition(target) == ESP_OK)
-    logf("return to launcher: next boot -> %s", target->label);
-  else
-    logf("return to launcher: no launcher slot; plain reboot");
-  delay(120);
-  esp_restart();
-}
 // A caption + lv_bar meter (pct of 0..100). The caption is the focus/scroll
 // stop; the bar itself is inert.
 static void meterRow(lv_obj_t *parent, const char *caption, int pct, lv_color_t color) {
@@ -3686,7 +3685,6 @@ static void openSystem(lv_event_t *) {
                  });
   });
   addBtn(page, "PA carrier test (3s)", [](lv_event_t *) { radioCwTest(3000); screenNotify("TX carrier 3s — watch SDR / a node's RSSI", false); });
-  addBtn(page, "Return to Launcher", returnToLauncherCb);
   addBtn(page, "Reboot", [](lv_event_t *) {
     confirmModal(LV_SYMBOL_WARNING " Reboot?\nRestarts the device.",
                  [](lv_event_t *) { controlPostBody(CMD_REBOOT, nullptr, 0); });
