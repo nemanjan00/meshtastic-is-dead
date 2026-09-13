@@ -860,6 +860,8 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Another TOFU bypass alongside eviction
 
+ * **Fixed** (both CVEs) — firmware no longer clears/overwrites a stored key; mismatch dropped
+
  * *(prior work — found online)*
 
 ## MITM relay
