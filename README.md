@@ -772,13 +772,15 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Poisoning the NodeDB
 
- * As we already know: `from` is spoofable, and we can send anything as `User` / NodeInfo
+ * Inject a NodeInfo for **any** node → it lands in **every peer's** NodeDB (global, not per-channel)
 
- * So we can override someone's info on every peer
+ * Overwrite that node's name / role / position / **pubkey** everywhere
 
- * Temporary — until that node resends its real data
+ * Temporary — until the real node re-broadcasts
 
- * No fix — you can always lie to a peer about a third node
+     * …unless you make it **stick**: first-seen key, or flood-evict (later)
+
+ * Signing (2.8) would authenticate NodeInfo — but unreleased
 
 ## Poisoning the actual node
 
