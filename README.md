@@ -686,13 +686,15 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Forge a traceroute **response** with `route[] = [victim, US, target]`
 
-     * victim's `updateNextHops` writes *your* byte as the next hop — no validation
+     * 2.6–2.7: `updateNextHops` writes *your* byte as the next hop — **no validation**
 
  * **Intercept**: point it at yourself → see the DM's metadata, relay or drop it (payload stays E2E-encrypted)
 
  * **Blackhole**: point it at nobody → DMs die (until the reliability layer floods as a fallback)
 
- * Only bites 2.6+ nodes that already have a cached route
+ * **Fixed in 2.8** — learns a next hop only when it matches `relay_node` (the real relayer); MQTT-injected is dropped
+
+     * …but barely matters: in practice you're isolating a **neighbour** anyway — and a neighbour *is* the real relayer, so the guard is satisfied
 
 ## Squat — preemptive dedup poisoning
 
