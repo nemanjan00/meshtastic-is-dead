@@ -575,15 +575,31 @@ And what we found... Ron Swanson, touching his mustache.
 
      * `from` is never checked against the real recipient (`ReliableRouter::sniffReceived`)
 
- * Sniffing is keyless — `from` / `to` / `id` / `want_ack` live in the plaintext header
+ * Spotting the target is keyless — the `want_ack` flag + `from` / `to` / `id` are plaintext header
 
-     * the forged ACK only needs a channel key you hold (LongFast = public)
+ * **But forging the ack needs a channel key you hold** — the `Routing` reply is channel-PSK encrypted (LongFast = public)
 
  * Result: sender shows **delivered ✓** and stops retrying — even if nobody heard it
 
      * NAK mode (`error_reason = NO_RESPONSE`) → a false **failure** instead
 
  * Relays overhearing the ACK cancel their own rebroadcast → the real message stops spreading
+
+## Squat — preemptive dedup poisoning
+
+ * Dedup is the weapon: relays drop a repeat `(from, id)` — read from the **plaintext header, before decrypt**
+
+ * On every heard packet, instantly re-send its **verbatim 16-byte header** with a garbage payload
+
+     * you TX on RX; relays only rebroadcast after a random back-off → you win the race
+
+     * the real packet arrives a moment later → "duplicate" → dropped, never processed or relayed
+
+ * **No key needed** — the header is plaintext, the payload never has to decode
+
+     * hop fields copied verbatim → the real packet can't escape via the hop-limit-upgrade path
+
+ * Bonus: hearing the squat makes CLIENT relays cancel their own queued rebroadcast too → suppressed twice
 
 # Covert channel
 
