@@ -327,6 +327,15 @@
 % Title page — hackmesh mesh logo above the title block (dracula, mono).
 % Pandoc emits \frame{\titlepage}; this template fills it.
 % ----------------------------------------------------------------------------
+% Authors, one per line. Beamer's \insertauthor re-defines \and to its own
+% side-by-side spacing when it expands, so redefining \and from outside never
+% takes. Instead we re-issue \author with a \\ separator (via \AtBeginDocument,
+% so it wins over pandoc's \author{... \and ...} regardless of include order),
+% and render it in a centered paragraph where \\ breaks the line.
+% NOTE: the author names live HERE now (this override replaces the frontmatter
+% author list on the title slide) — edit them in this block.
+\AtBeginDocument{%
+  \author{Nemanja Nedeljkovic (nemanjan00)\\Aleksandar Stojic (Gonzo)}}
 \setbeamertemplate{title page}{%
   \centering
   \vspace*{0.4em}
@@ -335,7 +344,7 @@
   {\ttfamily\bfseries\large\textcolor{draculaPurple}{%
     \begin{minipage}{0.9\textwidth}\centering\inserttitle\end{minipage}}\par}
   \vspace{1.3em}
-  {\ttfamily\normalsize\textcolor{draculaForeground}{\def\and{\newline}\insertauthor}\par}
+  {\ttfamily\normalsize\centering\textcolor{draculaForeground}{\insertauthor}\par}
   \vspace{0.7em}
   {\ttfamily\small\textcolor{draculaComment}{\insertdate}\par}
 }
