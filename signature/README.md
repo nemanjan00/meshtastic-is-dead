@@ -598,7 +598,91 @@ Same radio, two positions, 10+ packets each, interleaved with a second radio
 left stationary. If the response follows the radio, it is hardware. If it
 follows the position, it is a localiser -- still useful, but a different claim.
 
-## 14. Status / next
+## 14. RETRACTION: the response result does not survive the data symbols
+
+Section 12 claimed the in-band response identifies radios (71%, then 9-10/10 on
+A/B/C, p<=0.001). Extending the estimator to the data symbols -- which should
+only have helped -- destroyed it, and explained why.
+
+### Using the data symbols
+
+A LoRa data symbol of value s is the base upchirp cyclically shifted by s chips,
+so rolling the received symbol by +s*OSR puts its samples back in frequency
+order and the ordinary dechirp recovers H(f). s comes from the folded dechirp
+peak taken relative to the preamble's own bin. Data starts 2.25 symbols after
+the SFD, and each symbol needs de-rotating against the preamble estimate.
+
+One gate matters: **amplitude, not dechirp quality**. The window runs past the
+end of the packet, and the last one or two "data symbols" are mostly noise yet
+still score peak/mean ~13 and ~4 -- sailing through a qmin of 3. Their |H| lands
+0.9-6.7 dB out, and two such symbols in forty doubled the error of the whole
+average. Gating on |h| relative to the preamble fixed it: noise fell 1.79x
+(0.0269 -> 0.0150 dB), against a predicted 1.93x.
+
+### And the signal vanished
+
+```
+   W    preamble only        data only            preamble+data
+  33   9/10  1.62x p=0.000    3/10 1.00x p=0.63    7/10 1.20x p=0.030
+ 257  10/10  2.20x p=0.001    4/10 0.97x p=0.38    7/10 1.30x p=0.044
+```
+
+Robust across every smoothing width for the preamble; flat chance for the data.
+Same hardware, same band, same channel, more symbols, lower noise -- and no
+separation at all. S21 cannot do that.
+
+### The mechanism
+
+```
+dcfo[Hz]   preamble estimator   data estimator   ratio
+     1        0.01003 dB          0.00370 dB      2.7x
+     5        0.05051 dB          0.00256 dB     19.7x
+    10        0.10414 dB          0.00312 dB     33.4x
+```
+
+The preamble estimator's error grows **linearly** with CFO error; the data
+estimator is **flat**. A residual CFO error leaves the same phase ramp on every
+preamble symbol, so it accumulates coherently and distorts |H| -- the section-11
+mechanism again, at 0.010 dB/Hz. A data symbol's ramp gets rolled by s*OSR with
+s effectively random, so across 40 symbols the distortion averages away.
+
+At our 1.77 Hz CFO uncertainty that is a 0.0178 dB preamble artifact against an
+observed 0.0399 dB between-radio distance -- 45% of it directly, and the
+grouping variable IS the CFO. The stage-26 injection test had shown the
+estimator recovers an injected 30 Hz exactly for 7 of 10 packets but with a
++1.4 Hz bias on 3, which is the systematic component needed to cluster it.
+
+**Conclusion: the in-band response does not fingerprint these radios.** The
+cleanest estimator available says so.
+
+### What still stands
+
+The CFO results are unaffected -- they never depended on the response. Stage 26
+verified the CFO estimator itself against injected ground truth. Six or more
+transmitters, 1.77 Hz precision, 27-690 Hz separations, sub-second 35 Hz jumps
+that no drift explains, and capture 1's nine-packet single-radio drift line with
+residual at the measurement floor.
+
+### The pattern, four times now
+
+Every wrong answer in this project had the same shape: an artifact that scales
+with a per-packet nuisance parameter, indistinguishable from a per-packet
+fingerprint.
+
+```
+1. phase-unwrap slips in the coherent CFO block  -> fake "relay pairs", fake radios
+2. stale stage-4 CFO in 05_response.py           -> fake response variation (98% of it)
+3. wideband burst detection                      -> missed distant nodes entirely
+4. CFO-sensitive preamble-only response          -> fake device separation
+```
+
+The general defence is the one that finally worked here: build a second
+estimator of the same quantity with a *different* sensitivity to the suspect
+nuisance parameter, and require both to agree. Split-half, permutation tests and
+confound controls all passed on #4 and none of them could have caught it --
+because they all reused the same estimator.
+
+## 15. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating
