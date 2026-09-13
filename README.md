@@ -116,6 +116,16 @@ header-includes:
 
  * Uncensored comms, mostly resistant to takedown
 
+## Serious topics only
+
+\begin{center}
+\includegraphics[height=0.74\textheight,width=0.95\textwidth,keepaspectratio]{pics/serious-topics.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize ...what actually travels the mesh}
+\end{center}
+
 ## Topology
 
 \fitfig{figures/topology.tex}
