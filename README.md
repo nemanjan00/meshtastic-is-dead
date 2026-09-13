@@ -728,6 +728,8 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Reaches exactly as far as a real DM between X and Y would
 
+ * Same primitive is a **DoS**: spray PKI-shaped packets → every relay floods them unread → burns airtime / duty cycle, no key needed
+
 ## Three cloaks
 
  * **No mesh key** → the PKI-DM shape above (`PRIVATE_APP` + `CV` magic) — flooded, unread
