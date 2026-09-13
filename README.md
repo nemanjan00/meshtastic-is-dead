@@ -675,13 +675,21 @@ degrade your signal.
 
 \vspace{2em}
 
+{\ttfamily\large\textcolor{draculaPink}{nemanjan00}}
+
+\vspace{0.3em}
+
 {\ttfamily\large \textcolor{draculaComment}{X}\quad\href{https://x.com/nemanjan00}{@nemanjan00}}
 
-\vspace{0.7em}
+\vspace{0.3em}
 
 {\ttfamily\large \textcolor{draculaComment}{email}\quad\href{mailto:nemanjan00@gmail.com}{nemanjan00@gmail.com}}
 
-\vspace{0.7em}
+\vspace{1.4em}
 
-{\ttfamily\large \textcolor{draculaComment}{Gonzo}\quad\href{mailto:djsale@gmail.com}{djsale@gmail.com}}
+{\ttfamily\large\textcolor{draculaPink}{Gonzo}}
+
+\vspace{0.3em}
+
+{\ttfamily\large \textcolor{draculaComment}{email}\quad\href{mailto:djsale@gmail.com}{djsale@gmail.com}}
 \end{center}
