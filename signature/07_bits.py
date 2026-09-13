@@ -31,6 +31,7 @@ from lib.lora import *
 K = (BW*BW)/(2**SF)
 raw, fs_raw = S.open_capture()
 sync = json.load(open(f"{OUT}/sync.json"))
+cfor = {r["i"]: r["cfo"] for r in json.load(open(f"{OUT}/cfo_robust.json"))}
 bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 GUARD, W = 24, 33
@@ -62,9 +63,9 @@ for r in sync:
     ks = list(range(1, r["pre"]-1))
     if len(ks) < 10: continue
     h = len(ks)//2
-    A.append(smag(resp(y, r["off"], r["cfo_hz"], ks[:h])))
-    B.append(smag(resp(y, r["off"], r["cfo_hz"], ks[h:])))
-    F.append(smag(resp(y, r["off"], r["cfo_hz"], ks)))
+    A.append(smag(resp(y, r["off"], cfor[r["i"]], ks[:h])))
+    B.append(smag(resp(y, r["off"], cfor[r["i"]], ks[h:])))
+    F.append(smag(resp(y, r["off"], cfor[r["i"]], ks)))
     ids.append(r["i"]); snrs.append(r["snr"])
 
 A, B, F = np.array(A), np.array(B), np.array(F)

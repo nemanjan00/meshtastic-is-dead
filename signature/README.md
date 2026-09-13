@@ -381,7 +381,69 @@ The bits are really there. They are just not *repeatable per device*, which is
 the property a fingerprint needs and the one thing the split-half test could
 never check.
 
-## 11. Status / next
+## 11. CORRECTION: most of sections 3-10 was my own bug
+
+`05_response.py` was reading `cfo_hz` from `sync.json` -- the **stage-4**
+estimate, which has the phase-unwrap failure mode found in section 4 -- instead
+of the robust stage-11 CFO. The two differ by up to 53 Hz.
+
+That is not a small error for a coherent average. A CFO error `df` leaves a
+residual phase advancing by `2*pi*df*Ts` per symbol = 0.42 rad at 33 Hz. Over
+13 preamble symbols that is a full turn, so the coherent sum **cancels itself**:
+
+```
+pkt   cfo(stage4)  cfo(robust)   tilt_incoh   tilt_coh@stage4  tilt_coh@robust
+# 0     1751.69      1770.44      -0.0422        -0.0900          -0.0465
+# 3     1697.40      1733.07      -0.0410        +0.0556          -0.0411
+# 4     1732.07      1764.97      -0.0408        +0.4222          -0.0452
+# 8     1733.51      1759.33      -0.0469        -0.1900          -0.0539
+```
+
+|C| ~ 0.14 for #4. With 86% of the signal cancelled, what survives is noise
+shaped arbitrarily across the band -- and *that* was the "response varies wildly
+between packets" result. The giveaway was the one thing that did not move:
+per-symbol |H| is identical for #0, #4 and #8 (stage 19, out/diag_persymbol.png).
+A drifting environment moves every packet; a discrete fault moves some.
+
+### After the fix
+
+```
+                            before        after
+split-half noise          0.019 dB      0.007 dB
+between-packet PC1        0.538 dB      0.012 dB
+total bits                  9.02          1.63
+tilt, all 10 packets   -2.0 .. +4.8   -0.45 .. -0.58 dB/BW
+```
+
+**~98% of the response variation was the artifact.** The measurement is now far
+better than it was, and all ten packets look the same.
+
+### Which changes the verdict's reasoning, not the verdict
+
+Ripple briefly looked like it separated #3 (rank 10/10). It does not -- #3 is
+the weakest packet by 8.7 dB, and its ripple scales with its noise:
+
+```
+pkt  ripple(lin)  noise(lin)  ratio        pkt  ripple(lin)  noise(lin)  ratio
+# 3    0.00214     0.00237     0.90        # 2    0.00082     0.00059     1.39
+# 7    0.00093     0.00096     0.97        # 0    0.00078     0.00072     1.09
+# 6    0.00088     0.00079     1.11        # 4    0.00074     0.00083     0.89
+```
+
+Ratio ~1 for every packet. The ripple **is** the noise floor; there is no
+structure under it at this SNR.
+
+So the response still does not fingerprint these radios -- but not because "the
+channel swamps it", which is what sections 9-10 claimed on the strength of
+corrupted data. The real reason is the plain one from the start: across 250 kHz
+at 869.5 MHz (fractional bandwidth 2e-4) every radio's chain is flat to within
+~0.012 dB, and that is at the noise floor of a 25 dB-SNR packet.
+
+Lesson worth keeping: an artifact that scales with a per-packet nuisance
+parameter is indistinguishable from a per-packet fingerprint. Both of my wrong
+answers had that shape.
+
+## 12. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating

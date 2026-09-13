@@ -33,6 +33,14 @@ from lib.lora import *
 K = (BW*BW)/(2**SF)
 raw, fs_raw = S.open_capture()
 sync = json.load(open(f"{OUT}/sync.json"))
+# CFO must come from stage 11, not stage 4.  Stage 4's coherent-block estimate
+# has a phase-unwrap failure mode worth tens of Hz, and a CFO error of df
+# advances the residual phase by 2*pi*df*Ts per symbol -- 0.42 rad at 33 Hz.
+# Over 13 preamble symbols that is a full turn, so the coherent average
+# CANCELS ITSELF (|C| ~ 0.14) and what is left is noise shaped arbitrarily
+# across the band.  That artifact is what produced the spurious packet-to-packet
+# response variation in the first pass.
+cfor = {r["i"]: r["cfo"] for r in json.load(open(f"{OUT}/cfo_robust.json"))}
 bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 
@@ -45,7 +53,7 @@ H, meta = [], []
 for r in sync:
     a, b = bursts[r["i"]]
     y = to_bb(S.iq(raw, max(0, a-PAD), b+PAD))
-    off, pre, cfo = r["off"], r["pre"], r["cfo_hz"]
+    off, pre, cfo = r["off"], r["pre"], cfor[r["i"]]
 
     acc, nacc = np.zeros(NSYM, complex), 0
     for k in range(1, pre-1):                # skip symbol 0 (PA ramp) and the last
