@@ -930,10 +930,6 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Cross-channel — impact
 
- * Resets `info->channel` → redirects **legacy (pre-2.5 / keyless) DMs** onto the attacker's channel
-
-     * since **2.5.0**, PKI DMs go on channel 0 and ignore it — unaffected
-
  * Works for ~any state-updating message — position, telemetry, … not just NodeInfo
 
  * Composes with eviction → flood-evict + take over a victim on a channel you never touch
