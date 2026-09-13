@@ -918,11 +918,19 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## The fix
 
- * No cheap fix — `macaddr` is spoofable, so binding `node_num == last4(mac)` is trivially beaten
+ * Root cause: identity is **unauthenticated** — `from` / `node_num` / MAC are just claims
 
- * Real fix: sign the `User` payload, verify on first contact — protocol change, breaks compat
+ * No cheap fix — MAC is spoofable, so `node_num == last4(MAC)` is trivially beaten
 
- * Detection: follow the **public key** — a real device keeps one; node_num / MAC are forged
+ * Real fix = **sign packets** (XEdDSA), landing in 2.8 — but:
+
+     * not released yet; mixed meshes still accept unsigned (downgrade)
+
+     * doesn't cover routing / acks or replay
+
+ * The **PKI pubkey** is the only real identity anchor
+
+     * …yet the client that flags a changed key was itself broken until (unreleased) 2.8.2
 
 # Takeaways
 
