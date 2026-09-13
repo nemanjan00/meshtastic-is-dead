@@ -556,11 +556,11 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Deterministic IV → **keystream reuse** (next slide)
 
- * No integrity (CTR, no MAC) → bit-flip plaintext in place
+ * No integrity (CTR, no MAC) → bit-flip plaintext in place (until 2.8)
 
      * e.g. flip the `want_response` bit in `bitfield` (last field → fixed offset from end) → force a reply, amplify the replay DoS
 
- * No signature → forge whole messages
+ * No signature → forge whole messages (until 2.8)
 
      * hold the (public) key + no auth → craft a valid broadcast with any `from`: spoof / impersonate any node
 
