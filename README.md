@@ -216,6 +216,16 @@ aren't built for noisy RF environments or maximum distance.
 {\color{draculaComment}\ttfamily\scriptsize sometimes we just hope nobody asks us what we are doing up there}
 \end{center}
 
+## Where we actually want them
+
+\begin{center}
+\includegraphics[height=0.72\textheight,width=0.95\textwidth,keepaspectratio]{pics/spot.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize on a wind-turbine nacelle — line-of-sight across the whole plain (this is where the 100 km comes from)}
+\end{center}
+
 ## The RF front-end
 
  * Node = microcontroller + LoRa RF transceiver chip
