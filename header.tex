@@ -273,36 +273,14 @@
 }
 \makeatother
 
-% Section divider — powerline header + per-section TOC (current highlighted).
-% Overrides pandoc's \AtBeginSection{\frame{\sectionpage}} since this header
-% is injected after pandoc's definition. ONLY emitted for sections that have
-% subsections; a section whose content lives directly on it (e.g. Attack
-% surface) skips the divider — the content frame stands on its own.
-\makeatletter
+% No section divider / ToC slides. Overrides pandoc's
+% \AtBeginSection{\frame{\sectionpage}} with a no-op frame-wise: every content
+% slide's powerline already shows the current section, so a divider adds nothing.
+% We still run \recordattacksec so attack sections (name contains "ttack") keep
+% their red accent.
 \AtBeginSection[]{%
   \recordattacksec
-  \setattackflag
-  \ifcsname toc@submax@\the\value{section}\endcsname
-    \begin{frame}[plain]
-      \vskip1.4em\hspace{1em}%
-      \plbar{%
-        \plseg{draculaPink}{draculaBackground}{meshserbia}%
-        \plseg{draculaPurple}{draculaBackground}{meshtastic-is-dead}%
-        \ifattacksec
-          \plseg{draculaRed}{draculaBackground}{\insertsectionhead}%
-        \else
-          \plseg{draculaCurrentLine}{draculaCyan}{\insertsectionhead}%
-        \fi
-      }\par
-      \vskip1.6em\hspace{1.2em}%
-      {\ttfamily\Large
-        \ifattacksec\textcolor{draculaRed}{❯}\else\textcolor{draculaPink}{❯}\fi\ %
-        \textcolor{draculaForeground}{\insertsectionhead}}\par
-      \sectionsubtree
-    \end{frame}%
-  \fi
 }
-\makeatother
 
 % Inline mono accent
 \renewcommand{\texttt}[1]{{\color{draculaCyan}\ttfamily #1}}
