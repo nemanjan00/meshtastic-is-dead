@@ -680,6 +680,20 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Inject over RF **or from the internet via MQTT** — no proximity needed
 
+## Route Poison
+
+ * Since 2.6, DMs are **next-hop routed** — each node caches one `next_hop` per destination (learned from traceroute)
+
+ * Forge a traceroute **response** with `route[] = [victim, US, target]`
+
+     * victim's `updateNextHops` writes *your* byte as the next hop — no validation
+
+ * **Intercept**: point it at yourself → see the DM's metadata, relay or drop it (payload stays E2E-encrypted)
+
+ * **Blackhole**: point it at nobody → DMs die (until the reliability layer floods as a fallback)
+
+ * Only bites 2.6+ nodes that already have a cached route
+
 ## Squat — preemptive dedup poisoning
 
  * Dedup is the weapon: relays drop a repeat `(from, id)` — read from the **plaintext header, before decrypt**
