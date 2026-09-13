@@ -354,6 +354,75 @@ degrade your signal.
 
  * Duty-cycle cap localizes it — but `override_duty_cycle` (often on) removes the guard
 
+## A node appears
+
+ * `BigBoobs69` showed up on the mesh
+
+ * We *had* to know who was behind it — for strictly scientific reasons
+
+::: notes
+A node called BigBoobs69 showed up on the mesh. Gonzo and I wanted to know who
+it was — for entirely unknown reasons.
+:::
+
+## What we pictured
+
+\begin{center}
+\IfFileExists{figures/pamela.jpg}{\includegraphics[height=0.58\textheight]{figures/pamela.jpg}}{{\color{draculaComment}\ttfamily\large [ drop figures/pamela.jpg — Baywatch run ]}}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize Gonzo is\ldots old \quad·\quad and yet the same image came to both our minds}
+\end{center}
+
+::: notes
+And here's a joke — Baywatch, Pamela Anderson running down the beach. If I
+didn't already tell you, Gonzo is... old. And yet the same image came to both
+of our minds.
+:::
+
+## BINGO — know when it's in range
+
+ * Full-screen alert + haptic buzz on a **direct** frame from the target
+
+     * direct = `hop_limit == hop_start` — 0 hops, heard straight from the sender
+
+ * optional RSSI threshold — only fire when it's *close*
+
+ * beacon pings neighbours so they reveal themselves on first contact
+
+::: notes
+So we built BINGO — to know when the node is in range. It's a full-screen alert
+plus a haptic buzz that fires when a direct frame arrives — someone is right
+here. Relayed copies are ignored on purpose: they carry the relay's signal, not
+the target's.
+:::
+
+## Direction finding — actually find it
+
+ * RSSI fox-hunt: point the antenna, walk, watch the signal climb
+
+ * passive (listen for its traffic) or active (1-hop traceroute probe)
+
+ * audio: RSSI → pitch + pulse rate (Geiger-style), Yagi on a second radio
+
+::: notes
+Then we built DF — to actually find the node. Point a directional antenna, walk,
+and watch the RSSI. You can do it passively by listening for its traffic, or
+actively by probing it with a one-hop traceroute and measuring the reply. The
+audio maps signal strength to pitch and pulse rate so you can hunt by ear.
+:::
+
+## What we found
+
+\begin{center}
+\IfFileExists{figures/ron-swanson.jpg}{\includegraphics[height=0.62\textheight]{figures/ron-swanson.jpg}}{{\color{draculaComment}\ttfamily\large [ drop figures/ron-swanson.jpg — Ron Swanson ]}}
+\end{center}
+
+::: notes
+And what we found... Ron Swanson, touching his mustache.
+:::
+
 # Cryptography
 
  * AES-CTR — public / channel messages
