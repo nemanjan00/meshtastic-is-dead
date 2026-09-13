@@ -682,7 +682,76 @@ nuisance parameter, and require both to agree. Split-half, permutation tests and
 confound controls all passed on #4 and none of them could have caught it --
 because they all reused the same estimator.
 
-## 15. Status / next
+## 15. UN-RETRACTION: the section-14 dismissal was wrong
+
+Section 14 blamed the preamble result on CFO sensitivity. That reasoning does
+not survive testing.
+
+### The CFO objection is correct
+
+A CFO error shifts the frequency mapping by 30 Hz out of 250 kHz, and for a
+coherent average `H_avg(n) = H(f_n) exp(j2pi df t_n) (1/K) sum_k exp(j2pi df k Ts)`
+the bracket is independent of n, so `|H_avg| = |H| |C|` -- a flat scale factor,
+removed by mean-normalisation. Synthetic confirmation:
+
+```
+  noise/signal   dcfo=1Hz   dcfo=5Hz   dcfo=10Hz   dcfo=30Hz
+        0.00      0.00000    0.00000    0.00000    0.00000    <- noiseless
+        0.10      0.00139    0.00710    0.01501    0.11470
+        0.20      0.00268    0.01369    0.02912    0.23831
+```
+
+Noiseless sensitivity is exactly **zero**. The measured 0.010 dB/Hz is entirely
+noise-mediated: as |C| shrinks the signal is attenuated and the noise is not.
+
+### And a CFO artifact cannot cluster
+
+Simulating 3 radios with **identical** hardware, differing only by 30 Hz of CFO,
+with each packet's CFO estimated with a random 1.77 Hz error plus a per-group
+bias:
+
+```
+bias 0.0 Hz/group:  same 0.0619  diff 0.0616  ratio 0.996x
+bias 1.4 Hz/group:  same 0.0622  diff 0.0623  ratio 1.002x
+```
+
+CFO error adds scatter, never groups. **The section-14 mechanism is dead.**
+
+### The roll is also exact
+
+```
+noiseless round-trip, s = 0, 1, 37, 241, 445, 511  ->  0.000000 dB every time
+averaged over 38 random symbol values             ->  0.000000 dB
+two synthetic packets, same hardware, different data, nsr=0.10 -> 0.024 dB
+```
+
+which fully accounts for the real data-only 0.0315 dB. No excess scatter, no bug.
+
+## 16. Where it actually stands: two estimators that disagree
+
+```
+preamble-only   9-10/10,  margin 1.6-2.2x,  p <= 0.001,  robust over W = 11..257
+data-only        3-4/10,  margin 1.00x,     p = 0.4-0.7
+```
+
+Both are now validated: the roll is exact, the CFO artifact is ruled out, every
+confound control passes, and the data estimator has enough sensitivity that a
+0.031 dB device term should have shown at ~1.4x margin (it is 7 SE short of
+that). So this is not a power failure and not a known bug.
+
+Two estimators of nominally the same quantity disagree, and that is precisely
+the condition under which this project has been wrong four times. The claim is
+**unresolved**, not established and not refuted.
+
+What would resolve it, in order of value:
+1. **Same radio, two positions.** Settles hardware vs position, which is
+   untouched either way.
+2. **More packets.** n=10 over 3 radios, one with 2, is too thin to arbitrate.
+3. **Find what is physically preamble-specific.** Stage 34 showed the tilt
+   ordering persists into the data, so it is not a simple turn-on transient --
+   but the full curve shape was never compared preamble-vs-data per radio.
+
+## 17. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating
