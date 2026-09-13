@@ -116,7 +116,38 @@ Not two tight clusters — one big bundle plus two outliers. Either there are
 more than two transmitters in the air, or a good part of that spread is
 position/channel rather than device.
 
-## 4. Status / next
+## 4. How many radios?
+
+No ground truth yet, so this is what the data supports, not a claim.
+
+Three packet pairs sit 170–434 ms apart — the signature of a Meshtastic
+original + rebroadcast, i.e. **two different radios carrying the same message**:
+
+```
+#1 -> #2   dt=227 ms   dCFO=+43.5 Hz   dtilt=-0.02 dB/BW
+#3 -> #4   dt=434 ms   dCFO=+34.7 Hz   dtilt=+4.16 dB/BW
+#5 -> #6   dt=170 ms   dCFO=+70.4 Hz   dtilt=+0.55 dB/BW
+```
+
+The second member is higher in CFO in **all three** pairs: +49.5 Hz mean,
+sd 18.6, paired t = 4.6 on n=3 (p ~ 0.02 one-sided). Pairing is what makes this
+work — the two packets are a fraction of a second apart, so oscillator
+temperature drift and receiver drift cancel exactly. That is the answer to the
+"CFO drifts with temperature" objection: don't use absolute CFO, use CFO
+*differences* within a short window.
+
+50 Hz at 869.5 MHz is 0.057 ppm. Two units that close are almost certainly the
+same board model from the same TCXO reel — which is why unpaired packets
+(#0, #7, #8, #9) cannot be assigned: the within-group spread (~40 Hz) is the
+same size as the between-group separation.
+
+**And the response feature does not agree with that pairing.** #1/#2 are
+different radios under this hypothesis yet have identical tilt (-0.35 vs
+-0.37); #3/#4 differ by 4.16 dB/BW. Both cannot be device identity. Most likely
+tilt is tracking position/channel, and #4 is anomalous (the single large
+outlier in the whole set).
+
+## 5. Status / next
 
 * Needed: **ground truth**. The Meshtastic header (dest/sender/id, 16 bytes) is
   *not* encrypted — only the payload is. Demodulating to symbols and decoding
