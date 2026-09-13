@@ -219,11 +219,12 @@ aren't built for noisy RF environments or maximum distance.
 ## Where we actually want them
 
 \begin{center}
-\includegraphics[height=0.72\textheight,width=0.95\textwidth,keepaspectratio]{pics/spot.jpg}
+\includegraphics[height=0.60\textheight,keepaspectratio]{pics/spot.jpg}\hspace{0.6em}%
+\includegraphics[height=0.60\textheight,keepaspectratio]{pics/spot-2.jpg}
 \end{center}
 
 \begin{center}
-{\color{draculaComment}\ttfamily\scriptsize on a wind-turbine nacelle — line-of-sight across the whole plain (this is where the 100 km comes from)}
+{\color{draculaComment}\ttfamily\scriptsize wind-turbine nacelle · mountain peak — line-of-sight for kilometres (this is where the 100 km comes from)}
 \end{center}
 
 ## The RF front-end
