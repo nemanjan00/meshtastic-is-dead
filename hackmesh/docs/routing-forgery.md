@@ -21,6 +21,19 @@ in the plaintext header. The forged ack is channel-PSK encrypted, so it works
 on any channel whose key is held (LongFast = public). Optional victim filter:
 only ghost DMs addressed to one node (their senders all see ✓).
 
+**Cross-channel: the ack need NOT be on the DM's channel.** The pending-TX map
+is keyed by `GlobalPacketId{node, id}` whose `operator==` compares **only
+`node && id`** (`NextHopRouter.h`), and `sniffReceived` cancels on
+`stopRetransmission(p->to, request_id)` with **no channel check** — the channel
+is used only to *decrypt* the ack, never to match it (`ReliableRouter.cpp:153`).
+So an ack decoded on **any** channel the victim holds cancels the pending DM.
+Consequence: forge the ✓ on **public LongFast** and it kills / false-delivers a
+DM the target sent on a **private** channel whose key you never had — you need
+only the plaintext `(sender, id)` from the header plus any channel the victim
+can decrypt. (The `from == 0` MQTT/self-ack guard and the intended 2.8 XEdDSA
+signing are the only would-be blocks; signing is unverified for ROUTING and
+mixed meshes still accept unsigned — see Version notes.)
+
 **Bonus effect — relay cancellation**: relays *overhearing* our forged ACK
 also cancel their own queued rebroadcast of the original DM
 (`ReliableRouter::sniffReceived` → `cancelSending` on ackId, and
