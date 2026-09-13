@@ -264,6 +264,14 @@ see it, your node probably can't cover it — any shadowing object will badly
 degrade your signal.
 :::
 
+## Reading the VNA — S11 sweep
+
+\fitfig{figures/vna-s11.tex}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize a resonant antenna dips deep at its target frequency — a few mm of length slides the dip off-band}
+\end{center}
+
 # MQTT
 
  * Bridges distant parts of the network (a shortcut)
@@ -279,6 +287,8 @@ degrade your signal.
 ## Channels
 
  * A channel is just a `name` + `key` pair
+
+     * basically a group chat — the key *is* the membership
 
  * One primary channel
 

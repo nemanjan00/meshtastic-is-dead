@@ -1,0 +1,54 @@
+% VNA S11 (return loss) sweep — a tuned antenna vs a slightly mistuned one.
+% Concept figure for the Antenna & VNA slide. Dracula palette from header.tex.
+% Two series, CVD-safe pair (cyan vs orange) + line style (solid/dashed) +
+% direct labels, so identity is never colour-alone. Single y-axis.
+% Coord map: x = (f_MHz - 820) * 0.1 cm ; y = dB * 0.2 cm  (0 dB at top).
+\begin{tikzpicture}[
+    every node/.style={font=\ttfamily\scriptsize},
+    grid/.style={draculaCurrentLine, line width=0.4pt},
+    ax/.style={draculaComment, line width=0.9pt},
+    tick/.style={text=draculaComment, font=\ttfamily\tiny},
+  ]
+  % --- gridlines ---
+  \foreach \db in {0,-10,-20}{ \draw[grid] (0,\db*0.2) -- (10,\db*0.2); }
+  \foreach \f in {820,840,860,880,900,920}{
+    \draw[grid] ({(\f-820)*0.1},0.1) -- ({(\f-820)*0.1},-5.6); }
+
+  % --- axes ---
+  \draw[ax] (0,0.1) -- (0,-5.7);          % y
+  \draw[ax] (0,-5.6) -- (10,-5.6);        % x (bottom)
+
+  % y ticks / label
+  \foreach \db in {0,-10,-20}{ \node[tick, anchor=east] at (-0.12,\db*0.2) {\db}; }
+  \node[tick, rotate=90, anchor=south] at (-0.85,-2.8) {S11 — return loss (dB)};
+  % x ticks / label
+  \foreach \f in {820,860,900}{ \node[tick, anchor=north] at ({(\f-820)*0.1},-5.7) {\f}; }
+  \node[tick, anchor=north] at (5,-6.25) {frequency (MHz)};
+
+  % --- target-frequency marker: 868 MHz ---
+  \draw[draculaComment, dashed, line width=0.7pt] (4.8,0.1) -- (4.8,-5.5);
+  \node[text=draculaComment, font=\ttfamily\tiny, anchor=south] at (4.8,0.12) {868 MHz};
+
+  % --- mistuned antenna (orange, dashed): shallow, off-frequency dip ---
+  \draw[draculaOrange, line width=1.3pt, dashed, line cap=round]
+    plot[smooth] coordinates {
+      (0,-0.2) (2.5,-0.4) (4.5,-0.7) (5.8,-1.2) (6.6,-1.7)
+      (7.4,-1.2) (8.5,-0.7) (10,-0.4) };
+  \node[text=draculaOrange, font=\ttfamily\tiny\bfseries, anchor=west]
+    at (7.5,-1.55) {mistuned};
+
+  % --- tuned antenna (cyan, solid): deep dip on target ---
+  \draw[draculaCyan, line width=1.6pt, line cap=round]
+    plot[smooth] coordinates {
+      (0,-0.2) (2,-0.4) (3.5,-0.8) (4.2,-1.6) (4.6,-3.2)
+      (4.8,-5.2) (5.0,-3.2) (5.4,-1.6) (6.2,-0.8) (8,-0.4) (10,-0.3) };
+  \node[text=draculaCyan, font=\ttfamily\tiny\bfseries, anchor=west]
+    at (2.1,-0.15) {tuned};
+
+  % --- annotations ---
+  \node[text=draculaGreen, font=\ttfamily\tiny, align=center] at (4.8,-5.05)
+    {deep dip = matched\\(energy radiates)};
+  \node[text=draculaOrange, font=\ttfamily\tiny, align=left, anchor=west] at (6.75,-1.95)
+    {shallow = power\\reflected back};
+
+\end{tikzpicture}
