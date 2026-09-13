@@ -30,9 +30,18 @@ So an ack decoded on **any** channel the victim holds cancels the pending DM.
 Consequence: forge the ✓ on **public LongFast** and it kills / false-delivers a
 DM the target sent on a **private** channel whose key you never had — you need
 only the plaintext `(sender, id)` from the header plus any channel the victim
-can decrypt. (The `from == 0` MQTT/self-ack guard and the intended 2.8 XEdDSA
-signing are the only would-be blocks; signing is unverified for ROUTING and
-mixed meshes still accept unsigned — see Version notes.)
+can decrypt.
+
+**2.8 packet signing does NOT fix this.** The attack never impersonates the
+recipient, so no forged signature is needed: ack Bob's DM-to-Mary **as John, a
+node you actually run** — a genuine, valid XEdDSA signature. `sniffReceived`
+never checks the ack's sender against the DM's addressee, and the pending key
+`(node, id)` doesn't even record the destination, so `(Bob, X)` matches
+regardless of who the DM was for. The real missing check is
+`ack.from == original.to`, absent in **every** version; signing only stops
+impersonating a *specific* node whose key you lack, which Ghost ACK never
+requires. (The only actual guard on the path is the `isFromUs && MQTT`
+self-ack filter.)
 
 **Bonus effect — relay cancellation**: relays *overhearing* our forged ACK
 also cancel their own queued rebroadcast of the original DM
