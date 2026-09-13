@@ -116,56 +116,104 @@ Not two tight clusters — one big bundle plus two outliers. Either there are
 more than two transmitters in the air, or a good part of that spread is
 position/channel rather than device.
 
-## 4. How many radios?
+## 4. How many radios? -- two, and they separate cleanly
 
-No ground truth yet, so this is what the data supports, not a claim.
+**Result: 2 radios. 9 packets from one, 1 packet (#3) from the other.**
 
-Three packet pairs sit 170–434 ms apart — the signature of a Meshtastic
-original + rebroadcast, i.e. **two different radios carrying the same message**:
-
-```
-#1 -> #2   dt=227 ms   dCFO=+43.5 Hz   dtilt=-0.02 dB/BW
-#3 -> #4   dt=434 ms   dCFO=+34.7 Hz   dtilt=+4.16 dB/BW
-#5 -> #6   dt=170 ms   dCFO=+70.4 Hz   dtilt=+0.55 dB/BW
-```
-
-The second member is higher in CFO in **all three** pairs: +49.5 Hz mean,
-sd 18.6, paired t = 4.6 on n=3 (p ~ 0.02 one-sided). Pairing is what makes this
-work — the two packets are a fraction of a second apart, so oscillator
-temperature drift and receiver drift cancel exactly. That is the answer to the
-"CFO drifts with temperature" objection: don't use absolute CFO, use CFO
-*differences* within a short window.
-
-50 Hz at 869.5 MHz is 0.057 ppm. Two units that close are almost certainly the
-same board model from the same TCXO reel — which is why unpaired packets
-(#0, #7, #8, #9) cannot be assigned: the within-group spread (~40 Hz) is the
-same size as the between-group separation.
-
-**And the response feature does not agree with that pairing.** #1/#2 are
-different radios under this hypothesis yet have identical tilt (-0.35 vs
--0.37); #3/#4 differ by 4.16 dB/BW. Both cannot be device identity. Most likely
-tilt is tracking position/channel, and #4 is anomalous (the single large
-outlier in the whole set).
-
-## 5. Status / next
-
-* Needed: **ground truth**. The Meshtastic header (dest/sender/id, 16 bytes) is
-  *not* encrypted — only the payload is. Demodulating to symbols and decoding
-  Gray/deinterleave/Hamming/whitening yields the sender NodeID per packet, which
-  turns "I found clusters" into "the clusters match the senders".
-* Worth adding: **PA turn-on transient** from symbol 0 (rise time, overshoot).
-  Channel-invariant, and far less temperature-sensitive than CFO — which is the
-  main objection to leaning on the oscillator.
-
-## Files
+The nine form a single strictly monotone CFO drift in time:
 
 ```
-01_survey.py    WAV open, 1 ms power envelope, burst segmentation  -> out/bursts.npy
-02_params.py    occupied bandwidth + wideband spectrogram
-03_spec.py N    baseband spectrogram of burst N
-04_sync.py      alignment, CFO/timing via the up/down pair          -> out/sync.json
-05_response.py  coherent H(f) per packet                            -> out/resp.npz
-06_analyze.py   PCA / effective DOF / pairwise distance             -> out/response.png
-07_bits.py      split-half noise floor, bits per mode               -> out/bits.png
-lib/lora.py     shared DSP
+t[s]     CFO[Hz]      t[s]     CFO[Hz]
+ 5.721   +1770.44    17.314   +1764.53
+11.268   +1767.43    17.484   +1764.33
+11.495   +1767.31    21.139   +1761.47
+15.760   +1764.97    22.842   +1759.33
+                     26.699   +1759.12
 ```
+
+Strictly decreasing, 9 for 9 — P = 1/362,880 by chance. Fitting a line:
+
+```
+drift                       = -0.581 Hz/s = -2.4 ppm/hour   (TCXO warming)
+residual rms about the line =  0.66 Hz
+per-packet CFO precision    =  0.81 Hz
+```
+
+The residual is *at* the measurement floor, so a single warming oscillator
+explains all nine packets with nothing left over.
+
+Packet #3 sits **32 Hz** off that line = **48 sigma**. Two independent
+observations agree: it is 8.7 dB weaker (61.1 vs 69.8 dB median) and 140
+symbols long against 60-70 for all the others.
+
+### What made this work
+
+Not a better feature — a better *estimator*. The first attempt dechirped the
+whole 12-symbol preamble as one coherent block, and on the two weakest packets
+the phase unwrap over 24.6 ms slipped, throwing f_up by 180-260 Hz. That noise
+masqueraded as between-device spread (42.9 Hz) and produced a completely
+spurious "three relay pairs" story.
+
+Estimating each symbol separately and taking the **median** keeps the averaging
+gain but is immune to one bad symbol. Spread collapsed 42.9 Hz -> 10.0 Hz and
+the structure fell out immediately. Stage 10's per-symbol trajectory is what
+exposed the artifact: the carrier is flat to ~3 Hz across every preamble, so a
+260 Hz half-to-half disagreement could not have been the transmitter.
+
+### The temperature objection, revisited
+
+Thermal drift is real and clearly visible here: -2.4 ppm/hour. But it is
+**smooth and slow** — 0.58 Hz/s against a 0.81 Hz measurement floor. That makes
+it a tracked nuisance parameter, not a barrier: fit the drift, classify on the
+residual. It is only a problem if you insist on comparing absolute CFO across
+sessions hours apart, with no anchor.
+
+## 5. And the in-band response? It flags the wrong packet
+
+This is the clean test, and it is negative.
+
+```
+  #    CFO[Hz]      tilt[dB/BW]   peak[dB]
+  #3  +1733.07 (B)     +0.62        61.1     <- provably a different radio
+  #4  +1764.97 (A)     +4.78        69.8     <- biggest response outlier
+  #1  +1767.43 (A)     -0.35        71.1
+  #2  +1767.31 (A)     -0.37        71.0
+```
+
+The packet that is provably from the other radio (#3) is unremarkable in tilt.
+The packet with by far the largest response anomaly (#4, 4.78 dB/BW, measured
+at 360:1 against its own split-half noise) sits dead on radio A's drift line —
+same radio as the tight bundle whose tilt is -0.35 dB/BW.
+
+So the ~9 bits in section 3 are real, extremely well measured, and **not device
+identity**. They are tracking something else — position, channel, or a
+transient interferer. The bit count was never the weak point of the idea;
+attribution was.
+
+## 6. Status / next
+
+* The two-radio split rests on CFO alone. Ground truth would still be worth
+  having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating
+  to symbols and decoding Gray/deinterleave/Hamming/whitening yields the sender
+  NodeID per packet.
+* Untested and worth adding: **PA turn-on transient**. Stage 10 already shows
+  symbol 0 sits 6-9 Hz low with amplitude 1.5% down on *every* packet, i.e. the
+  ramp is visible and repeatable. Channel-invariant, and unlike CFO it does not
+  drift with temperature.
+* To attribute the response bits, the capture has to break the confound: same
+  radios, moved between rounds. See section 7.
+
+## 7. What the next capture needs
+
+Not more radios — more *structure*:
+
+* **Labels.** Transmit from one radio at a time, logged, so every packet has a
+  known sender. Without that, any clustering is unfalsifiable.
+* **Round-robin, repeated.** A -> B -> C, then repeat the cycle 2-3x. Recording
+  A for ten minutes then B for ten minutes confounds device identity with the
+  -0.58 Hz/s drift found above.
+* **Balance.** 9-vs-1 here. Aim for 50+ packets per radio.
+* **Move them.** Same radio, two positions, is the only way to tell whether the
+  in-band response tracks the device or the room.
+* **Two units of the same model.** Separating a T-Beam from a Heltec is a
+  class-level result; separating two identical boards is the actual claim.
