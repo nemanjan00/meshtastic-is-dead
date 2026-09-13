@@ -206,6 +206,16 @@ had to heavily upgrade the standard hardware — standard commercial boards just
 aren't built for noisy RF environments or maximum distance.
 :::
 
+## Installing the network
+
+\begin{center}
+\includegraphics[height=0.72\textheight,width=0.95\textwidth,keepaspectratio]{pics/rooftop-camping.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize sometimes we just hope nobody asks us what we are doing up there}
+\end{center}
+
 ## The RF front-end
 
  * Node = microcontroller + LoRa RF transceiver chip
