@@ -9,9 +9,9 @@ lang: en-US
 mainfont: "Hack Nerd Font"
 sansfont: "Hack Nerd Font"
 monofont: "Hack Nerd Font Mono"
-aspectratio: 169
+aspectratio: 43
 classoption:
-  - aspectratio=169
+  - aspectratio=43
 header-includes:
   - \usepackage{fontspec}
 ---

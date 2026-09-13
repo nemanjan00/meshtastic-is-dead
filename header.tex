@@ -322,3 +322,20 @@
   showstringspaces=false,
 }
 \lstset{style=dracula}
+
+% ----------------------------------------------------------------------------
+% Title page — hackmesh mesh logo above the title block (dracula, mono).
+% Pandoc emits \frame{\titlepage}; this template fills it.
+% ----------------------------------------------------------------------------
+\setbeamertemplate{title page}{%
+  \centering
+  \vspace*{0.4em}
+  \includegraphics[width=0.5\textwidth]{figures/hackmesh_logo.pdf}\par
+  \vspace{1.5em}
+  {\ttfamily\bfseries\large\textcolor{draculaPurple}{%
+    \begin{minipage}{0.9\textwidth}\centering\inserttitle\end{minipage}}\par}
+  \vspace{1.3em}
+  {\ttfamily\normalsize\textcolor{draculaForeground}{\insertauthor}\par}
+  \vspace{0.7em}
+  {\ttfamily\small\textcolor{draculaComment}{\insertdate}\par}
+}
