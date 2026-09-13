@@ -134,9 +134,11 @@ header-includes:
 
      * Bluetooth — mostly protected with PIN
 
-     * USB — completely unprotected
+     * USB / Serial — serial can be locked, but the lock is bypassable
 
-     * Serial — completely unprotected
+         * Lock only disables the app console; esptool enters ROM download mode and dumps raw flash
+
+         * Prefs are plaintext protobufs → channel PSKs, WiFi/BT creds, PKI private + admin keys, lock PINs (`dump_prefs.py`)
 
      * WiFi (if enabled, from LAN) — completely unprotected
 
