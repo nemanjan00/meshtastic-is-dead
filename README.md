@@ -914,7 +914,7 @@ And what we found... Ron Swanson, touching his mustache.
 
  * The detection re-opened the TOFU window instead of locking it
 
- * Fixed in **2.8.2** (Sep 2026, PR #7118) — still open on every client before it
+ * Fix merged for **2.8.2** (PR #7118, days ago) — **unreleased; 2.8.1 (latest) is still vulnerable**
 
 ## The fix
 
