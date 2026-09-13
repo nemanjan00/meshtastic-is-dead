@@ -322,7 +322,66 @@ measurement is excellent -- but the quantity being measured is not stable per
 device over 21 seconds on a static bench. The bits describe the link, not the
 radio.
 
-## 10. Status / next
+## 10. Looking at the actual curves (out/compare_c1.png, out/ripple.png)
+
+Plotting reference / same-radio / different-radio overlaid, linear and log,
+shows something the RMS metric had hidden: the two same-radio packets that
+wrecked the stage-15 novelty test (#4, #8) are **large but smooth** -- pure
+tilt/curvature excursions -- while the different radio (#3) is **small but
+rippled**. Those are physically different things and should not be summed:
+
+* a multipath channel with delay spread tau ripples |H| with period 1/tau. Over
+  a 250 kHz window anything under ~4 us of delay spread can only make a smooth
+  tilt or gentle curvature.
+* a device's own filter chain would contribute structure that does not care
+  where anyone is standing.
+
+So the response was split at degree 3 and each part tested separately.
+
+### Smooth part: large, and not device
+
+```
+capture 1 tilt, all one radio:  #4 +4.78   #8 -2.00   rest -0.1 .. -1.0 dB/BW
+capture 2 A vs B:               separates 3/4, margin 1.88x
+```
+
+It separates capture 2's A/B -- but A and B are two units sitting in two
+different places, so position explains it at least as well as hardware, and
+capture 1 shows the same quantity swinging by 6.8 dB/BW within a single radio.
+
+### Ripple: not reproducible even within one radio
+
+The decisive test. If ripple were a filter signature, packets from the same
+radio should have *correlated* ripple shapes. Correlating them:
+
+```
+capture 1, 9 packets, ONE radio:  same-radio ripple correlation  mean -0.013, max +0.284
+capture 2, radios A and B:        same-radio +0.010   different-radio +0.026
+```
+
+Zero. Packets from the same radio, minutes apart, share no ripple structure at
+all. (Worth recording that the bottom-right panel of ripple.png *looks* like
+radio B's two packets share a shape -- they don't: corr(#4,#6) = -0.30. The eye
+matches on "both big and wiggly", not on "wiggly in the same places".)
+
+And the reason is mundane: for 7 of the 10 packets the ripple rms (0.0009 to
+0.0053 linear) sits at or below the 0.0022 measurement floor. Most of the
+visible squiggle in a smoothed |H| plot is noise.
+
+### Which re-prices section 3's nine bits
+
+```
+PC1  ~4.8 bits   = the band tilt          -> swings 6.8 dB/BW within one radio
+PC2  ~2.0 bits   } above the noise floor  -> uncorrelated between packets of
+PC3  ~1.0 bits   }  by 2-4x                  the same radio
+PC4+             = noise
+```
+
+The bits are really there. They are just not *repeatable per device*, which is
+the property a fingerprint needs and the one thing the split-half test could
+never check.
+
+## 11. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating
