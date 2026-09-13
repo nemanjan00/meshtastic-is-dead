@@ -13,3 +13,6 @@
 [submodule "T-Deck"]
 	path = T-Deck
 	url = https://github.com/Xinyuan-LilyGO/T-Deck.git
+[submodule "meshtastic-android"]
+	path = meshtastic-android
+	url = https://github.com/meshtastic/Meshtastic-Android

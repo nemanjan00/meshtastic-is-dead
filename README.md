@@ -906,13 +906,15 @@ And what we found... Ron Swanson, touching his mustache.
 
  * The phone app flags a node **red** when its pubkey changes — the vendor's client-side backstop
 
- * On a mismatch it **wipes** the stored key to empty (`NodeManagerImpl`), not keep the original
+ * On a mismatch it **wiped** the stored key to empty (`NodeManagerImpl`), not keep the original
 
  * Empty key → `!hasPKC` → the *next* NodeInfo is accepted as fresh TOFU
 
  * So **double-inject** your key (mismatch, then again) → the node goes **green, trusting it**
 
- * The detection re-opens the TOFU window instead of locking it
+ * The detection re-opened the TOFU window instead of locking it
+
+ * Fixed in **2.8.2** (Sep 2026, PR #7118) — still open on every client before it
 
 ## The fix
 
