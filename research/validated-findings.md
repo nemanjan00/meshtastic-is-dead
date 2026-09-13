@@ -175,8 +175,19 @@ recovers the number from `hash2` in <1 s (PoC: `research/poc/sas_bruteforce.py`)
 20 bits, still no KDF. **This recovers the number; it does not by itself defeat
 verification** — the anti-MITM step is the 48-bit code compare above.
 
-**Weakness 2 — the code is only 48 bits.** No stretching; derived directly from
-`hash1`. Relevance is role-dependent (below).
+**Weakness 2 — the code is only 48 bits, and a human enforces fewer.** No
+stretching; derived directly from `hash1`. The alphabet
+(`generateVerificationCode`, byte `(h>>2)+48`) is the 64 symbols
+`0-9 :;<=>?@ A-Z [\]^_` a-o` — digits, *both* cases of A-O, and read-aloud-
+ambiguous punctuation. It contains the classic confusables `0/O/o` and `1/I/l/i`,
+case pairs, etc. A lenient human (or a UI that uppercases the code — a
+deterministic transform the attacker models exactly) folds those classes
+together, so the *effective* compared width is ~**44 bits**, not 48. Measured
+(`research/poc/sas_collide.py`, free/offline case): a byte-exact 48-bit collision
+lands at ~2²⁶ (~1 min CPU); the human-indistinguishable (folded/uppercased)
+collision lands at ~**2²³** — sub-second. Relevance is still role-dependent
+(below): folding makes the responder-on-both collision cheaper but does **not**
+let the realistic relay grind the far leg.
 
 **Realistic relay does NOT break (MITM = responder to Alice, requester to Bob).**
 - `code₁` (Alice's leg) binds {Alice_pub, MITM_pub}; `code₂` (Bob's leg) binds
