@@ -669,21 +669,17 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Ghost ACK
 
- * Forge the delivery ACK from the "recipient" — a `Routing` packet carrying the DM's `request_id`
+ * A want-ack DM waits for a **"delivered ✓"** — a tiny `Routing` reply naming the DM's id
 
- * Sender treats **any** packet with a matching `request_id` as the ACK
+ * You never decrypt the DM — its **id + sender are plaintext** in the header
 
-     * `from` is never checked against the real recipient (`ReliableRouter::sniffReceived`)
+ * The match is just **(sender, id)** — *not the channel*, and `from` isn't checked
 
- * Spotting the target is keyless — the `want_ack` flag + `from` / `to` / `id` are plaintext header
+     * so forge the ✓ on **public LongFast** → it kills a DM on a **private** channel whose key you don't even have
 
- * **But forging the ack needs a channel key you hold** — the `Routing` reply is channel-PSK encrypted (LongFast = public)
+ * Sender sees ✓, stops retrying — it never arrived (or forge a **failure** instead)
 
- * Result: sender shows **delivered ✓** and stops retrying — even if nobody heard it
-
-     * NAK mode (`error_reason = NO_RESPONSE`) → a false **failure** instead
-
- * Relays overhearing the ACK cancel their own rebroadcast → the real message stops spreading
+ * Inject over RF **or from the internet via MQTT** — no proximity needed
 
 ## Squat — preemptive dedup poisoning
 
