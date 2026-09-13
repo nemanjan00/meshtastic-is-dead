@@ -252,7 +252,77 @@ Same-radio and different-radio distances are indistinguishable. The feature
 carries ~9 bits of very well-measured information and essentially none of it is
 device identity.
 
-## 8. Status / next
+## 8. The VNA method done properly: vector, linear, whitened
+
+Sections 5 and 7 collapsed the response to a scalar (tilt) for the F-test, and
+stage 13's full-vector attempt used an *unweighted* Euclidean distance in dB.
+Both are the wrong way to run this. Done properly:
+
+* **Vector, not scalar.** Expand the response on Legendre polynomials across the
+  band -- magnitude L1..L6 and phase L2..L6 (phase c0/c1 dropped: those are
+  residual CFO and residual timing, both nuisance). 11 dims, well conditioned,
+  unlike 960 correlated raw points.
+* **Linear, not log.** Fit |H| normalised to unit mean. The noise on H is
+  additive and roughly Gaussian in the complex plane, so it stays homoscedastic
+  in linear magnitude, while the log transform stretches it wherever |H| dips.
+  It creates no information -- the two are monotone images -- but it is the
+  correct error model to fit under, and it shows:
+
+```
+unwhitened nearest-match, capture 2:   log 2/7, A/B separable=False
+                                       lin 5/7, A/B separable=True
+```
+
+* **Whitened, not raw.** Divide each axis by how much that coefficient varies
+  *within one radio*, measured from capture 1's 9 same-radio packets.
+
+With all three, the A/B pairing comes out right:
+
+```
+VNA vector, robust whitening:  #3A->#5A OK  #5A->#3A OK  #4B->#6B OK  #6B->#4B OK
+                               same-radio 3.10   different-radio 6.60   separable
+dropping the tilt term:        same-radio 2.88   different-radio 6.78   (slightly better,
+                               consistent with tilt being the channel-contaminated axis)
+```
+
+So the method matters, and the earlier negative was partly my sloppiness.
+
+## 9. But it still fails the test with actual power
+
+Capture 2 has **n=2 per radio**. Four points in two pairs -- getting the right
+pairing is 1 of 3 possible pairings, **p = 1/3**. Suggestive, not evidence.
+
+Capture 1 has n=9 from one radio plus one packet (#3) from another, which is a
+proper one-class novelty test:
+
+```
+                        same-radio leave-one-out distances      #3 (different radio)
+full VNA vector   0.7 0.7 1.0 1.1 1.2 1.4 1.5 7.7 11.5                7.5   rank 8/10
+VNA minus tilt    0.6 0.6 0.7 1.2 1.2 1.5 1.6 7.8 12.0                7.8   rank 8/10
+CFO (detrended)   0.0 0.0 0.2 0.3 0.4 0.7 0.9 1.0 2.1 sigma          48.2 sigma
+```
+
+**Two same-radio packets are more anomalous than the different radio.** The VNA
+vector cannot tell them apart, however it is whitened.
+
+The reason is in the within-radio table, and it is the number that settles the
+whole argument:
+
+```
+feature      within-radio sd   measurement noise   ratio
+mag_L1            0.0188            0.0027          6.9
+mag_L2            0.0067            0.0015          4.6
+ph_L5             0.0045            0.0004         12.1
+ph_L6             0.0048            0.0006          8.1
+```
+
+Every response coefficient wanders **1.7x to 12x above its own measurement
+noise within a single radio**. The ~9 bits from section 3 are real and the
+measurement is excellent -- but the quantity being measured is not stable per
+device over 21 seconds on a static bench. The bits describe the link, not the
+radio.
+
+## 10. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating
