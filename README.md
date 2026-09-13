@@ -50,15 +50,15 @@ header-includes:
 
      * Easy to reproduce, hard to fix
 
- * Live demos will be performed
+ * Live demos
 
-     * Not all attacks shown for time's sake; PoC for all of them posted in the repo
+     * Not all shown for time's sake; rest as PoC in the repo
 
  * Power on for fun
 
- * Most attacks I discovered independently, but a lot was already demonstrated elsewhere
+ * Mostly my own findings
 
-     * By people who came to the same conclusion, without my involvement
+     * Others reached the same conclusions independently
 
  * Questions at end
 
