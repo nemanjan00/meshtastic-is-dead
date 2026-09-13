@@ -565,6 +565,26 @@ And what we found... Ron Swanson, touching his mustache.
 
  * *(prior work — found online)*
 
+# Routing attacks
+
+## Ghost ACK
+
+ * Forge the delivery ACK from the "recipient" — a `Routing` packet carrying the DM's `request_id`
+
+ * Sender treats **any** packet with a matching `request_id` as the ACK
+
+     * `from` is never checked against the real recipient (`ReliableRouter::sniffReceived`)
+
+ * Sniffing is keyless — `from` / `to` / `id` / `want_ack` live in the plaintext header
+
+     * the forged ACK only needs a channel key you hold (LongFast = public)
+
+ * Result: sender shows **delivered ✓** and stops retrying — even if nobody heard it
+
+     * NAK mode (`error_reason = NO_RESPONSE`) → a false **failure** instead
+
+ * Relays overhearing the ACK cancel their own rebroadcast → the real message stops spreading
+
 # NodeInfo
 
 ## The User model
