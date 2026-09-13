@@ -180,9 +180,13 @@ stretching; derived directly from `hash1`. The alphabet
 (`generateVerificationCode`, byte `(h>>2)+48`) is the 64 symbols
 `0-9 :;<=>?@ A-Z [\]^_` a-o` — digits, *both* cases of A-O, and read-aloud-
 ambiguous punctuation. It contains the classic confusables `0/O/o` and `1/I/l/i`,
-case pairs, etc. A lenient human (or a UI that uppercases the code — a
-deterministic transform the attacker models exactly) folds those classes
-together, so the *effective* compared width is ~**44 bits**, not 48. Measured
+case pairs, etc. No shipping UI normalizes it — the firmware banner
+(`MenuHandler.cpp:2818`) shows the raw mixed-case string and the Android app has
+no verification screen at all — but a *lenient / read-aloud* human folds those
+classes together (case-insensitive by ear, plus the visual confusables), so the
+*effective* compared width is ~**44 bits**, not 48. (A UI that uppercased the
+code would make that reduction deterministic — the attacker would model it
+exactly — but none currently does.) Measured
 (`research/poc/sas_collide.py`, free/offline case): a byte-exact 48-bit collision
 lands at ~2²⁶ (~1 min CPU); the human-indistinguishable (folded/uppercased)
 collision lands at ~**2²³** — sub-second. Relevance is still role-dependent
