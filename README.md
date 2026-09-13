@@ -176,9 +176,15 @@ header-includes:
 
  * Largest solar / off-grid Meshtastic mesh in Serbia
 
+     * founded by Gonzo & Junior
+
  * 100 km+ range → heavily upgraded hardware
 
      * stock boards weak in noisy RF / at distance
+
+\begin{center}
+\includegraphics[height=0.40\textheight]{pics/meshserbia.jpg}
+\end{center}
 
 ::: notes
 Quick question: how many of you have a tiny LoRa board on your desk running
