@@ -467,13 +467,19 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Keystream reuse (two-time pad)
 
- * Deterministic IV → **keystream reuse**
+ * CTR: `C = P ⊕ KS`, keystream `KS = f(key, IV)`, `IV = id ‖ from`
 
- * CTR: `C = P ⊕ keystream(key, IV)`, and `IV = id ‖ from`
+ * same `from` + a repeated `id` → the **same `KS`** on two messages
 
- * same `from` + a repeated `id` → identical keystream on two messages
+ * `C1 ⊕ C2 = P1 ⊕ P2` — `KS` cancels (no key needed)
 
- * XOR the two ciphertexts → keystream cancels → `P1 ⊕ P2` (both plaintexts, no key)
+     * but that's **one** combined stream, not two messages yet
+
+ * split it with structure — Meshtastic payloads are guessable (portnum, fields, text)
+
+     * crib-drag a known chunk of `P1` → `P2` falls out there, and vice versa
+
+     * know one message fully → `KS = C1 ⊕ P1` → decrypt every reuse of that `id`/`from`
 
 ## Direct
 
