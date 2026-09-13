@@ -514,7 +514,91 @@ entangled. The time tests rule out the environment *changing*, not position
 matter; for identifying a radio that moves, it decides everything. One capture
 settles it: the same radio transmitting from two positions.
 
-## 13. Status / next
+## 13. How sure are we?
+
+Controls run after the 71% claim, because three confident conclusions in this
+session were already wrong.
+
+### Confound controls (same classifier, different feature)
+
+```
+                      all 14        A/B/C only (power matched within 1.6 dB)
+RESPONSE |H(f)|        10/14                 9/10
+time only               5/14                 4/10
+SNR only                8/14                 5/10
+peak power only         7/14                 3/10   <- chance
+random vector            1/14                  -
+```
+
+SNR and power score above chance on the full set only because group D is 7 dB
+louder than the rest. Restricting to A/B/C removes that cue and every confound
+falls to chance while the response goes UP to 9/10.
+
+```
+free permutation (A/B/C)      null mean 3.03   P(>= 9) = 0.0008
+time-blocked permutation      null mean 4.52   P(>= 10) = 0.0033   (all 14)
+```
+
+### The circularity worry, and the control that settles it
+
+H(f) is computed *using* each packet's CFO, and the labels *are* the CFO groups.
+Stage 24 measured the sensitivity: **the response moves 0.010 dB per Hz of CFO
+error**, and our CFO uncertainty is 1.77 Hz -- which accounts for essentially
+all of the 0.0247 dB same-radio distance. The between-radio distance is
+0.0399 dB, needing ~4 Hz equivalent. Only 2.3x the uncertainty, so a
+CFO-proportional estimator bias could in principle manufacture the groups.
+
+Regressing the CFO out (stage 25) drops classification to 6/10, p = 0.116 -- but
+that test is confounded by construction: the labels are CFO groups, so it
+removes 93.1% of the variance and cannot distinguish artifact from real signal.
+
+Stage 26 is the decisive version. Multiply each real packet by
+`exp(+2j*pi*30*t)` -- a pure carrier shift of exactly the between-group
+separation, changing nothing about hardware, channel or noise -- and push it
+through the same estimator:
+
+```
+7 of 10 packets: CFO recovers 30.00 Hz exactly, response shift 0.00000 dB
+3 of 10 packets: CFO recovers 31.4 Hz (+1.4 Hz bias), response shift 0.013-0.023 dB
+mean response shift = 0.00592 dB = 14.8% of the 0.0399 dB between-radio distance
+```
+
+**The CFO route cannot manufacture the observed separation.**
+
+### Confidence, claim by claim
+
+```
+at least 6 transmitters, separated by CFO              ~99%
+the response distinguishes these transmitters          ~85-90%
+that signal is HARDWARE, not position                  ~40%
+it would work across sessions / on a moved radio       ~25-30%
+```
+
+The first is solid: 1.77 Hz precision against 27-690 Hz separations, with
+sub-second 35 Hz jumps that no drift can explain. The second survives every
+control run. The third and fourth are **untested**, not supported.
+
+### What is genuinely weak
+
+* **n = 10 packets, 3 radios**, one with only 2. Single capture, no replication.
+* **The device term is 0.031 dB** after removing the CFO-noise floor in
+  quadrature -- roughly 1.8x that floor. Thin.
+* **CFO and response are heavily collinear here** (93.1% of response variance is
+  linear in CFO). The injection control argues the causation runs the right way,
+  but statistically the two cannot be fully separated in this dataset.
+* **Position and hardware are completely entangled.** Every radio sits somewhere
+  different. The time tests rule out the environment *changing*; nothing rules
+  out positions *differing*.
+* **Prior track record in this session: 3 for 3 wrong**, each time a processing
+  bug that manufactured structure aligned with a per-packet nuisance parameter.
+
+### The one capture that would settle it
+
+Same radio, two positions, 10+ packets each, interleaved with a second radio
+left stationary. If the response follows the radio, it is hardware. If it
+follows the position, it is a localiser -- still useful, but a different claim.
+
+## 14. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating
