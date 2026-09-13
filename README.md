@@ -332,6 +332,22 @@ degrade your signal.
 {\color{draculaComment}\ttfamily\scriptsize Meshtastic node to the window at cruising altitude — Gonzo, moments before nearly getting arrested}
 \end{center}
 
+# HackMesh
+
+ * Our Meshtastic multitool — one device runs every attack in this talk
+
+ * Cheap off-the-shelf hardware: LilyGo T-Pager / Heltec Wireless Paper (ESP32-S3 + LoRa)
+
+ * Three front-ends, one command set
+
+     * on-screen UI · web dashboard (its own WiFi AP) · USB serial
+
+ * Live packet analyzer: RF dissect + decrypt (keyring, 1-byte PSK bruteforce) + capture / replay (microSD)
+
+ * The attack box: Node Blast, Impersonate, Ghost ACK, Squat, Covert, DF, BINGO, Crash, Relay, Route poison…
+
+ * Open source — every PoC in the repo
+
 # MQTT
 
  * Bridges distant parts of the network (a shortcut)
@@ -363,22 +379,6 @@ degrade your signal.
 \vspace{0.2em}
 
 \fitfig{figures/rf-packet.tex}
-
-# HackMesh
-
- * Our Meshtastic multitool — one device runs every attack in this talk
-
- * Cheap off-the-shelf hardware: LilyGo T-Pager / Heltec Wireless Paper (ESP32-S3 + LoRa)
-
- * Three front-ends, one command set
-
-     * on-screen UI · web dashboard (its own WiFi AP) · USB serial
-
- * Live packet analyzer: RF dissect + decrypt (keyring, 1-byte PSK bruteforce) + capture / replay (microSD)
-
- * The attack box: Node Blast, Impersonate, Ghost ACK, Squat, Covert, DF, BINGO, Crash, Relay, Route poison…
-
- * Open source — every PoC in the repo
 
 # Low level attacks
 
