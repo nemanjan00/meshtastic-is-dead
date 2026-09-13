@@ -72,10 +72,6 @@ header-includes:
 
  * Do not be a dick: only mess with your own nodes and networks
 
-## Table of contents
-
-\tableofcontents[subsectionstyle=hide]
-
 # Meshtastic
 
 ## What is Meshtastic
