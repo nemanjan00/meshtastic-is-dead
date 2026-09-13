@@ -368,7 +368,7 @@ it was — for entirely unknown reasons.
 ## What we pictured
 
 \begin{center}
-\IfFileExists{figures/pamela.jpg}{\includegraphics[height=0.58\textheight]{figures/pamela.jpg}}{{\color{draculaComment}\ttfamily\large [ drop figures/pamela.jpg — Baywatch run ]}}
+\IfFileExists{pics/pamela.jpg}{\includegraphics[height=0.58\textheight]{pics/pamela.jpg}}{{\color{draculaComment}\ttfamily\large [ drop pics/pamela.jpg — Baywatch run ]}}
 \end{center}
 
 \begin{center}
@@ -416,7 +416,7 @@ audio maps signal strength to pitch and pulse rate so you can hunt by ear.
 ## What we found
 
 \begin{center}
-\IfFileExists{figures/ron-swanson.jpg}{\includegraphics[height=0.62\textheight]{figures/ron-swanson.jpg}}{{\color{draculaComment}\ttfamily\large [ drop figures/ron-swanson.jpg — Ron Swanson ]}}
+\IfFileExists{pics/ron.jpg}{\includegraphics[height=0.62\textheight]{pics/ron.jpg}}{{\color{draculaComment}\ttfamily\large [ drop pics/ron.jpg — Ron Swanson ]}}
 \end{center}
 
 ::: notes
