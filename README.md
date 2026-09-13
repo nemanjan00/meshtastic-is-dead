@@ -373,9 +373,9 @@ degrade your signal.
 
 ## Channels
 
- * A channel is just a `name` + `key` pair
+ * Basically a **group chat** — everyone with the key is in it
 
-     * basically a group chat — the key *is* the membership
+ * Technically just a `name` + `key` pair (the key *is* the membership)
 
  * One primary channel
 
