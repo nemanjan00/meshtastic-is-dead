@@ -272,6 +272,16 @@ degrade your signal.
 {\color{draculaComment}\ttfamily\scriptsize a resonant antenna dips deep at its target frequency — a few mm of length slides the dip off-band}
 \end{center}
 
+## Tested from the weirdest places
+
+\begin{center}
+\includegraphics[height=0.60\textheight]{pics/plane.jpg}
+\end{center}
+
+\begin{center}
+{\color{draculaComment}\ttfamily\scriptsize bare LoRa board to the window at cruising altitude — Gonzo, moments before nearly getting arrested}
+\end{center}
+
 # MQTT
 
  * Bridges distant parts of the network (a shortcut)
