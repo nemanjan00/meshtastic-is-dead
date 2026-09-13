@@ -566,7 +566,7 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Tamper without the key
 
- * AES-CTR has no MAC → flip a **ciphertext** bit ⇒ the same bit flips in the plaintext
+ * AES-CTR has no MAC → flip a **ciphertext** bit → the same bit flips in the plaintext
 
      * you never decrypt → **no channel key needed**
 
@@ -574,11 +574,11 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Blind edits on a foreign mesh's own traffic:
 
-     * `id` (header bytes 8–11) → rewrite ⇒ "fresh" to dedup ⇒ replay it
+     * `id` (header bytes 8–11) → rewrite → "fresh" to dedup → replay it
 
      * `bitfield` (fixed offset from end) → set `want_response` / `OK_TO_MQTT`
 
-     * NodeInfo `public_key` (end−32) → XOR garbage ⇒ identity DoS, or swap in *your* key ⇒ impersonation
+     * NodeInfo `public_key` (end-32) → XOR garbage → identity DoS, or swap in *your* key → impersonation
 
 ## Direct
 
@@ -668,15 +668,15 @@ And what we found... Ron Swanson, touching his mustache.
 
 ## Ghost ACK
 
- * A want-ack DM waits for a **"delivered ✓"** — a tiny `Routing` reply naming the DM's id
+ * A want-ack DM waits for a **"delivered"** — a tiny `Routing` reply naming the DM's id
 
  * You never decrypt the DM — its **id + sender are plaintext** in the header
 
  * The match is just **(sender, id)** — *not the channel*, and `from` isn't checked
 
-     * so forge the ✓ on **public LongFast** → it kills a DM on a **private** channel whose key you don't even have
+     * so forge the "delivered" on **public LongFast** → it kills a DM on a **private** channel whose key you don't even have
 
- * Sender sees ✓, stops retrying — it never arrived (or forge a **failure** instead)
+ * Sender sees "delivered", stops retrying — it never arrived (or forge a **failure** instead)
 
  * Inject over RF **or from the internet via MQTT** — no proximity needed
 
