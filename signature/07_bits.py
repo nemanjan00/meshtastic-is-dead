@@ -18,8 +18,10 @@ log vs linear scaling cannot change this number: both axes are monotone
 transforms of the same measurement, and the ratio signal/noise is what carries
 the information, not the visual size of the wiggle.
 """
-import numpy as np, os, sys, json
+import numpy as np, os, sys, sys, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from importlib.machinery import SourceFileLoader
@@ -28,8 +30,8 @@ from lib.lora import *
 
 K = (BW*BW)/(2**SF)
 raw, fs_raw = S.open_capture()
-sync = json.load(open(f"{HERE}/out/sync.json"))
-bursts = np.load(f"{HERE}/out/bursts.npy")
+sync = json.load(open(f"{OUT}/sync.json"))
+bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 GUARD, W = 24, 33
 ref = chirp(NSYM, SF, BW, FS, up=True)
@@ -111,6 +113,6 @@ for j in range(len(F)):
     plt.fill_between(np.arange(F.shape[1]), F[j]-2*sig_full[j], F[j]+2*sig_full[j], alpha=.15)
 plt.legend(fontsize=7, ncol=5); plt.grid(alpha=.3)
 plt.title("smoothed |H(f)| with +-2 sigma split-half error bands")
-plt.ylabel("dB"); plt.tight_layout(); plt.savefig(f"{HERE}/out/bits.png", dpi=110)
-np.savez(f"{HERE}/out/bits.npz", F=F, A=A, B=B, ids=ids, sig=sig_full, tilt=tilt)
+plt.ylabel("dB"); plt.tight_layout(); plt.savefig(f"{OUT}/bits.png", dpi=110)
+np.savez(f"{OUT}/bits.npz", F=F, A=A, B=B, ids=ids, sig=sig_full, tilt=tilt)
 print("\nwrote out/bits.png")

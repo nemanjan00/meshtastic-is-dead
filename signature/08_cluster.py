@@ -9,8 +9,8 @@ import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-b = np.load(f"{HERE}/out/bits.npz")
-sync = {r["i"]: r for r in json.load(open(f"{HERE}/out/sync.json"))}
+b = np.load(f"{OUT}/bits.npz")
+sync = {r["i"]: r for r in json.load(open(f"{OUT}/sync.json"))}
 F, ids, sig, tilt = b["F"], b["ids"], b["sig"], b["tilt"]
 cfo = np.array([sync[i]["cfo_hz"] for i in ids])
 t   = np.array([sync[i]["t"]      for i in ids])
@@ -50,5 +50,5 @@ for j in range(len(ids)):
     plt.annotate(f"#{ids[j]}", (cfo[j], tilt[j]), textcoords="offset points", xytext=(7, 4))
 plt.xlabel("CFO [Hz]  (+-30 Hz est.)"); plt.ylabel("in-band tilt [dB across 250 kHz]")
 plt.grid(alpha=.3); plt.title("oscillator feature vs response feature")
-plt.tight_layout(); plt.savefig(f"{HERE}/out/cluster.png", dpi=110)
+plt.tight_layout(); plt.savefig(f"{OUT}/cluster.png", dpi=110)
 print("\nwrote out/cluster.png")

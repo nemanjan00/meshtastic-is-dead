@@ -190,7 +190,69 @@ identity**. They are tracking something else — position, channel, or a
 transient interferer. The bit count was never the weak point of the idea;
 attribution was.
 
-## 6. Status / next
+## 6. Second capture (14:51:19) -- two radios at 43 sigma
+
+48.8 s, 7 packets. This one has proper structure:
+
+```
+radio A   #3 #5    CFO +1663.14 +- 1.22 Hz    t = 35.82, 43.88
+radio B   #4 #6    CFO +1706.14 +- 0.30 Hz    t = 38.34, 45.07
+          #0 #1 #2 CFO +2359 .. +2420         t = 1.69, 13.77, 26.06
+```
+
+A and B are **43.0 Hz apart** (0.049 ppm) with ~1 Hz internal scatter — a ~43
+sigma separation — and they **alternate in time**: A, B, A, B. That is two
+radios taking turns, exactly as you'd expect from two units on a bench.
+
+The other three sit ~700 Hz away at 12.08 and 12.29 s spacing — a periodic
+beacon from a more distant node, i.e. the capture already contains a third
+transmitter without recording one.
+
+Note the absolute numbers cannot be compared with capture 1 (main group at
++1764 Hz): the two sessions are 23 minutes apart and the *receiver's* reference
+moved between them. Within a session, relative CFO is rock solid; across
+sessions you need an anchor.
+
+### Fix needed to get here
+
+The LoRa SFD is 2.25 downchirps, so depending on alignment the symbol after it
+is part data. Stage 11 was blindly taking symbols `sfd` and `sfd+1`, and on
+three packets the second one was data — throwing f_dn by 7 kHz and 23 kHz.
+Scoring each candidate by its down-dechirp peak-to-mean and keeping only strong
+ones collapsed the spread from 2138 Hz to 349 Hz and the groups fell out.
+
+## 7. The labelled test of the response idea
+
+With CFO-derived labels there are finally *known* groups, which turns the
+question from "do packets cluster?" into "does the response separate radios
+known to be different?"
+
+Capture 2, radios A vs B:
+
+```
+tilt          A: -2.05, -2.39   (mean -2.22)
+              B: -1.50, -0.63   (mean -1.06)
+full |H(f)|   same radio: 0.100, 0.273 dB     different radio: 0.124 .. 0.752 dB
+              measurement floor: 0.132 dB
+```
+
+There is a real trend — A's two packets are each other's nearest neighbours at
+0.10 dB, well inside the 0.132 dB floor — but it **overlaps**: #6 (radio B) is
+closer in response to #0 (a different radio entirely) at 0.124 than to its own
+partner #4 at 0.273. Nearest-neighbour classification fails.
+
+Capture 1 is worse — flatly negative:
+
+```
+tilt                F = 0.08          (between-group sd 0.515, within 1.805)
+full |H(f)|   same radio mean 0.515 dB   different radio mean 0.544 dB
+```
+
+Same-radio and different-radio distances are indistinguishable. The feature
+carries ~9 bits of very well-measured information and essentially none of it is
+device identity.
+
+## 8. Status / next
 
 * The two-radio split rests on CFO alone. Ground truth would still be worth
   having: the Meshtastic header (dest/sender/id) is unencrypted, so demodulating

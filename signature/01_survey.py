@@ -4,12 +4,13 @@
 Capture: SDR# style int16 stereo WAV, I=ch0 Q=ch1, fs=2.4 MS/s, fc=870.111264 MHz.
 Writes out/bursts.npy  (start,stop sample indices) and out/env_1ms.npy.
 """
-import numpy as np, wave, json, os
+import numpy as np, wave, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT  = os.path.join(HERE, "out")
-PATH = os.path.join(HERE, "..", "samples",
-                   "baseband_870111264Hz_14-28-16_13-09-2026.wav")
+sys.path.insert(0, HERE)
+from lib.paths import capture, outdir
+PATH = capture()
+OUT  = outdir(PATH)
 
 def open_capture(path=PATH):
     w = wave.open(path, 'rb')

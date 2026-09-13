@@ -10,8 +10,10 @@ two disagree.
   2-symbol coherent estimate   -> s2 = s1 / 2^1.5
   CFO = (f_up+f_dn)/2          -> sigma_cfo ~ s2/2 = s1/5.66
 """
-import numpy as np, os, sys, json
+import numpy as np, os, sys, sys, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
 from importlib.machinery import SourceFileLoader
 S = SourceFileLoader("s", f"{HERE}/01_survey.py").load_module()
 from lib.lora import *
@@ -19,8 +21,8 @@ sy = SourceFileLoader("sy", f"{HERE}/04_sync.py")
 
 K = (BW*BW)/(2**SF)
 raw, fs_raw = S.open_capture()
-sync = json.load(open(f"{HERE}/out/sync.json"))
-bursts = np.load(f"{HERE}/out/bursts.npy")
+sync = json.load(open(f"{OUT}/sync.json"))
+bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 
 

@@ -4,13 +4,15 @@
 Blind estimation: occupied bandwidth from the averaged PSD, then chirp slope
 from the spectrogram ridge.  slope = BW/Ts = BW^2/2^SF  ->  SF from BW & slope.
 """
-import numpy as np, os
+import numpy as np, os, sys
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from importlib.machinery import SourceFileLoader
 S = SourceFileLoader("s", os.path.join(os.path.dirname(os.path.abspath(__file__)), "01_survey.py")).load_module()
 
-HERE = os.path.dirname(os.path.abspath(__file__)); OUT = f"{HERE}/out"
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import capture, outdir
+OUT = outdir()
 raw, fs = S.open_capture()
 bursts = np.load(f"{OUT}/bursts.npy")
 

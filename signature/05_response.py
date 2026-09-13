@@ -22,16 +22,18 @@ which max-hold throws away.
 
 Writes out/resp.npz : H[pkt, 1024] complex, plus the frequency axis.
 """
-import numpy as np, os, sys, json
+import numpy as np, os, sys, sys, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
 from importlib.machinery import SourceFileLoader
 S = SourceFileLoader("s", f"{HERE}/01_survey.py").load_module()
 from lib.lora import *
 
 K = (BW*BW)/(2**SF)
 raw, fs_raw = S.open_capture()
-sync = json.load(open(f"{HERE}/out/sync.json"))
-bursts = np.load(f"{HERE}/out/bursts.npy")
+sync = json.load(open(f"{OUT}/sync.json"))
+bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 
 GUARD = 24          # samples dropped at each end of a symbol (chirp wrap transient)
@@ -63,7 +65,7 @@ for r in sync:
           f"{20*np.log10(np.abs(h[GUARD:-GUARD]).max()/np.abs(h[GUARD:-GUARD]).min()):5.2f} dB pk-pk")
 
 H = np.array(H)
-np.savez(f"{HERE}/out/resp.npz", H=H, faxis=faxis, guard=GUARD,
+np.savez(f"{OUT}/resp.npz", H=H, faxis=faxis, guard=GUARD,
          idx=np.array([m["i"] for m in meta]),
          cfo=np.array([m["cfo_hz"] for m in meta]),
          snr=np.array([m["snr"] for m in meta]),

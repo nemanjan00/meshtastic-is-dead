@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Stage 12: two radios, and which packet belongs to which."""
-import numpy as np, json, os, math
+import numpy as np, json, os, math, sys
 from itertools import permutations
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-rows = json.load(open(f"{HERE}/out/cfo_robust.json"))
-b    = np.load(f"{HERE}/out/bits.npz")
-env  = np.load(f"{HERE}/out/env_1ms.npy")
-bur  = np.load(f"{HERE}/out/bursts.npy")
-sync = {r["i"]: r for r in json.load(open(f"{HERE}/out/sync.json"))}
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
+rows = json.load(open(f"{OUT}/cfo_robust.json"))
+b    = np.load(f"{OUT}/bits.npz")
+env  = np.load(f"{OUT}/env_1ms.npy")
+bur  = np.load(f"{OUT}/bursts.npy")
+sync = {r["i"]: r for r in json.load(open(f"{OUT}/sync.json"))}
 
 i = np.array([r["i"] for r in rows]); t = np.array([r["t"] for r in rows])
 c = np.array([r["cfo"] for r in rows]); sem = np.array([r["sem_up"] for r in rows])
@@ -61,5 +63,5 @@ for j in o:
     ax[1].annotate(f"#{i[j]}", (tilt[int(i[j])], c[j]), textcoords="offset points", xytext=(7, 3))
 ax[1].set_xlabel("in-band tilt [dB/BW]"); ax[1].set_ylabel("CFO [Hz]"); ax[1].grid(alpha=.3)
 ax[1].legend(); ax[1].set_title("the response feature flags the wrong packet")
-plt.tight_layout(); plt.savefig(f"{HERE}/out/verdict.png", dpi=110)
+plt.tight_layout(); plt.savefig(f"{OUT}/verdict.png", dpi=110)
 print("\nwrote out/verdict.png")

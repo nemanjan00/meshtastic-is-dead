@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stage 3: baseband spectrogram of each burst -> read off BW / SF."""
-import numpy as np, os, sys
+import numpy as np, os, sys, sys
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from importlib.machinery import SourceFileLoader
@@ -9,7 +9,7 @@ S = SourceFileLoader("s", f"{HERE}/01_survey.py").load_module()
 from lib.lora import shift_decimate
 
 raw, fs = S.open_capture()
-bursts = np.load(f"{HERE}/out/bursts.npy")
+bursts = np.load(f"{OUT}/bursts.npy")
 
 idx = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 a, b = bursts[idx]
@@ -29,5 +29,5 @@ plt.imshow(10*np.log10(Sg.T+1e-9), aspect="auto", origin="lower",
            extent=[0, len(y)/fso*1e3, f[0]/1e3, f[-1]/1e3], cmap="magma")
 plt.xlabel("ms"); plt.ylabel("kHz from 869.525 MHz"); plt.colorbar()
 plt.title(f"burst {idx}")
-plt.tight_layout(); plt.savefig(f"{HERE}/out/spec_bb_{idx}.png", dpi=110)
+plt.tight_layout(); plt.savefig(f"{OUT}/spec_bb_{idx}.png", dpi=110)
 print(f"wrote out/spec_bb_{idx}.png")

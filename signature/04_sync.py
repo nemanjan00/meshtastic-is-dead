@@ -21,8 +21,10 @@ offset from arrival time.  No iteration, no bin quantisation.
 
 Writes out/sync.json
 """
-import numpy as np, os, sys, json
+import numpy as np, os, sys, sys, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
 from importlib.machinery import SourceFileLoader
 S = SourceFileLoader("s", f"{HERE}/01_survey.py").load_module()
 from lib.lora import *
@@ -30,7 +32,7 @@ from lib.lora import *
 N = 2**SF
 K = (BW*BW)/(2**SF)          # sweep rate, Hz/s
 raw, fs_raw = S.open_capture()
-bursts = np.load(f"{HERE}/out/bursts.npy")
+bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 
 
@@ -120,7 +122,8 @@ for i, (a, b) in enumerate(bursts):
     # feed it back into the window and re-measure until the overlap is good.
     L = min(pre-2, 12)
     f_up = f_dn = None
-    for _ in range(4):
+    seen = set()
+    for _ in range(12):
         fu = coh_tone(y, off, 1,   L,   up=True)
         fd = coh_tone(y, off, sfd, 2,   up=False)
         if fu is None or fd is None:
@@ -131,9 +134,9 @@ for i, (a, b) in enumerate(bursts):
         if abs(d) < 2e-6 or shift == 0:
             break
         o2 = off - shift
-        if o2 < 0 or o2 + (sfd+3)*NSYM > len(y):
-            break
-        off = o2
+        if o2 < 0 or o2 + (sfd+3)*NSYM > len(y) or o2 in seen:
+            break                                  # out of range, or oscillating
+        seen.add(off); off = o2
     if f_up is None or f_dn is None:
         print(f"#{i}: short"); continue
 
@@ -151,5 +154,5 @@ for i, (a, b) in enumerate(bursts):
           f"f_up={f_up:+9.1f} f_dn={f_dn:+9.1f} | CFO={cfo:+9.2f} Hz "
           f"tau={delta*1e6:+7.2f} us | SNR={snr:5.1f} dB")
 
-json.dump(rows, open(f"{HERE}/out/sync.json", "w"), indent=2)
+json.dump(rows, open(f"{OUT}/sync.json", "w"), indent=2)
 print(f"\n{len(rows)}/{len(bursts)} synced -> out/sync.json")

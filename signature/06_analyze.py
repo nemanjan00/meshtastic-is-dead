@@ -7,12 +7,14 @@ Three questions, in order:
      equivalent impulse-response support)?
   3. do the packets cluster, and does that clustering agree with CFO?
 """
-import numpy as np, os, json
+import numpy as np, os, sys, json
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-d = np.load(f"{HERE}/out/resp.npz")
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
+d = np.load(f"{OUT}/resp.npz")
 H, f, G = d["H"], d["faxis"], int(d["guard"])
 idx, cfo, snr, t = d["idx"], d["cfo"], d["snr"], d["t"]
 Hc, fc = H[:, G:-G], f[G:-G]
@@ -34,7 +36,7 @@ ax[1].set_title(f"same, smoothed over {W} samples ({W*(f[1]-f[0])/1e3:.1f} kHz)"
 for a in ax: a.grid(alpha=.3); a.set_ylabel("dB (mean removed)")
 ax[1].set_xlabel("frequency offset from 869.525 MHz [kHz]")
 ax[1].legend(fontsize=7, ncol=5)
-plt.tight_layout(); plt.savefig(f"{HERE}/out/response.png", dpi=110)
+plt.tight_layout(); plt.savefig(f"{OUT}/response.png", dpi=110)
 
 print("per-packet smoothed |H| pk-pk ripple:")
 for j in range(len(H)):
@@ -62,7 +64,7 @@ plt.figure(figsize=(10, 4))
 plt.plot(tau, 10*np.log10(p+1e-12), lw=.8)
 plt.xlim(-40, 40); plt.ylim(-60, 2); plt.grid(alpha=.3)
 plt.xlabel("delay [us]"); plt.ylabel("dB"); plt.title("equivalent impulse response of H(f)")
-plt.tight_layout(); plt.savefig(f"{HERE}/out/impulse.png", dpi=110)
+plt.tight_layout(); plt.savefig(f"{OUT}/impulse.png", dpi=110)
 
 # --- pairwise distance in response space ------------------------------------
 D = np.sqrt(((sm[:, None, :]-sm[None, :, :])**2).mean(axis=2))

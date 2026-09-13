@@ -8,8 +8,10 @@ after PA turn-on -- a genuinely good, channel-invariant fingerprint), or the
 estimator is being pulled by something.  Resolve it by estimating the frequency
 of every preamble symbol separately and looking at the shape.
 """
-import numpy as np, os, sys, json
+import numpy as np, os, sys, sys, json
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from lib.paths import outdir
+OUT = outdir()
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from importlib.machinery import SourceFileLoader
@@ -17,8 +19,8 @@ S = SourceFileLoader("s", f"{HERE}/01_survey.py").load_module()
 from lib.lora import *
 
 raw, fs_raw = S.open_capture()
-sync = json.load(open(f"{HERE}/out/sync.json"))
-bursts = np.load(f"{HERE}/out/bursts.npy")
+sync = json.load(open(f"{OUT}/sync.json"))
+bursts = np.load(f"{OUT}/bursts.npy")
 PAD = int(0.004*fs_raw)
 ref = chirp(NSYM, SF, BW, FS, up=True)
 
@@ -57,6 +59,6 @@ for r in sync:
 plt.axhline(0, color='k', lw=.5); plt.grid(alpha=.3)
 plt.ylim(-400, 400); plt.xlabel("preamble symbol index"); plt.ylabel("frequency - packet median [Hz]")
 plt.title("carrier trajectory through the preamble"); plt.legend(fontsize=7, ncol=5)
-plt.tight_layout(); plt.savefig(f"{HERE}/out/traj.png", dpi=110)
-json.dump(out, open(f"{HERE}/out/traj.json", "w"))
+plt.tight_layout(); plt.savefig(f"{OUT}/traj.png", dpi=110)
+json.dump(out, open(f"{OUT}/traj.json", "w"))
 print("\nwrote out/traj.png")
