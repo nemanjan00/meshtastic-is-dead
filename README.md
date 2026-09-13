@@ -590,7 +590,7 @@ And what we found... Ron Swanson, touching his mustache.
 
      * Key stored on the device; USB / serial unprotected → harvest now, decrypt later
 
- * Weak RNG feeds the random extra-nonce and the key-verification number
+ * Weak RNG feeds the random extra-nonce and the key-verification number (fixed in 2.8 — now drawn from the hardware RNG with a CSPRNG fallback; the entire 2.7.x line is affected)
 
  * Before 2.5.0 — no real PKI
 
