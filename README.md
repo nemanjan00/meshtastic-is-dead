@@ -770,6 +770,24 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Multiple nodes can share an identical identity — everything but the `id`
 
+## Deanon: the MAC in plain sight
+
+ * `User.macaddr` — deprecated since 2.1.x, still in the proto… and **still on the air** (2.8 checked)
+
+ * `NodeDB` copies the radio's real MAC into `owner` → every NodeInfo broadcast carries it verbatim
+
+     * the zero-fill only happens in the *phone-facing* reconstruction (NodeInfoLite → User) — RF keeps it
+
+ * A hardware ID that outlives every identity change
+
+     * rename, renumber, rotate the key — the MAC still follows the device
+
+ * OUI → chip vendor; the default node id is **derived from** the MAC → self-confirming anchor
+
+ * Joins the datasets: RF sightings ↔ MQTT gateway logs ↔ wardriving DBs
+
+     * one device → one person → everywhere it was ever heard
+
 ## Poisoning the NodeDB
 
  * Inject a NodeInfo for **any** node → it lands in **every peer's** NodeDB (global, not per-channel)
