@@ -44,7 +44,9 @@ void Chat::applyCmd(const uint8_t *data, size_t len) {
   chan_ = cmd.channel ? (uint8_t)cmd.channel : 0x08;
   keyLen_ = cmd.key.size > sizeof(key_) ? sizeof(key_) : cmd.key.size;
   memcpy(key_, cmd.key.bytes, keyLen_);
-  portnum_ = cmd.portnum ? cmd.portnum : 1;  // 0 => TEXT_MESSAGE_APP
+  if (cmd.portnum) portnum_ = cmd.portnum;  // 0 = "keep" — partial commands (the
+                                            // BINGO beacon, Identity's announce)
+                                            // must not reset a custom port to 1
   directOnly_ = cmd.direct_only;
   listening_ = true;
 
