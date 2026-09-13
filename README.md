@@ -449,6 +449,10 @@ And what we found... Ron Swanson, touching his mustache.
 
      * e.g. flip the `want_response` bit in `bitfield` (last field → fixed offset from end) → force a reply, amplify the replay DoS
 
+ * No signature → forge whole messages
+
+     * hold the (public) key + no auth → craft a valid broadcast with any `from`: spoof / impersonate any node
+
  * No forward secrecy — static PSK, never rotates
 
 ## Direct
