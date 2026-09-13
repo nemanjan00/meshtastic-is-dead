@@ -441,9 +441,13 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Default key is public — default channel traffic is readable by anyone
 
- * Deterministic IV → keystream reuse
+ * Deterministic IV → **keystream reuse** (a two-time pad)
 
-     * XOR two ciphertexts under the same `key` / `id` / `from` → recover `P1 ⊕ P2`, no key needed
+     * CTR: `C = P ⊕ keystream(key, IV)`, and `IV = id ‖ from`
+
+     * same `from` + a repeated `id` → identical keystream on two messages
+
+     * XOR the two ciphertexts → keystream cancels → `P1 ⊕ P2` (both plaintexts, no key)
 
  * No integrity (CTR, no MAC) → bit-flip plaintext in place
 
