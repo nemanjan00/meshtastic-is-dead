@@ -274,22 +274,6 @@ degrade your signal.
 
 # Low level data
 
-## Protobuf
-
- * Length-delimited, strongly-typed wire format (tag — length — value)
-
- * Firmware uses nanopb — static buffers, compile-time max sizes, no malloc
-
-     * Bounds-checked decode; unknown / extra fields skipped safely
-
- * Skipping unknown fields → forward compatibility — old and new nodes interoperate
-
- * Resistant to classic parser exploits — overflows, type confusion
-
- * Malformed input → decode fails cleanly, not memory corruption
-
- * So attacks live at the semantic layer, not the parser
-
 ## Channels
 
  * A channel is just a `name` + `key` pair
@@ -307,16 +291,6 @@ degrade your signal.
 \vspace{0.2em}
 
 \fitfig{figures/rf-packet.tex}
-
-## MQTT level packet
-
-\begin{center}
-{\color{draculaComment}\ttfamily\tiny msh/EU\_868/2/e/MediumFast/!336ab919}
-\end{center}
-
-\vspace{0.2em}
-
-\fitfig{figures/mqtt-packet.tex}
 
 # Low level attacks
 
@@ -495,7 +469,25 @@ And what we found... Ron Swanson, touching his mustache.
 
      * Direct messages were readable by anyone
 
-# Data
+# Data & payload
+
+## Protobuf
+
+ * Length-delimited, strongly-typed wire format (tag — length — value)
+
+ * Firmware uses nanopb — static buffers, compile-time max sizes, no malloc
+
+     * Bounds-checked decode; unknown / extra fields skipped safely
+
+ * Skipping unknown fields → forward compatibility — old and new nodes interoperate
+
+ * Resistant to classic parser exploits — overflows, type confusion
+
+ * Malformed input → decode fails cleanly, not memory corruption
+
+ * So attacks live at the semantic layer, not the parser
+
+## Data message
 
 \fitfig{figures/data.tex}
 
@@ -506,6 +498,16 @@ And what we found... Ron Swanson, touching his mustache.
 ## Decoded example
 
 \fitfig{figures/decode-walk.tex}
+
+## MQTT level packet
+
+\begin{center}
+{\color{draculaComment}\ttfamily\tiny msh/EU\_868/2/e/MediumFast/!336ab919}
+\end{center}
+
+\vspace{0.2em}
+
+\fitfig{figures/mqtt-packet.tex}
 
 # Data attacks
 
