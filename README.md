@@ -554,8 +554,6 @@ And what we found... Ron Swanson, touching his mustache.
 
  * Default key is public — default channel traffic is readable by anyone
 
- * Deterministic IV → **keystream reuse** (next slide)
-
  * No integrity (CTR, no MAC) → bit-flip plaintext in place (until 2.8)
 
      * e.g. flip the `want_response` bit in `bitfield` (last field → fixed offset from end) → force a reply, amplify the replay DoS
@@ -566,21 +564,21 @@ And what we found... Ron Swanson, touching his mustache.
 
  * No forward secrecy — static PSK, never rotates
 
-## Keystream reuse (two-time pad)
+## Tamper without the key
 
- * CTR: `C = P ⊕ KS`, keystream `KS = f(key, IV)`, `IV = id ‖ from`
+ * AES-CTR has no MAC → flip a **ciphertext** bit ⇒ the same bit flips in the plaintext
 
- * same `from` + a repeated `id` → the **same `KS`** on two messages
+     * you never decrypt → **no channel key needed**
 
- * `C1 ⊕ C2 = P1 ⊕ P2` — `KS` cancels (no key needed)
+ * Offsets are predictable: the 16-byte header is plaintext, protobuf fields sit at known places
 
-     * but that's **one** combined stream, not two messages yet
+ * Blind edits on a foreign mesh's own traffic:
 
- * split it with structure — Meshtastic payloads are guessable (portnum, fields, text)
+     * `id` (header bytes 8–11) → rewrite ⇒ "fresh" to dedup ⇒ replay it
 
-     * crib-drag a known chunk of `P1` → `P2` falls out there, and vice versa
+     * `bitfield` (fixed offset from end) → set `want_response` / `OK_TO_MQTT`
 
-     * know one message fully → `KS = C1 ⊕ P1` → decrypt every reuse of that `id`/`from`
+     * NodeInfo `public_key` (end−32) → XOR garbage ⇒ identity DoS, or swap in *your* key ⇒ impersonation
 
 ## Direct
 
