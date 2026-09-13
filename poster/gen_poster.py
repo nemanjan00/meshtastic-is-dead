@@ -66,7 +66,7 @@ def row(y, label, value, vcol, tag=None, tagcol=None):
         a('  <text x="%d" y="%d" font-size="26" fill="%s">%s</text>' % (px+pw-28, y, tagcol, tag))
         # right-align the tag
         o[-1] = o[-1].replace('font-size="26"', 'font-size="26" text-anchor="end"')
-row(py+128, "preset",   "MediumFast",     GR)
+row(py+128, "preset",   "LongFast",       GR)
 row(py+178, "channels", "",               FG)
 row(py+224, "  BalCCon",        "AQ==", CY, "monitor",       CM)
 row(py+270, "  BalCConWarzone", "AQ==", PK, "☠ fair game", RD)
