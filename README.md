@@ -176,23 +176,45 @@ header-includes:
 
 ## Building the network
 
- * The largest Meshtastic network in Serbia — a fully solar-powered mesh, completely off the grid
+ * Largest solar / off-grid Meshtastic mesh in Serbia
 
- * To push well over 100 kilometers, we heavily upgraded the standard hardware
+ * 100 km+ range → heavily upgraded hardware
 
-     * Standard commercial boards aren't built for noisy RF environments or maximum distance
+     * stock boards weak in noisy RF / at distance
 
- * A typical node: a microcontroller + a dedicated LoRa RF transceiver chip
+::: notes
+Quick question: how many of you have a tiny LoRa board on your desk running
+Meshtastic, thinking you've built an unbreakable, off-grid encrypted mesh?
+Good news and bad news. The good news: we are the minds behind what is now the
+largest Meshtastic network in Serbia — a fully solar-powered mesh that's
+completely off the grid. To build this and push well over 100 kilometers, we
+had to heavily upgrade the standard hardware — standard commercial boards just
+aren't built for noisy RF environments or maximum distance.
+:::
 
- * The RF chip has two traces — one Transmit (TX), one Receive (RX)
+## The RF front-end
 
- * Both go into an RF switch (controlled by the chip), then a band-pass filter
+ * Node = microcontroller + LoRa RF transceiver chip
 
-     * That band-pass filter really doesn't perform well in noisy RF environments
+ * chip → TX / RX traces → RF switch → band-pass filter
 
- * Because of this cheap, simplified design, better filtering was essential
+     * stock band-pass filter: poor in noisy RF
 
-     * First tried custom cavity filters — work great, but too heavy, big, expensive, and time-consuming to build
+ * better filtering essential
+
+     * cavity filters: great, but heavy / big / costly / slow
+
+::: notes
+At its core, a typical node is a microcontroller and a dedicated LoRa RF
+transceiver chip. On the board the RF chip has two separate traces coming out —
+one for Transmit (TX), one for Receive (RX). Both go into an RF switch
+controlled directly by the chip, and from there the signal passes through a
+band-pass filter that really doesn't perform well in noisy RF environments.
+Because of this cheap, simplified design, better filtering was essential for our
+network. At first we tried building custom cavity filters — yes, they work
+great, but they proved way too heavy, big, expensive, and time-consuming to
+build.
+:::
 
 ## The SAW filter hack
 
@@ -202,25 +224,41 @@ header-includes:
 {\color{draculaComment}\ttfamily\scriptsize ultra-compact 3$\times$3\,mm SAW mounted on the RX trace alone — dramatically cleans up the receiver without killing the output power}
 \end{center}
 
+::: notes
+So we switched to ultra-compact 3 by 3 mm SAW filters. To prevent insertion
+loss on our transmit power, we mounted the SAW filter directly onto the RX trace
+alone. That was a true hardware-hack masterpiece — it dramatically cleans up the
+receiver side without killing the output power.
+:::
+
 ## Antenna & VNA
 
- * A dedicated, resonant antenna tuned strictly to your target frequency
+ * Dedicated resonant antenna, tuned to target freq
 
-     * No multi-band compromise antennas
+     * no multi-band compromise
 
- * Between board and antenna: high-quality coax, as short as possible — ideally around 20 cm
+ * short, high-quality coax (20 cm ideal)
 
- * Millimeter precision matters immensely at these frequencies
+ * mm precision — resonant wavelength, not size
 
-     * Size doesn't matter — it's strictly about resonant wavelength
+ * tune with a VNA → impedance / reflection / phase
 
- * Use a VNA (Vector Network Analyzer)
+ * placement = line-of-sight; shadowing kills signal
 
-     * Injects a sweep signal to measure impedance, reflection, and phase
-
- * Placement: RF propagation at these frequencies behaves almost like light
-
-     * If your eyes can't see it, your node probably can't cover it — any shadowing object degrades the signal
+::: notes
+Beyond the PCB, your antenna setup is critical. You need a dedicated, resonant
+antenna tuned strictly to your target frequency — no multi-band compromise
+antennas. Between the board and the antenna use high-quality coaxial cable, as
+short as possible, ideally around 20 cm. And I know what you're thinking —
+"sure, it depends on who's measuring." But joking aside, millimeter precision
+matters immensely at these frequencies: size actually doesn't matter, it's
+strictly about resonant wavelength. To get it right you'll need a VNA — a Vector
+Network Analyzer — which injects a sweep signal to measure impedance, reflection,
+and phase so you can tune the antenna perfectly. Finally, placement: RF
+propagation at these frequencies behaves almost like light. If your eyes can't
+see it, your node probably can't cover it — any shadowing object will badly
+degrade your signal.
+:::
 
 # MQTT
 
