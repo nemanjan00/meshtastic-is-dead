@@ -117,7 +117,7 @@
     <text x="1512" y="2520" fill="#6272a4">intercepted link</text>
   </g>
   <line x1="200" y1="2760" x2="2280" y2="2760" stroke="#6272a4" stroke-width="3" opacity="0.5"/>
-  <text x="200" y="2880" font-size="52" fill="#8be9fd" letter-spacing="4">BalCCon 2026 <tspan fill="#6272a4">&#183;</tspan> Tesla <tspan fill="#6272a4">&#183;</tspan> Sep 20, 12:00</text>
+  <text x="200" y="2880" font-size="52" fill="#8be9fd" letter-spacing="4">BalCCon 2026 <tspan fill="#6272a4">&#183;</tspan> Tesla <tspan fill="#6272a4">&#183;</tspan> Sep 20, 12:00&#8211;13:00</text>
   <text x="200" y="2966" font-size="60" fill="#f8f8f2" letter-spacing="2">nemanjan00 <tspan fill="#ff79c6">&#8212;</tspan> Nemanja Nedeljković</text>
   <text x="200" y="3042" font-size="60" fill="#f8f8f2" letter-spacing="2">Gonzo <tspan fill="#ff79c6">&#8212;</tspan> Aleksandar Stojić</text>
   <text x="200" y="3108" font-size="42" fill="#6272a4" letter-spacing="3">@nemanjan00</text>

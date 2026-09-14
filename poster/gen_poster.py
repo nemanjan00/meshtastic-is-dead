@@ -137,7 +137,7 @@ a('  </g>')
 # --- bottom block ---
 a('  <line x1="200" y1="2760" x2="2280" y2="2760" stroke="%s" stroke-width="3" opacity="0.5"/>' % CM)
 a('  <text x="200" y="2880" font-size="52" fill="%s" letter-spacing="4">BalCCon 2026 '
-  '<tspan fill="%s">&#183;</tspan> Tesla <tspan fill="%s">&#183;</tspan> Sep 20, 12:00</text>' % (CY, CM, CM))
+  '<tspan fill="%s">&#183;</tspan> Tesla <tspan fill="%s">&#183;</tspan> Sep 20, 12:00&#8211;13:00</text>' % (CY, CM, CM))
 a('  <text x="200" y="2966" font-size="60" fill="%s" letter-spacing="2">nemanjan00 '
   '<tspan fill="%s">&#8212;</tspan> Nemanja Nedeljković</text>' % (FG, PK))
 a('  <text x="200" y="3042" font-size="60" fill="%s" letter-spacing="2">Gonzo '
