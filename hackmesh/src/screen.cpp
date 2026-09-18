@@ -388,6 +388,9 @@ static lv_obj_t *s_pktBody = nullptr;  // detail breakdown container (in-place r
 static lv_obj_t *s_pktBar = nullptr;   // detail action bar
 static uint32_t s_pktsDirtyAt = 0;   // last change; screenService rebuilds 500 ms
                                      // after the LAST frame (not per-frame)
+// Packets-page filters (static so they survive the periodic openPkts() rebuild).
+static uint8_t s_pktFDir = 0;        // 0=all, 1=RX, 2=TX (matches Frame::Dir values)
+static int16_t s_pktFChan = -1;      // -1=all, else channel-hash byte (header byte 13)
 static bool s_hdrFocus = false;  // page header IS a focus stop (wheel can scroll
                                  // to the very top) - focusIdx skips it
 static void focusIdx(int i) {  // focus the i-th focusable row AFTER the header
@@ -4416,20 +4419,74 @@ static void pktSaveAllCb(lv_event_t *) {
     screenNotify(t, false);
   } else screenNotify("save failed", true);
 }
+// Channel-filter dropdown option index -> channel-hash byte (index 0 = "all").
+static lv_obj_t *ddPktDir = nullptr, *ddPktChan = nullptr;
+static uint8_t s_pktFChanHash[9];
+static uint8_t s_pktFChanN = 0;
+
+static void pktFilterCb(lv_event_t *e) {
+  lv_obj_t *dd = lv_event_get_target(e);
+  uint8_t sel = (uint8_t)lv_dropdown_get_selected(dd);
+  if (dd == ddPktDir) s_pktFDir = sel;  // 0 all / 1 RX / 2 TX
+  else if (dd == ddPktChan) s_pktFChan = (sel == 0 || sel >= s_pktFChanN) ? -1 : (int16_t)s_pktFChanHash[sel];
+  // Rebuild now (not the 500 ms coalesce) so the filter feels instant.
+  if (s_pktsActive) s_pktsDirtyAt = millis() > 600 ? millis() - 600 : 1;
+}
+
+// True if entry `idx` passes the active direction/channel filters.
+static bool pktPassesFilter(int idx) {
+  if (s_pktFDir && s_pkts[idx].dir != s_pktFDir) return false;
+  if (s_pktFChan >= 0 && (s_pkts[idx].pi.len < 14 || s_pkts[idx].pi.bytes[13] != (uint8_t)s_pktFChan)) return false;
+  return true;
+}
+
 static void openPkts(lv_event_t *) {
   s_rootFocus = 2;  // "Packets" in the root menu
   page = newPage("Packets");
   addBtn(page, LV_SYMBOL_SD_CARD " Save all to SD", pktSaveAllCb);
   s_pktsActive = true;  // set AFTER newPage (killPage clears it)
+
+  // --- filters (direction + channel). Seeded from the static state so the
+  // periodic rebuild keeps the user's selection. ---
+  fieldLabel(page, "direction");
+  ddPktDir = lv_dropdown_create(page);
+  lv_dropdown_set_options(ddPktDir, "all\nRX\nTX");
+  lv_dropdown_set_selected(ddPktDir, s_pktFDir);
+  lv_obj_add_event_cb(ddPktDir, pktFilterCb, LV_EVENT_VALUE_CHANGED, NULL);
+  fullWidth(ddPktDir);
+  focusable(ddPktDir);
+
+  fieldLabel(page, "channel");
+  ddPktChan = lv_dropdown_create(page);
+  { hackmesh_Channels chans; channelsGet(&chans);
+    String co = "all"; s_pktFChanN = 1; s_pktFChanHash[0] = 0;
+    uint8_t selIdx = 0;
+    for (int i = 0; i < (int)chans.channels_count && s_pktFChanN < 9; i++) {
+      char buf[40]; snprintf(buf, sizeof(buf), "%s 0x%02x", chans.channels[i].name, (unsigned)chans.channels[i].hash);
+      co += "\n"; co += buf;
+      if (s_pktFChan >= 0 && (uint8_t)chans.channels[i].hash == (uint8_t)s_pktFChan) selIdx = s_pktFChanN;
+      s_pktFChanHash[s_pktFChanN++] = (uint8_t)chans.channels[i].hash;
+    }
+    lv_dropdown_set_options(ddPktChan, co.c_str());
+    lv_dropdown_set_selected(ddPktChan, selIdx);
+  }
+  lv_obj_add_event_cb(ddPktChan, pktFilterCb, LV_EVENT_VALUE_CHANGED, NULL);
+  fullWidth(ddPktChan);
+  focusable(ddPktChan);
+
+  int shown = 0;
   if (!s_pktCount) infoRow(page, "(no packets heard yet)");
   for (int i = 0; i < s_pktCount; i++) {  // newest first
     int idx = (s_pktHead - 1 - i + 2 * PKT_RING) % PKT_RING;
+    if (!pktPassesFilter(idx)) continue;
     char l[96];
     if (s_pkts[idx].dups) snprintf(l, sizeof(l), "%s  x%u", s_pkts[idx].label, s_pkts[idx].dups + 1);
     else strlcpy(l, s_pkts[idx].label, sizeof(l));
     lv_obj_t *b = addBtn(page, l, pktInspectCb);
     lv_obj_set_user_data(b, (void *)(intptr_t)idx);
+    shown++;
   }
+  if (s_pktCount && !shown) infoRow(page, "(no packets match filter)");
   addBack(page, onBack);
   focusIdx(0);
 }

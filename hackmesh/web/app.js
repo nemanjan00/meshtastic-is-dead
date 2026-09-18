@@ -64,6 +64,7 @@ const ui = state({
   filterFrom: "",
   filterChannel: "",
   filterType: "",
+  filterDir: "", // "" all / "1" RX / "2" TX (matches p.direction)
   filterQ: "",
 });
 
@@ -427,10 +428,12 @@ effect(() => {
   const q = ui.filterQ.trim().toLowerCase();
   const wf = from ? parseInt(from.replace(/^!/, ""), 16) >>> 0 : null;
   const wc = ch !== "" ? parseInt(ch) : null;
+  const wd = ui.filterDir ? parseInt(ui.filterDir) : null; // 1 RX / 2 TX / null all
   const out = [];
   for (let i = pkts.length - 1; i >= 0; i--) {
     const p = pkts[i];
     const h = p.hdr;
+    if (wd !== null && (p.direction | 0) !== wd) continue;
     if (wf !== null && (!h.ok || (h.from >>> 0) !== wf)) continue;
     if (wc !== null && !Number.isNaN(wc) && (!h.ok || (h.channel | 0) !== wc)) continue;
     if (type) {
@@ -778,6 +781,12 @@ function sidebar() {
       el("button", { class: "btn", onclick: openImportModal }, "import"),
     ]),
     el("div", { class: "filterbar" }, [
+      // direction: RX/TX (fixed set, not SELECT DISTINCT).
+      el("select", { class: "filt", value: () => ui.filterDir, onchange: (e) => (ui.filterDir = e.target.value) }, [
+        el("option", { value: "" }, "dir…"),
+        el("option", { value: "1" }, "RX"),
+        el("option", { value: "2" }, "TX"),
+      ]),
       // SELECT DISTINCT: options are values seen decode, not counts.
       el("select", { class: "filt", value: () => ui.filterFrom, onchange: (e) => (ui.filterFrom = e.target.value) }, () => [
         el("option", { value: "" }, "node…"),
