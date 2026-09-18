@@ -23,6 +23,7 @@ void dfSetHop(uint8_t h);
 uint8_t dfHop();
 void dfSetPeriod(uint32_t ms);  // probe interval in ms (default 1000)
 uint32_t dfPeriod();
+uint32_t dfMinPeriodMs();       // preset-derived floor (LongFast ~2.3s) — dfTick won't probe faster
 void dfSetProbe(bool on);  // active traceroute probes (default OFF; can crash buggy nodes)
 bool dfProbe();
 void dfSetSource(uint32_t n);  // spoofed source id for probes (pick a real node)

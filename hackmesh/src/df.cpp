@@ -1,10 +1,13 @@
 #include "df.h"
 
 #include <Arduino.h>
+#include <math.h>
 #include <string.h>
 
 #include "channels.h"
+#include "config.h"
 #include "meshpkt.h"
+#include "presets.h"
 
 namespace hm {
 
@@ -70,6 +73,32 @@ uint8_t dfHop() { return s_hop; }
 void dfSetPeriod(uint32_t ms) { s_period = ms < 200 ? 200 : ms; }
 uint32_t dfPeriod() { return s_period; }
 
+// LoRa time-on-air (ms) for a `pl`-byte payload on modem `m` (Semtech formula:
+// explicit header, CRC on, preamble 16 — Meshtastic's PHY).
+static uint32_t loraToaMs(const Modem &m, int pl) {
+  const double bw = (double)m.bwKHz * 1000.0;
+  const double tsym = (double)(1UL << m.sf) / bw;           // symbol time (s)
+  const int de = (tsym > 0.016) ? 1 : 0;                    // low-data-rate optimize
+  const double tpre = (16.0 + 4.25) * tsym;                 // preamble = 16 symbols
+  double num = 8.0 * pl - 4.0 * m.sf + 28.0 + 16.0;         // CRC on, IH=0 (explicit)
+  double den = 4.0 * (m.sf - 2.0 * de);
+  double ns = (num > 0) ? ceil(num / den) * (double)m.cr : 0.0;  // m.cr = 5..8 = CR+4
+  double toa = tpre + (8.0 + ns) * tsym;
+  return (uint32_t)(toa * 1000.0 + 0.5);
+}
+
+// Minimum safe probe interval for the CURRENT preset: LoRa is half-duplex, so
+// the next probe's TX must not start while the target's reply is still in the
+// air. On LongFast (SF11) probe+reply is ~1 s, so the stock 1 s period made the
+// next probe clobber the reply and DF read nothing; SF9/MediumFast is ~4x
+// faster and fine. Floor to ~2x (probe + reply) + processing margin.
+uint32_t dfMinPeriodMs() {
+  const Modem &m = MODEMS[config.modem < MODEM_COUNT ? config.modem : 0];
+  uint32_t rt = loraToaMs(m, 32) + loraToaMs(m, 48);  // probe + (larger) reply
+  uint32_t mn = rt * 2 + 200;
+  return mn < 200 ? 200 : mn;
+}
+
 // A 1-hop traceroute request to the target, byte-for-byte like a real one:
 // Data{ portnum=TRACEROUTE_APP=70, want_response=true, dest=target(fixed32),
 // bitfield=3 }, encrypted with the default channel key. Header carries want_ack
@@ -126,7 +155,12 @@ void dfSetSource(uint32_t n) { s_from = n ? n : DF_FROM; }
 void dfTick() {
   if (!s_active || !s_probe) return;  // passive unless the probe is explicitly on
   uint32_t now = millis();
-  if (now - s_last >= s_period) {
+  // Never probe faster than the current preset can complete a probe+reply, even
+  // if the user picked a shorter interval — else on slow presets (LongFast) the
+  // TX clobbers the reply and DF goes deaf regardless of the setting.
+  uint32_t per = s_period, mn = dfMinPeriodMs();
+  if (per < mn) per = mn;
+  if (now - s_last >= per) {
     s_last = now;
     txTraceroute();
   }
