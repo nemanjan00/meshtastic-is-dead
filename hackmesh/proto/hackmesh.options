@@ -14,6 +14,16 @@ hackmesh.Impersonate.key max_size:32
 hackmesh.Impersonate.text max_size:200
 hackmesh.Identity.long_name max_size:40
 hackmesh.Identity.short_name max_size:8
+# Config: force EXPLICIT field presence (proto2-style has_ flags) on every field.
+# The NVS blob is a proto3 message; proto3 omits zero-valued scalars, so an
+# all-default Config (EU_868=0 / LongFast=0 / built-in=0 / hop=0) would encode to
+# ZERO bytes and be indistinguishable from "no saved config". With has_ flags the
+# save side sets them all true (config.cpp / screen.cpp) so a saved Config always
+# encodes every field verbatim — LongFast, and even hop=0, round-trip exactly.
+hackmesh.Config.region proto3:false
+hackmesh.Config.modem proto3:false
+hackmesh.Config.radio proto3:false
+hackmesh.Config.hop proto3:false
 hackmesh.Chat.key max_size:32
 hackmesh.Chat.text max_size:200
 hackmesh.Covert.key max_size:32

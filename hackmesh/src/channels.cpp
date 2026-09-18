@@ -76,12 +76,13 @@ static void saveBlob(const char *k, const pb_msgdesc_t *fields, const T *in) {
   uint8_t buf[1024];
   pb_ostream_t os = pb_ostream_from_buffer(buf, sizeof(buf));
   if (!pb_encode(&os, fields, in)) return;
-  // proto3 omits every zero-valued scalar, so an all-default message encodes to
-  // ZERO bytes. putBytes(k, buf, 0) is a no-op in NVS and leaves the PRIOR blob
-  // intact — which silently defeats "switch back to a default value" (e.g.
-  // modem=0 LongFast after MediumFast). Treat an empty encode as "clear the
-  // override": remove the key so loadBlob() returns false and the caller keeps
-  // its code defaults (which for Config are EU_868 / LongFast / built-in).
+  // proto3 omits every zero-valued scalar, so a message with no non-zero fields
+  // encodes to ZERO bytes; putBytes(k, buf, 0) is a no-op in NVS and leaves the
+  // PRIOR blob intact. Treat an empty encode as "clear the override": remove the
+  // key so loadBlob() returns false and the caller keeps its code defaults. NOTE:
+  // Config sidesteps this entirely — it uses explicit field presence (see
+  // proto/hackmesh.options) so it always encodes non-empty and round-trips
+  // verbatim; this branch is a generic guard for the other blobs.
   if (os.bytes_written == 0) prefs.remove(k);
   else prefs.putBytes(k, buf, os.bytes_written);
 }

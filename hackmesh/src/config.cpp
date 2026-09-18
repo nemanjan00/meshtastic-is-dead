@@ -7,6 +7,10 @@ namespace hm {
 Config config;
 
 void configFill(hackmesh_Config *out) {
+  // Config uses explicit field presence (see proto/hackmesh.options): mark every
+  // field present so it always encodes, even at zero — otherwise an all-default
+  // config (LongFast, hop=0) encodes empty and can't be told from "no config".
+  out->has_region = out->has_modem = out->has_radio = out->has_hop = true;
   out->region = config.region;
   out->modem = config.modem;
   out->radio = config.radio;

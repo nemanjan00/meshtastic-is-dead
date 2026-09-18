@@ -947,6 +947,10 @@ static void postCmd(CmdType type, const pb_msgdesc_t *fields, const T &msg) {
 }
 static void cmdConfig(uint8_t region, uint8_t modem, uint8_t radio, uint8_t hop) {
   hackmesh_Config c = hackmesh_Config_init_zero;
+  // Explicit presence (see proto/hackmesh.options): mark all fields present so
+  // Apply-ing an all-default preset (LongFast, hop=0) still encodes verbatim
+  // instead of an empty message the device can't distinguish from "unset".
+  c.has_region = c.has_modem = c.has_radio = c.has_hop = true;
   c.region = region;
   c.modem = modem;
   c.radio = radio;
