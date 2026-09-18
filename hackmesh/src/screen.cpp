@@ -14,6 +14,7 @@
 #include "channels.h"
 #include "config.h"
 #include "control.h"
+#include "version.h"  // HACKMESH_GIT_HASH (build git commit)
 #include "gps.h"
 #include "board.h"  // all pins + BOARD_* capabilities (see include/board.h)
 #include "hm_log.h"
@@ -3555,6 +3556,7 @@ static void openSysRes(lv_event_t *) {
   s_sysFocus = 0;
   page = newPage("Device info");
   char l[96];
+  infoRow(page, "build " HACKMESH_GIT_HASH);  // git commit this firmware was built from
   { uint32_t freeKb = ESP.getFreeHeap() / 1024, totKb = ESP.getHeapSize() / 1024;
     uint32_t usedKb = totKb - freeKb;
     snprintf(l, sizeof(l), "heap - %u%% used (%u / %u KB)", (unsigned)(usedKb * 100 / (totKb ? totKb : 1)),

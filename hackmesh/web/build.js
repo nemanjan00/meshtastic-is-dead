@@ -12,10 +12,39 @@ import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { createRequire } from "node:module";
+import { execSync } from "node:child_process";
 
 const require = createRequire(import.meta.url);
 
 const HEADER_OUT = "../include/dashboard_html_gz.h";
+
+// Git version — same string the firmware stamps (scripts/gitver.py): the short
+// HEAD hash, with a "-dirty" suffix only when the hackmesh subtree has
+// uncommitted changes. cwd ".." (the hackmesh dir) resolves the outer
+// meshtastic-is-dead repo but scopes the dirty check to hackmesh, so unrelated
+// submodule-pointer churn in the parent doesn't flag every build dirty.
+function gitVersion() {
+  const git = (args) =>
+    execSync(`git ${args}`, { cwd: "..", stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  let sha;
+  try {
+    sha = git("rev-parse --short=7 HEAD");
+  } catch {
+    return "unknown";
+  }
+  let dirty = "";
+  try {
+    git("diff --quiet HEAD -- .");
+  } catch {
+    dirty = "-dirty";  // non-zero exit = subtree has uncommitted changes
+  }
+  return sha + dirty;
+}
+
+const HM_VERSION = gitVersion();
+console.log(`git version: ${HM_VERSION}`);
 
 // 1. Bundle + minify app.js (qrp gets inlined from node_modules).
 const result = await build({
@@ -28,6 +57,8 @@ const result = await build({
   // Tool UIs live in ../tools/<name>/ui.js and import @nemanjan00/qrp; let
   // esbuild resolve bare imports from web/node_modules regardless of file dir.
   nodePaths: ["node_modules"],
+  // Bake the git version in as a compile-time constant app.js reads (HM_VERSION).
+  define: { __HM_VERSION__: JSON.stringify(HM_VERSION) },
 });
 const appJs = result.outputFiles[0].text;
 

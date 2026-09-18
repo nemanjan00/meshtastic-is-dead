@@ -34,6 +34,10 @@ import ghostAckTool from "../tools/ghostack/ui.js";
 import routePoisonTool from "../tools/routepoison/ui.js";
 import squatTool from "../tools/squat/ui.js";
 
+// Build git version, baked in at bundle time by build.js (esbuild define). Falls
+// back to "dev" when app.js is loaded outside that pipeline.
+const HM_VERSION = typeof __HM_VERSION__ !== "undefined" ? __HM_VERSION__ : "dev";
+
 const DIR = { 1: "RX", 2: "TX" };
 // Row height is rem-based in the CSS (.packet: 2.1rem) so it scales with the
 // fluid root font; read the resolved px back so the virtual-window math is exact
@@ -2047,6 +2051,7 @@ if (root)
     el("header", { class: "topbar" }, [
       el("span", { class: "brand" }, "hackmesh"),
       el("span", { class: "tagline" }, "meshtastic multitool"),
+      el("span", { class: "tagline", title: "build (git commit)" }, "#" + HM_VERSION),
       el("div", { class: "sysbar" }, [
         // GPS: off / silent(⚠, powered but no NMEA) / streaming N sats / fix
         el("span", { class: () => sys.gfix ? "sysind on" : sys.gEnabled ? " sysind warn" : "sysind" },
