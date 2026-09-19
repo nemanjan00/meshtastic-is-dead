@@ -439,8 +439,6 @@ degrade your signal.
 
  * Dedup is the only loop-breaker; 100+ in flight overruns it → re-accepted mid-flight
 
- * → insane amplification, or a self-sustaining **infinite loop**
-
  * Duty-cycle cap localizes it — but `override_duty_cycle` (often on) removes the guard
 
 ## A node appears
