@@ -296,6 +296,15 @@ receiver side without killing the output power.
 {\color{draculaComment}\ttfamily\scriptsize the reveal — RX trace cut, the SAW dropped in-line, ground pads scraped and tinned by hand}
 \end{center}
 
+## The filter, circled
+
+\begin{center}
+\includegraphics[width=0.9\textwidth,height=0.62\textheight,keepaspectratio]{pics/filter-showdown.jpg}
+\end{center}
+
+::: notes
+:::
+
 ## Antenna & VNA
 
  * Dedicated resonant antenna, tuned to target freq
