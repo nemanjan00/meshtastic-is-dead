@@ -3592,6 +3592,18 @@ static void openSysRes(lv_event_t *) {
       kvRow(t, r++, "fault", l);
         }
   }
+#if defined(BOARD_HAS_PMU)
+  // Fuel-gauge stuck below 100% on a full pack -> reset its learned calibration.
+  addBtn(page, "Reset battery gauge cal", [](lv_event_t *) {
+    confirmModal(LV_SYMBOL_WARNING " Reset fuel-gauge calibration?\n"
+                 "Resets the BQ27220 - SoC re-estimates from voltage. Charge to full, "
+                 "then run it flat once so it re-learns capacity.",
+                 [](lv_event_t *) {
+                   powerGaugeReset();
+                   screenNotify("gauge reset - charge full, then cycle", false);
+                 });
+  });
+#endif
   addBack(page, sysBackCb);
 }
 // Settings > Display - brightness, keyboard light, touch calibration.

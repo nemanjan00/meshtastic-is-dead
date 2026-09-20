@@ -130,6 +130,20 @@ void powerHaptic() {
 #endif
 }
 
+// Reset the BQ27220 fuel-gauge calibration. UI-task only (shared I2C, same as
+// powerRead). The gauge learns Full-Charge-Capacity over cycles; if that value
+// gets stuck wrong the reported SoC saturates below 100% (e.g. a full pack reads
+// 36%). Control() lives at reg 0x00 and takes a 16-bit subcommand, LSB first;
+// 0x0041 = RESET, a full POR that re-seeds SoC from the open-circuit voltage and
+// drops the bad learned cal. It re-learns true capacity over the next full
+// charge -> discharge cycle. No-op on boards without the gauge.
+void powerGaugeReset() {
+#if defined(BOARD_HAS_PMU)
+  const uint8_t reset[2] = {0x41, 0x00};  // Control() RESET subcommand (0x0041)
+  i2cWrite(BQ27220_ADDR, 0x00, reset, 2);
+#endif
+}
+
 // Configure the BQ25896 charger to the factory profile. Read-modify-write so we
 // only touch the fields we mean to and keep the chip's other/safety bits.
 // Compiled only where the chip exists (BOARD_HAS_PMU) — probing an absent chip

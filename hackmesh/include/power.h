@@ -60,4 +60,8 @@ void powerSdEnable(bool on);   // microSD power rail (XL9555 pin 12) — call be
 
 void powerHaptic();  // pulse the DRV2605 motor (UI-task only — shared I2C)
 
+// Reset the BQ27220 fuel-gauge cal (Control RESET) when SoC is stuck below 100%
+// on a full pack. UI-task only (shared I2C). No-op on boards without the gauge.
+void powerGaugeReset();
+
 }  // namespace hm
