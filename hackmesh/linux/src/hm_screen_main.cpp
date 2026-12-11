@@ -25,7 +25,12 @@ void toolsService(PacketBus &);  // drain the UI/web command queue + tick tools
 }
 
 static volatile sig_atomic_t g_run = 1;
-static void onSig(int) { g_run = 0; }
+// The launcher kills us with SIGTERM. Exit IMMEDIATELY via _exit (async-signal-
+// safe) instead of unwinding: our worker threads (radio IRQ, audio, GPS) are
+// detached/leaked and still running, so letting C++ static destructors run would
+// race them (use-after-free -> glibc abort + a core on every exit). All settings
+// are persisted synchronously as they change, so there is nothing to flush.
+static void onSig(int) { _exit(0); }
 
 int main() {
   signal(SIGINT, onSig);
@@ -71,5 +76,5 @@ int main() {
     }
     usleep(fuzz ? 150 : 2000);
   }
-  return 0;
+  _exit(0);  // same reason as onSig: don't run static dtors while workers live
 }
