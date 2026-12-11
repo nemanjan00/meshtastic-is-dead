@@ -81,6 +81,7 @@ hashes and keys where a channel dropdown is enough.
 | `tdeck`         | LilyGo T‑Deck **Plus**    | SX1262  | ST7789 + touch + trackball + I²C keyboard + I²S speaker + GPS (u‑blox **or** L76K variant; auto‑baud). Hardware‑validated (RX + on‑air TX). |
 | `heltec-paper`  | Heltec Wireless Paper V2  | SX1262  | 2.13" e‑ink, headless (WiFi + serial + radio). |
 | `esp32-s3`      | ESP32‑S3 devkit           | SX1276* | Radio‑less stub for API/UI testing. |
+| `linux/`        | **M5Stack CardputerZero** (Cap LoRa‑1262) | SX1262 | **Native Linux** (Raspberry Pi CM0, Debian). Not an ESP firmware — a userspace binary reusing the shared `src/` fabric: LVGL on `fbdev`, evdev keyboard (arrows + hjkl), PipeWire audio (ES8389), u‑blox GPS (NMEA/UART), bq27220 battery, SX1262 over `spidev`+`gpio-cdev`. Attack suite works. Hardware‑validated (RX + on‑air TX). See [`linux/`](linux/). |
 
 ## Build & flash
 
@@ -94,6 +95,36 @@ pio run -e tdeck -t upload                   # T-Deck Plus
 
 Fresh clone: `git clone --recursive` (the web proto‑gen reads the `protobufs`
 submodule; the firmware build itself is self‑contained).
+
+### Linux (M5Stack CardputerZero)
+
+A native aarch64 binary that runs hackmesh directly on the CardputerZero's Linux
+(no ESP flash). Cross‑compiled in Docker (qemu). From `hackmesh/linux/`:
+
+```bash
+# one‑time: fetch the vendored deps (not committed — see .gitignore)
+mkdir -p third_party && cd third_party
+git clone --depth 1 -b release/v8.4 https://github.com/lvgl/lvgl
+git clone --depth 1 https://github.com/lvgl/lv_drivers
+git clone --depth 1 -b 7.1.2 https://github.com/jgromes/RadioLib
+cd ..
+
+./build.sh                 # Docker arm64 build -> build/hm-screen
+```
+
+Deploy the binary to the device, or package it as an APPLaunch app:
+
+```bash
+# on the device it installs as `m5cardputerzero-hackmesh` (a .deb);
+# the app then appears in the launcher carousel.
+```
+
+It reads the SX1262 on `/dev/spidev0.1` + `/dev/gpiochip0`, the panel on
+`/dev/fb0`, the keyboard on `/dev/input/event3`, GPS on `/dev/ttyS0`, audio via
+PipeWire, and battery from `bq27220` sysfs. Settings + node DB persist under
+`~/.hackmesh/`. See [`linux/src/hm_screen_main.cpp`](linux/src/hm_screen_main.cpp)
+for the entry point and [`linux/platform/`](linux/platform/) for the Arduino/ESP
+shims.
 
 ### Web dashboard
 
