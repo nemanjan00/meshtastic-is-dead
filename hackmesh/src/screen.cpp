@@ -22,7 +22,14 @@
 #include "hwlock.h"
 #include "meshpkt.h"  // upstream-schema packet parse (nanopb, protobufs submodule)
 #include <pb_decode.h>
+#if HACKMESH_LINUX
+// Linux board: display/input come from lv_drivers (kernel framebuffer + evdev),
+// not LovyanGFX. See the HACKMESH_LINUX branches in flushCb/screenBegin below.
+#include "lv_drivers/display/fbdev.h"
+#include "lv_drivers/indev/evdev.h"
+#else
 #include BOARD_LGFX_HEADER  // display driver config, per board.h
+#endif
 #include "meshcrypto.h"
 #include "power.h"
 #include "presets.h"
@@ -55,7 +62,24 @@ namespace hm {
 // Input pins + board identity come from board.h. The T-Pager's USR1 quick-menu
 // button (USR_BTN, GPIO0) is distinct from the encoder press on ROTARY_PRESS;
 // boards without USR_BTN compile the quick-menu button polling out.
-#if defined(BOARD_HAS_GT911)
+#if HACKMESH_LINUX
+// Linux board: a no-op stand-in for the LovyanGFX display. Actual pixels go to
+// /dev/fb0 via lv_drivers fbdev (see flushCb); these methods just let the shared
+// screen.cpp compile. init() opens the framebuffer.
+struct LinuxGfx {
+  void init() { fbdev_init(); }
+  void setBrightness(uint8_t) {}
+  int width() { return 320; }
+  int height() { return 170; }
+  void startWrite() {}
+  void endWrite() {}
+  void setAddrWindow(int, int, int, int) {}
+  void writePixels(const uint16_t*, int, bool) {}
+  bool getTouch(int*, int*) { return false; }
+  void setTouchCalibrate(uint16_t*) {}
+};
+static LinuxGfx gfx;
+#elif defined(BOARD_HAS_GT911)
 static LGFX_TDeck gfx;
 #else
 static LGFX_Pager gfx;
@@ -395,12 +419,17 @@ static int16_t s_pktFChan = -1;      // -1=all, else channel-hash byte (header b
 static bool s_hdrFocus = false;  // page header IS a focus stop (wheel can scroll
                                  // to the very top) - focusIdx skips it
 static void focusIdx(int i) {  // focus the i-th focusable row AFTER the header
+  // lv_ll nodes store the element (here an lv_obj_t*) at the node's offset 0, with
+  // the prev/next meta AFTER it, so _lv_ll_get_head/next yield the NODE, not the
+  // object -- the object is *(lv_obj_t**)node (LVGL's own _LV_LL_READ does `*i`).
+  // The node must still be what we pass to _lv_ll_get_next to advance the walk.
   int idx = 0, target = i + (s_hdrFocus ? 1 : 0);
-  for (lv_obj_t *obj = (lv_obj_t *)_lv_ll_get_head(&group->obj_ll); obj;
-       obj = (lv_obj_t *)_lv_ll_get_next(&group->obj_ll, obj)) {
-    if (idx++ == target) { lv_group_focus_obj(obj); return; }
+  for (void *node = _lv_ll_get_head(&group->obj_ll); node;
+       node = _lv_ll_get_next(&group->obj_ll, node)) {
+    if (idx++ == target) { lv_group_focus_obj(*(lv_obj_t **)node); return; }
   }
-  if (idx) lv_group_focus_obj((lv_obj_t *)_lv_ll_get_head(&group->obj_ll));  // clamp to first
+  void *head = _lv_ll_get_head(&group->obj_ll);
+  if (idx && head) lv_group_focus_obj(*(lv_obj_t **)head);  // clamp to first
 }
 
 // ---- display flush (shared SPI bus - must hold spiLock) ----------------------
@@ -416,6 +445,9 @@ static SemaphoreHandle_t s_shadowMux = nullptr;
 static int s_shadowW = 0, s_shadowH = 0;
 static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
   int w = area->x2 - area->x1 + 1, h = area->y2 - area->y1 + 1;
+#if HACKMESH_LINUX
+  fbdev_flush(drv, area, px);  // lv_drivers writes the rect to /dev/fb0 (calls flush_ready)
+#else
   if (xSemaphoreTake(spiLock(), pdMS_TO_TICKS(100)) == pdTRUE) {
     gfx.startWrite();
     gfx.setAddrWindow(area->x1, area->y1, w, h);
@@ -423,6 +455,7 @@ static void flushCb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px) {
     gfx.endWrite();
     xSemaphoreGive(spiLock());
   }
+#endif
   if (s_shadow && xSemaphoreTake(s_shadowMux, pdMS_TO_TICKS(10)) == pdTRUE) {
     // mirror the rect (native 565 LE; the swap above is display-only)
     for (int y = 0; y < h; y++)
@@ -792,7 +825,9 @@ static void kbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
       } else if (symDown) {  // yellow HELD + this key = a chord
         symChorded = true;
         if (idx == 25) {  // yellow + b = keyboard LED backlight (stock)
+#if defined(KB_BL_PIN)
           toggleKbBacklight();
+#endif
           kbKey = 0;
           kbPressed = false;
         } else {  // yellow held acts as a momentary symbol layer for other keys
@@ -3726,7 +3761,11 @@ static void openSystem(lv_event_t *);
 static void openSettings(lv_event_t *) {
   s_rootFocus = 5;  // "Settings" in the root menu
   page = newListPage("Settings");
+#if !HACKMESH_LINUX
+  // Linux board: NetworkManager owns wlan0 — the firmware must not manage WiFi, so
+  // the whole Networking submenu (WiFi toggle/scan/config) is hidden here.
   listItem(page, LV_SYMBOL_WIFI, "Network", openNetworking);
+#endif
   listItem(page, LV_SYMBOL_IMAGE, "Display", openDisplay);
   listItem(page, LV_SYMBOL_AUDIO, "Sound", openSound);
   listItem(page, LV_SYMBOL_GPS, "GPS & Time", openTime);
@@ -3779,7 +3818,136 @@ static void showSplash() {
   lv_timer_set_repeat_count(t, 1);  // one-shot: delete the splash, then self-remove
 }
 
+#if HACKMESH_LINUX
+// ---- Native Cardputer keyboard (evdev /dev/input/event3) --------------------
+// Drives the LVGL KEYPAD indev with the firmware's context-aware mapping
+// (translateKey): BOTH arrow keys AND vim hjkl navigate; printable keys type
+// inside text fields; arrows / h-l adjust the focused dropdown/roller/slider;
+// Backspace walks back out of lists/edit-mode/pages. One key per read cycle
+// (press one cycle, release the next) mirrors the firmware's hardware-FIFO cb.
+#include <linux/input.h>
+#include <fcntl.h>
+#include <unistd.h>
+static int s_kbFd = -1;
+static bool s_kbShift = false;
+// US-QWERTY: Linux keycode -> ASCII, by shift layer. 0 = not a printable key.
+static unsigned char linuxKeyAscii(uint16_t code, bool shift) {
+  switch (code) {
+    case KEY_A: return shift?'A':'a';   case KEY_B: return shift?'B':'b';
+    case KEY_C: return shift?'C':'c';   case KEY_D: return shift?'D':'d';
+    case KEY_E: return shift?'E':'e';   case KEY_F: return shift?'F':'f';
+    case KEY_G: return shift?'G':'g';   case KEY_H: return shift?'H':'h';
+    case KEY_I: return shift?'I':'i';   case KEY_J: return shift?'J':'j';
+    case KEY_K: return shift?'K':'k';   case KEY_L: return shift?'L':'l';
+    case KEY_M: return shift?'M':'m';   case KEY_N: return shift?'N':'n';
+    case KEY_O: return shift?'O':'o';   case KEY_P: return shift?'P':'p';
+    case KEY_Q: return shift?'Q':'q';   case KEY_R: return shift?'R':'r';
+    case KEY_S: return shift?'S':'s';   case KEY_T: return shift?'T':'t';
+    case KEY_U: return shift?'U':'u';   case KEY_V: return shift?'V':'v';
+    case KEY_W: return shift?'W':'w';   case KEY_X: return shift?'X':'x';
+    case KEY_Y: return shift?'Y':'y';   case KEY_Z: return shift?'Z':'z';
+    case KEY_1: return shift?'!':'1';   case KEY_2: return shift?'@':'2';
+    case KEY_3: return shift?'#':'3';   case KEY_4: return shift?'$':'4';
+    case KEY_5: return shift?'%':'5';   case KEY_6: return shift?'^':'6';
+    case KEY_7: return shift?'&':'7';   case KEY_8: return shift?'*':'8';
+    case KEY_9: return shift?'(':'9';   case KEY_0: return shift?')':'0';
+    case KEY_SPACE:      return ' ';
+    case KEY_MINUS:      return shift?'_':'-';   case KEY_EQUAL:      return shift?'+':'=';
+    case KEY_LEFTBRACE:  return shift?'{':'[';   case KEY_RIGHTBRACE: return shift?'}':']';
+    case KEY_BACKSLASH:  return shift?'|':'\\';  case KEY_SEMICOLON:  return shift?':':';';
+    case KEY_APOSTROPHE: return shift?'"':'\'';  case KEY_GRAVE:      return shift?'~':'`';
+    case KEY_COMMA:      return shift?'<':',';   case KEY_DOT:        return shift?'>':'.';
+    case KEY_SLASH:      return shift?'?':'/';
+    default: return 0;
+  }
+}
+// Explicit edit mode (desktop-style): a text field types ONLY after you ENTER
+// it; otherwise every key navigates. s_kbEditTa holds the textarea being edited
+// (null = not editing); focus moving off it ends editing. Keeps hjkl/arrows as
+// navigation in menus, so you can always scroll PAST a field or dropdown.
+static lv_obj_t *s_kbEditTa = nullptr;
+static void linuxKbReadCb(lv_indev_drv_t *, lv_indev_data_t *data) {
+  if (webKeyService(data)) return;  // web-injected keys (dashboard) take priority
+  if (s_kbFd < 0) s_kbFd = open("/dev/input/event3", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  struct input_event ev;
+  while (s_kbFd >= 0 && read(s_kbFd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+    if (ev.type != EV_KEY) continue;
+    if (ev.code == KEY_LEFTSHIFT || ev.code == KEY_RIGHTSHIFT) { s_kbShift = ev.value != 0; continue; }
+    if (ev.value != 1) continue;  // key-down edges only
+    if (screenWake()) { kbKey = 0; kbPressed = false; break; }  // asleep: key only wakes
+    if (bingoOverlay) { bingoTryDismiss(); kbKey = 0; kbPressed = false; break; }
+    lv_obj_t *foc = kbFocused();
+    if (foc != s_kbEditTa) s_kbEditTa = nullptr;  // focus moved -> leave edit mode
+    bool isTa = foc && lv_obj_check_type(foc, &lv_textarea_class);
+    bool editing = isTa && s_kbEditTa == foc;
+    // Route UP/DOWN to the widget only when it is actively taking input: an OPEN
+    // dropdown (change option) or a text field being edited (cursor). Otherwise
+    // UP/DOWN navigate, so a CLOSED dropdown can be scrolled past.
+    bool ddOpen = foc && lv_obj_check_type(foc, &lv_dropdown_class) && lv_dropdown_is_open(foc);
+    bool arrowToWidget = ddOpen || editing;
+    uint32_t key = 0;
+    switch (ev.code) {
+      case KEY_UP:    key = arrowToWidget ? LV_KEY_UP   : (s_kbEditTa = nullptr, LV_KEY_PREV); break;
+      case KEY_DOWN:  key = arrowToWidget ? LV_KEY_DOWN : (s_kbEditTa = nullptr, LV_KEY_NEXT); break;
+      case KEY_TAB:   key = LV_KEY_NEXT; s_kbEditTa = nullptr; break;
+      case KEY_LEFT:  key = LV_KEY_LEFT;  break;  // adjust dropdown/slider / move cursor
+      case KEY_RIGHT: key = LV_KEY_RIGHT; break;
+      case KEY_ENTER:
+      case KEY_KPENTER:
+        if (isTa) {  // text field: ENTER toggles edit mode (then letters type)
+          if (editing) { s_kbEditTa = nullptr; key = LV_KEY_NEXT; }  // commit + move on
+          else { s_kbEditTa = foc; key = 0; }                        // start editing
+        } else {
+          key = LV_KEY_ENTER;  // dropdown opens/applies; button activates
+        }
+        break;
+      case KEY_ESC:
+        if (editing) { s_kbEditTa = nullptr; key = 0; }  // leave the field (no delete)
+        else if (kbDropdownOpen()) key = LV_KEY_ESC;     // close the open list, not the page
+        else if (kbExitEditing()) key = 0;               // step out of a focused log
+        else { backReq = true; key = 0; }                // go back one level
+        break;
+      case KEY_BACKSPACE:
+        if (editing) key = LV_KEY_BACKSPACE;             // delete a char
+        else if (kbDropdownOpen()) key = LV_KEY_ESC;
+        else if (kbExitEditing()) key = 0;
+        else { backReq = true; key = 0; }                // go back one level
+        break;
+      default: {
+        unsigned char c = linuxKeyAscii(ev.code, s_kbShift);
+        if (editing) {
+          key = c ? c : 0;  // type the character into the field
+        } else if (c == QUICK_KEY) {
+          if (!s_locked) openQuick(nullptr);
+          key = 0;
+        } else {  // vim navigation when NOT editing a field
+          switch (c) {
+            case 'h': key = LV_KEY_LEFT; break;
+            case 'j': key = LV_KEY_NEXT; s_kbEditTa = nullptr; break;
+            case 'k': key = LV_KEY_PREV; s_kbEditTa = nullptr; break;
+            case 'l': key = LV_KEY_RIGHT; break;
+            default:  key = 0; break;
+          }
+        }
+      }
+    }
+    kbKey = key;
+    kbPressed = key != 0;
+    data->key = kbKey;
+    data->state = kbPressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    return;  // one key per cycle; the rest stays buffered for the next read
+  }
+  kbPressed = false;  // no fresh key -> release the previous one
+  data->key = kbKey;
+  data->state = LV_INDEV_STATE_RELEASED;
+}
+#endif  // HACKMESH_LINUX
+
 void screenBegin() {
+#if HACKMESH_LINUX
+  // Linux board: input comes from evdev (one KEYPAD indev registered below);
+  // no Arduino pins, no encoder/trackball/TCA8418 matrix.
+#else
 #if defined(BOARD_HAS_TRACKBALL)
   // Trackball: 4 direction lines + centre press, all active-low with pulls. Each
   // FALLING edge is one nav step (up/left = prev, down/right = next).
@@ -3806,8 +3974,13 @@ void screenBegin() {
   // I2C is already begun by powerBegin() on the board.h pins — don't re-begin.
 #endif
   kbBegin();
+#endif  // !HACKMESH_LINUX
 
+#if HACKMESH_LINUX
+  fbdev_init();  // open /dev/fb0 (the lv_drivers framebuffer display)
+#else
   gfx.init();
+#endif
   brightnessLoad();
   chatSeedFromPrimary();  // seed chat/BINGO-beacon channel from the first stored channel NOW,
                           // not lazily on first chat-page open (else the beacon TXes on 0x08)
@@ -3818,7 +3991,9 @@ void screenBegin() {
     int n = sdcapTail("/bingo.log", tail, BINGO_HIST);
     for (int i = 0; i < n; i++) bingoHistAdd(tail[i]);
   }
+#if !HACKMESH_LINUX
   gfx.setBrightness(s_brightness);
+#endif
   s_lastInputMs = millis();  // start the auto-sleep idle timer from UI init
   { Preferences pn; if (pn.begin("hm-net", true)) { s_wifiOn = pn.getBool("on", true); pn.end(); } }  // UI reflects persisted WiFi state
   { Preferences p; if (p.begin("hm-scr", true)) { audioSetVolume(p.getUChar("vol", 60)); audioSetSpeaker(p.getBool("spk", false)); p.end(); } }
@@ -3837,7 +4012,11 @@ void screenBegin() {
   { Preferences kp; if (kp.begin("hm-scr", true)) { s_kbBright = kp.getUChar("kbbl", 0); kp.end(); } }
   ledcWrite(KB_BL_PIN, s_kbBright);
 #endif
+#if HACKMESH_LINUX
+  int W = 320, H = 170;  // CardputerZero panel (lv_drivers reads the real fb geometry)
+#else
   int W = gfx.width(), H = gfx.height();
+#endif
   const int lines = 40;
   buf1 = (lv_color_t *)heap_caps_malloc(W * lines * sizeof(lv_color_t),
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -3889,6 +4068,18 @@ void screenBegin() {
   stylesInit();
 
   group = lv_group_create();
+#if HACKMESH_LINUX
+  // One KEYPAD indev fed by the native Cardputer keyboard (evdev /dev/input/event3)
+  // via linuxKbReadCb — the firmware's context-aware mapping (arrows + hjkl nav,
+  // text entry in fields, dropdown/slider adjust, Backspace-back). s_encIndev stays
+  // null — the scattered lv_indev_set_group(s_encIndev,...) calls are null-guarded.
+  static lv_indev_drv_t kbDrv;
+  lv_indev_drv_init(&kbDrv);
+  kbDrv.type = LV_INDEV_TYPE_KEYPAD;
+  kbDrv.read_cb = linuxKbReadCb;
+  s_kbIndev = lv_indev_drv_register(&kbDrv);
+  lv_indev_set_group(s_kbIndev, group);
+#else
   static lv_indev_drv_t encDrv;
   lv_indev_drv_init(&encDrv);
   encDrv.type = LV_INDEV_TYPE_ENCODER;
@@ -3901,6 +4092,7 @@ void screenBegin() {
   kbDrv.read_cb = kbReadCb;
   s_kbIndev = lv_indev_drv_register(&kbDrv);
   lv_indev_set_group(s_kbIndev, group);
+#endif
 #if defined(BOARD_HAS_GT911)
   static lv_indev_drv_t touchDrv;  // GT911 pointer: tap the UI directly
   lv_indev_drv_init(&touchDrv);
@@ -4713,6 +4905,9 @@ void screenService() {
   // s_lastInputMs a few ms AFTER `now` was captured — an unsigned subtract would
   // underflow to a huge value and sleep instantly on every input. int32 handles
   // the "just-updated, slightly ahead" case and normal wraparound.
+  // Linux board: the OS/launcher owns panel power (DPMS/backlight), and auto-sleep
+  // here would only eat the first key as a wake-press — so never self-sleep.
+#if !HACKMESH_LINUX
   if (!s_asleep && s_sleepOn && s_sleepMs && (int32_t)(now - s_lastInputMs) >= (int32_t)s_sleepMs) {
     s_asleep = true;
     gfx.setBrightness(0);  // backlight off; LVGL keeps running underneath
@@ -4720,6 +4915,7 @@ void screenService() {
     ledcWrite(KB_BL_PIN, 0);  // keyboard LED sleeps with the panel (restored on wake)
 #endif
   }
+#endif  // !HACKMESH_LINUX (auto-sleep disabled on Linux)
   bool wokeGrace = (int32_t)(now - s_wokeGuardUntil) < 0;  // just woke: ignore button-holds
 
   if (s_toast && (int32_t)(now - s_toastUntil) >= 0) toastDismiss();  // expired

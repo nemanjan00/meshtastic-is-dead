@@ -1,0 +1,9 @@
+# arm64 build environment matching the CardputerZero (Debian trixie / Pi CM0).
+# Run under docker --platform linux/arm64 (qemu binfmt). Produces an aarch64
+# binary dynamically linked against the same glibc/libstdc++ the device ships.
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      g++ cmake ninja-build \
+      libmbedtls-dev \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /work

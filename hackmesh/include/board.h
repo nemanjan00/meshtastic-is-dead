@@ -149,6 +149,20 @@
 #define SD_CO_CS_1 38  // ST7796 display CS (lgfx_pager.h pin_cs)
 #define SD_CO_CS_2 39  // NFC CS
 
+// ---- Linux (CardputerZero / any Pi): LVGL over the kernel framebuffer ------
+// No Arduino pins. Screen present; GPS/audio/SD/PMU/rotary/touch absent for now
+// (added after the UI). radio is the CM0 SX1262 via the separate hm-radio HAL.
+#elif defined(HACKMESH_BOARD_LINUX)
+#define BOARD_NAME "Linux"
+// display/input come from lv_drivers (fbdev /dev/fb0 + evdev event3), not LGFX.
+// Dummy pin numbers so the ESP encoder/keyboard-matrix code in screen.cpp still
+// COMPILES — it's dead on the Linux board (evdev provides input), but defining
+// the macros avoids guarding every callback body.
+#define ROTARY_A 0
+#define ROTARY_B 0
+#define ROTARY_PRESS 0
+#define TCA8418_ADDR 0x34
+
 // ---- generic ESP32-S3 devkit (fallback env) -------------------------------------
 // No peripherals pinned out: radio.cpp's own #ifndef defaults give it the SX1276
 // stub pins (it boots radio-less anyway), and pin-gated features compile out.
